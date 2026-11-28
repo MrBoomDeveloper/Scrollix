@@ -751,6 +751,11 @@ object ApiManager {
                     return@collect
                 }
 
+                // Providers re-emit their whole list on every chat update. An
+                // unchanged list must not trigger a re-aggregation and a full
+                // re-sort of every account's chats.
+                if (_dialogsByAccount.value[accountId] == dialogs) return@collect
+
                 _dialogsByAccount.update { it + (accountId to dialogs) }
                 recomputeDialogs()
             }

@@ -74,6 +74,11 @@ private fun mergeAlbum(messages: List<ChatMessage>): ChatMessage {
             .firstOrNull { message -> message.reactions.isNotEmpty() }
             ?.reactions
             .orEmpty(),
+        // Interaction info can arrive on any member of the album, not only the
+        // base one, so the comment row must look at all of them.
+        replyCount = messages.maxOf { message -> message.replyCount },
+        commentsCount = messages.firstNotNullOfOrNull { message -> message.commentsCount },
+        canOpenComments = messages.any { message -> message.canOpenComments },
         timestamp = latest.timestamp,
         viewCount = messages.maxOf { message -> message.viewCount },
         shareCount = messages.maxOf { message -> message.shareCount },

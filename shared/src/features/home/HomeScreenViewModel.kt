@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.DialogIdentity
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.storage.AppSettings
 import kotlinx.coroutines.launch
@@ -116,11 +117,19 @@ internal class HomeScreenViewModel : ViewModel() {
 
 /** Unread chips are counted per built-in tab. */
 internal fun homeUnreadCounts(entries: List<AccountDialogEntry>): HomeUnreadCounts {
+    // The same chat exists in every account that joined it. A chip answers
+    // "how many chats", so an identity is counted once instead of once per
+    // account row; counting rows made the number jump with every account that
+    // finished loading.
+    val counted = mutableSetOf<DialogIdentity>()
+
     var all = 0
     val tabs = mutableMapOf<Int, Int>()
 
     entries.forEach { entry ->
         if (!entry.dialog.hasUnreadIndicator()) return@forEach
+        if (!counted.add(entry.dialog.identity)) return@forEach
+
         all++
 
         val tab = when (entry.dialog.kind) {

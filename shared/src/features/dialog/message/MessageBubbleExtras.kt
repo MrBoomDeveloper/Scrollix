@@ -69,8 +69,15 @@ internal fun MessageBubbleExtras(
 
     // Channel posts expose their discussion thread right under the post
     // instead of hiding it in the action menu, where most readers never
-    // found it.
-    if (dialogKind == DialogKind.Channel && message.replyCount > 0 && onOpenThread != null) {
+    // found it. A thread without a reported counter is still openable, so the
+    // row says "Leave a comment" instead of vanishing.
+    val commentsCount = message.commentsCount ?: message.replyCount
+
+    if (
+        dialogKind == DialogKind.Channel &&
+        (message.canOpenComments || commentsCount > 0) &&
+        onOpenThread != null
+    ) {
         TextButton(
             modifier = Modifier.padding(top = 2.dp),
             onClick = onOpenThread
@@ -83,10 +90,10 @@ internal fun MessageBubbleExtras(
 
             Text(
                 modifier = Modifier.padding(start = 6.dp),
-                text = if (message.replyCount == 1) {
-                    "1 comment"
-                } else {
-                    "${message.replyCount} comments"
+                text = when {
+                    commentsCount == 1 -> "1 comment"
+                    commentsCount > 1 -> "$commentsCount comments"
+                    else -> "Leave a comment"
                 }
             )
         }

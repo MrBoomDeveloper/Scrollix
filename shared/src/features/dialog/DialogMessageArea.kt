@@ -379,7 +379,10 @@ internal fun ColumnScope.DialogMessageArea(
                                             } else {
                                                 null
                                             },
-                                            onOpenThread = if (message.replyCount > 0) {
+                                            onOpenThread = if (
+                                                message.canOpenComments ||
+                                                message.replyCount > 0
+                                            ) {
                                                 { threadRoot = message }
                                             } else {
                                                 null
@@ -627,7 +630,11 @@ internal fun ColumnScope.DialogMessageArea(
                         onScrollToLatest = { scrollRequest = ScrollRequest.Latest }
                     )
 
-                    if (searchQuery.text.isBlank()) {
+                    // The rail is for threaded conversations (forum topics),
+                    // where several open threads sit side by side. A plain
+                    // channel keeps its comments under each post instead, so
+                    // a column of reply badges there only steals width.
+                    if (searchQuery.text.isBlank() && dialog?.isForum == true) {
                         MessageThreadRail(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)

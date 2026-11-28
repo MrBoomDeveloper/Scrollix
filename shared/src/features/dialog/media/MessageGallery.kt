@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.dialog.media
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.provider.MediaSession
+import com.mrboomdev.scrollix.features.dialog.message.layoutMediaGroup
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
 
@@ -10,10 +11,9 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.size
@@ -38,47 +38,66 @@ import androidx.compose.ui.unit.sp
 
 private val GallerySpacing = 2.dp
 
-/** A compact grid used for album messages instead of one bubble per item. */
+/** Bubble width a media group may take, like Telegram's photo bubble. */
+private val GalleryMaxWidth = 320.dp
+
+/**
+ * The grid of an album message. Rows and tile sizes come from the source
+ * aspect ratios through [layoutMediaGroup], so a group of three or four photos
+ * keeps readable proportions instead of being cropped into squares, and the
+ * whole grid has a fixed height before any bytes are decoded.
+ */
 @Composable
 internal fun MessageGallery(
     media: List<MessageMedia>,
     session: MediaSession?,
     onOpen: (Int) -> Unit
 ) {
-    val columns = when (media.size) {
-        2, 4 -> 2
-        else -> 3
-    }
+    val ratios = remember(media) { media.map(::mediaAspectRatio) }
 
-    Column(
+    BoxWithConstraints(
         modifier = Modifier
-            .widthIn(max = 320.dp)
+            .widthIn(max = GalleryMaxWidth)
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer),
-        verticalArrangement = Arrangement.spacedBy(GallerySpacing)
+            .background(MaterialTheme.colorScheme.surfaceContainer)
     ) {
-        media.chunked(columns).forEachIndexed { rowIndex, row ->
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(GallerySpacing)
-            ) {
-                row.forEachIndexed { columnIndex, item ->
-                    GalleryTile(
-                        modifier = Modifier
-                            .weight(1f)
-                            .aspectRatio(1f),
-                        media = item,
-                        session = session,
-                        onClick = { onOpen(rowIndex * columns + columnIndex) }
-                    )
-                }
+        val rows = remember(ratios, maxWidth) {
+            layoutMediaGroup(
+                ratios = ratios,
+                availableWidth = maxWidth.coerceAtMost(GalleryMaxWidth),
+                gap = GallerySpacing
+            )
+        }
 
-                repeat(columns - row.size) {
-                    Spacer(Modifier.weight(1f))
+        Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing)) {
+            rows.forEach { row ->
+                Row(horizontalArrangement = Arrangement.spacedBy(GallerySpacing)) {
+                    row.tiles.forEach { tile ->
+                        val item = media.getOrNull(tile.index) ?: return@forEach
+
+                        GalleryTile(
+                            modifier = Modifier.size(tile.width, tile.height),
+                            media = item,
+                            session = session,
+                            onClick = { onOpen(tile.index) }
+                        )
+                    }
                 }
             }
         }
+    }
+}
+
+/**
+ * The ratio the layout is built from. Dimensions that arrive with the message
+ * are stable; a decoded preview can be cropped, so it is never used here.
+ */
+private fun mediaAspectRatio(media: MessageMedia): Float {
+    return if (media.width > 0 && media.height > 0) {
+        media.width.toFloat() / media.height
+    } else {
+        1f
     }
 }
 

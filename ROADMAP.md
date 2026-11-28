@@ -18,8 +18,6 @@ alongside; performance, accessibility and release work never stop.
 
 ## Chats, groups and channels
 
-- Folder management: create/edit/delete, include/exclude rules, invite links,
-  order sync; also reachable from the chat list, not only Settings.
 - Chat actions: leave, mute schedule, clear history, delete chat, block,
   report.
 - Chat info: description, invite links, members preview, shared media and

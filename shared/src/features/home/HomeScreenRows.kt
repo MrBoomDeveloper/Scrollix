@@ -551,7 +551,9 @@ internal fun sortDialogs(entries: List<AccountDialogEntry>): List<AccountDialogE
         compareByDescending<AccountDialogEntry> { entry -> entry.dialog.isPinned }
             .thenBy { entry -> pinRanks[entry.key()] ?: 0 }
             .thenByDescending { entry -> entry.dialog.timestamp }
-            .thenBy { entry -> entry.dialog.title.lowercase() }
+            // A stable tail keeps two chats that share a timestamp (or a
+            // title) from swapping places between updates.
+            .thenBy { entry -> entry.key() }
     )
 }
 

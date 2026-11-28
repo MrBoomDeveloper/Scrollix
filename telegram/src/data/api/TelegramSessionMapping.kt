@@ -135,6 +135,10 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
             else -> 0L
         },
         replyCount = message.interactionInfo?.replyInfo?.replyCount ?: 0,
+        commentsCount = message.interactionInfo?.replyInfo?.replyCount,
+        // A post has a discussion thread exactly when TDLib reports reply
+        // info for it. A missing counter is not a missing thread.
+        canOpenComments = message.interactionInfo?.replyInfo != null,
         keyboard = mapKeyboard(message.replyMarkup, message.senderId),
         replyKeyboard = mapReplyKeyboard(message.replyMarkup, message.senderId),
         reactions = mapReactions(message.interactionInfo),

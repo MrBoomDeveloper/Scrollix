@@ -451,6 +451,13 @@ data class ChatMessage(
     val messageThreadId: Long = 0,
     /** Number of replies in the message's thread, when the provider knows. */
     val replyCount: Int = 0,
+    /**
+     * Comments of a channel post, or null when no interaction info was
+     * reported. Null is not zero: such a post can still have a thread.
+     */
+    val commentsCount: Int? = null,
+    /** Whether the post has a discussion thread this client can open. */
+    val canOpenComments: Boolean = false,
     /** Inline keyboard rows, already filtered to supported button types. */
     val keyboard: List<List<MessageButton>> = emptyList(),
     /**
