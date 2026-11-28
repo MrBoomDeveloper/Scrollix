@@ -82,6 +82,12 @@ internal fun SettingsStorageContent() {
 
     HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
+    SettingsSectionTitle(icon = storage_icon, title = "Storage usage")
+
+    StorageUsageChart(sizes = sizes, temporaryBytes = temporaryBytes)
+
+    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+
     SettingsSectionTitle(icon = storage_icon, title = "Media cache limit")
 
     Text(

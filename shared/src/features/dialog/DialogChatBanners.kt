@@ -34,9 +34,23 @@ import org.jetbrains.compose.resources.painterResource
 internal fun DialogChatBackground(
     wallpaper: ChatWallpaper?,
     wallpaperImage: ImageBitmap?,
-    appWallpaper: ImageBitmap?
+    appWallpaper: ImageBitmap?,
+    /** The chat's own picture is still decoding. */
+    wallpaperPending: Boolean = false
 ) {
     val customWallpaper = wallpaperImage ?: appWallpaper
+
+    if (wallpaperPending && customWallpaper == null) {
+        // The chat has its own wallpaper, so showing the default one for a
+        // frame only makes the picture flash.
+        androidx.compose.foundation.layout.Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(MaterialTheme.colorScheme.background)
+        )
+
+        return
+    }
     val hasFill = wallpaper != null && wallpaper.colors.isNotEmpty()
 
     // Pattern wallpapers are drawn over the gradient fill with the intensity

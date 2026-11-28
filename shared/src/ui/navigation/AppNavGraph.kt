@@ -18,7 +18,7 @@ import com.mrboomdev.scrollix.features.login.LoginScreen
 import com.mrboomdev.scrollix.features.profile.ProfileScreen
 import com.mrboomdev.scrollix.features.search.SearchScreen
 import com.mrboomdev.scrollix.features.settings.SettingsScreen
-import com.mrboomdev.scrollix.isTwoPaneLayout
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -84,9 +84,6 @@ fun rememberAppEntryProvider(
                 onScanQr = onScanQr,
                 onOpenNotifications = {
                     backStack += Route.Notifications
-                },
-                onOpenStorageCenter = {
-                    backStack += Route.StorageCenter
                 },
                 onOpenDialog = { entry ->
                     backStack.openDialog(
@@ -176,7 +173,7 @@ fun rememberAppEntryProvider(
         }
 
         entry<Route.Search> { route ->
-            val isTwoPane = isTwoPaneLayout()
+            val isTwoPane = currentAdaptiveLayoutInfo().isTwoPane
             val currentSelection by selectedDialog
 
             SearchScreen(
@@ -229,7 +226,7 @@ fun rememberAppEntryProvider(
         }
 
         entry<Route.Drafts> {
-            val isTwoPane = isTwoPaneLayout()
+            val isTwoPane = currentAdaptiveLayoutInfo().isTwoPane
 
             DraftsScreen(
                 onBack = {
@@ -295,7 +292,11 @@ fun rememberAppEntryProvider(
 
         entry<Route.Settings> {
             SettingsScreen(
-                onOpenDiagnostics = { backStack += Route.Diagnostics }
+                onOpenStorageCenter = { backStack += Route.StorageCenter },
+                onBack = {
+                    backStack.removeLastOrNull()
+                },
+                onOpenDiagnostics = { backStack += Route.Diagnostics },
             )
         }
 
@@ -308,7 +309,7 @@ fun rememberAppEntryProvider(
         }
 
         entry<Route.Profile> { route ->
-            val isTwoPane = isTwoPaneLayout()
+            val isTwoPane = currentAdaptiveLayoutInfo().isTwoPane
 
             // Opening a chat from a profile – the message button, a personal
             // channel or a group in common – lands in the chat itself, so the

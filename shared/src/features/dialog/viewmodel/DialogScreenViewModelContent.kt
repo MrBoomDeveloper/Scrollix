@@ -256,7 +256,12 @@ internal fun DialogScreenViewModel.refreshDoubleTapReaction() {
             customEmojiId = preferred.customEmojiId
         )
     } else {
-        settings.quickReactions.firstOrNull()?.let { emoji -> MessageReactionOption(emoji) }
+        settings.reactionBar.firstOrNull()?.let { preference ->
+            MessageReactionOption(
+                emoji = preference.emoji,
+                customEmojiId = preference.customEmojiId
+            )
+        }
     }
 }
 
@@ -481,6 +486,7 @@ internal fun DialogScreenViewModel.refreshWallpaper() {
 
         if (wallpaper == null) {
             wallpaperImage = null
+            wallpaperPending = false
             return@launch
         }
 
@@ -494,8 +500,13 @@ internal fun DialogScreenViewModel.refreshWallpaper() {
 
         WallpaperImageCache.exact(cacheKey)?.let { cached ->
             wallpaperImage = cached
+            wallpaperPending = false
             return@launch
         }
+
+        // From here the picture has to be decoded: keep the default wallpaper
+        // off screen until it is ready.
+        wallpaperPending = true
 
         var image: ImageBitmap? = null
         val thumbnailFileId = wallpaper.thumbnailFileId
@@ -534,6 +545,8 @@ internal fun DialogScreenViewModel.refreshWallpaper() {
             WallpaperImageCache.put(cacheKey, decoded)
             wallpaperImage = decoded
         }
+
+        wallpaperPending = false
     }
 }
 

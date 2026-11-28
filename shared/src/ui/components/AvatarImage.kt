@@ -1,5 +1,9 @@
 package com.mrboomdev.scrollix.ui.components
 
+import androidx.compose.foundation.Image
+import androidx.compose.runtime.LaunchedEffect
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import com.mrboomdev.scrollix.data.model.Avatar
 
 import androidx.compose.foundation.background
@@ -31,6 +35,26 @@ fun AvatarImage(
     val bytes = avatar?.image
     var loaded by remember(bytes) { mutableStateOf(false) }
 
+    // Keyed on the picture itself, not on the row: a decoded avatar draws in
+    // the very frame it is composed, so it never flashes back to initials.
+    val cacheKey = remember(bytes) {
+        bytes?.let { data -> data.size * 31 + data.contentHashCode() }
+    }
+    var bitmap by remember(cacheKey) {
+        mutableStateOf(cacheKey?.let(AvatarBitmapCache::get))
+    }
+
+    LaunchedEffect(cacheKey, bytes) {
+        if (bitmap != null || bytes == null || cacheKey == null) return@LaunchedEffect
+
+        val decoded = withContext(Dispatchers.Default) { decodeImageBitmap(bytes) }
+
+        if (decoded != null) {
+            AvatarBitmapCache.put(cacheKey, decoded)
+            bitmap = decoded
+        }
+    }
+
     Box(
         modifier = modifier
             .size(size)
@@ -38,7 +62,9 @@ fun AvatarImage(
             .background(avatarColor(avatar?.colorSeed ?: 0)),
         contentAlignment = Alignment.Center
     ) {
-        if (!loaded) {
+        val image = bitmap
+
+        if (image == null && !loaded) {
             Text(
                 text = avatar?.initials ?: "?",
                 style = MaterialTheme.typography.labelMedium,
@@ -47,7 +73,14 @@ fun AvatarImage(
             )
         }
 
-        if (bytes != null) {
+        if (image != null) {
+            Image(
+                bitmap = image,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else if (bytes != null) {
             BytesImage(
                 bytes = bytes,
                 modifier = Modifier.fillMaxSize(),

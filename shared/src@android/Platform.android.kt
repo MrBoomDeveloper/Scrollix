@@ -13,15 +13,20 @@ import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
+import com.google.android.gms.location.CurrentLocationRequest
+import com.google.android.gms.location.LocationServices
+import com.google.android.gms.location.Priority
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
+import kotlinx.coroutines.CancellableContinuation
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import java.net.HttpURLConnection
 import java.net.URL
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -112,6 +117,12 @@ actual suspend fun currentLocation(): LocationFix {
     if (!isLocationEnabled()) return LocationFix.Disabled
 
     val context = AndroidAppContext.context
+
+    // Play services' fused provider decides which radio to use and gives a
+    // fix faster. It is absent on some devices, so a null answer falls through
+    // to the platform provider below instead of failing the lookup.
+    fusedLocationFix(context)?.let { fix -> return fix }
+
     val manager = context.getSystemService(LocationManager::class.java)
         ?: return LocationFix.Unavailable
 
@@ -145,6 +156,58 @@ actual suspend fun currentLocation(): LocationFix {
     return fresh?.let { location ->
         LocationFix.Position(location.latitude, location.longitude)
     } ?: LocationFix.Unavailable
+}
+
+/**
+ * One fused lookup (last known fix, then a short fresh one). Returns null when
+ * Play services is unavailable or produced nothing, so the caller can use the
+ * platform provider.
+ */
+private suspend fun fusedLocationFix(context: Context): LocationFix? {
+    return try {
+        withTimeoutOrNull(8_000L) {
+            val client = LocationServices.getFusedLocationProviderClient(context)
+
+            val last = suspendCancellableCoroutine { continuation: CancellableContinuation<Location?> ->
+                client.lastLocation
+                    .addOnSuccessListener { location ->
+                        if (continuation.isActive) continuation.resume(location)
+                    }
+                    .addOnFailureListener {
+                        if (continuation.isActive) continuation.resume(null)
+                    }
+            }
+
+            val fresh = if (last != null) {
+                last
+            } else {
+                suspendCancellableCoroutine { continuation: CancellableContinuation<Location?> ->
+                    val request = CurrentLocationRequest.Builder()
+                        .setPriority(Priority.PRIORITY_BALANCED_POWER_ACCURACY)
+                        .setDurationMillis(6_000L)
+                        .build()
+
+                    client.getCurrentLocation(request, null)
+                        .addOnSuccessListener { location ->
+                            if (continuation.isActive) continuation.resume(location)
+                        }
+                        .addOnFailureListener {
+                            if (continuation.isActive) continuation.resume(null)
+                        }
+                }
+            }
+
+            fresh?.let { location ->
+                LocationFix.Position(location.latitude, location.longitude)
+            }
+        }
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Throwable) {
+        // Missing Play services, a revoked grant or a dead provider: the
+        // platform lookup below still has a chance.
+        null
+    }
 }
 
 private suspend fun awaitSingleLocation(

@@ -6,12 +6,11 @@ import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.provider.ProviderRegistry
 import com.mrboomdev.scrollix.features.settings.SettingsBusinessContent
-import com.mrboomdev.scrollix.features.settings.SettingsDataUsageContent
 import com.mrboomdev.scrollix.features.settings.SettingsNavRow
 import com.mrboomdev.scrollix.features.settings.SettingsNotificationsContent
 import com.mrboomdev.scrollix.features.settings.SettingsPrivacyContent
 import com.mrboomdev.scrollix.features.settings.SettingsSessionsContent
-import com.mrboomdev.scrollix.isTwoPaneLayout
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
@@ -117,7 +116,6 @@ internal fun AccountManageScreen(
     val sections = ManageSection.entries.filter { entry ->
         when (entry) {
             ManageSection.Overview,
-            ManageSection.DataUsage -> true
 
             ManageSection.Sessions -> session?.supportsSessionManagement == true
             ManageSection.Privacy -> session?.supportsLastSeenPrivacy == true
@@ -130,6 +128,14 @@ internal fun AccountManageScreen(
         ?: ManageSection.Overview
     val isRemoving = account.id in viewModel.removingIds
     val isConnected = connectionStates[account.id]
+
+    val removeFooter: @Composable () -> Unit = {
+        RemoveAccountFooter(
+            account = account,
+            isRemoving = isRemoving,
+            onRemove = { confirmRemove = true }
+        )
+    }
 
     val details: @Composable () -> Unit = {
         Column(
@@ -157,7 +163,6 @@ internal fun AccountManageScreen(
                 ManageSection.Privacy -> SettingsPrivacyContent(account.id)
                 ManageSection.Notifications -> SettingsNotificationsContent(account.id)
                 ManageSection.Business -> SettingsBusinessContent(account.id)
-                ManageSection.DataUsage -> SettingsDataUsageContent(account.id)
             }
 
             viewModel.error?.let { message ->
@@ -167,18 +172,14 @@ internal fun AccountManageScreen(
                     color = MaterialTheme.colorScheme.error
                 )
             }
+
+            // The account's own destructive action closes its sections; it is
+            // not pinned under every editor of the screen.
+            removeFooter()
         }
     }
 
-    val removeFooter: @Composable () -> Unit = {
-        RemoveAccountFooter(
-            account = account,
-            isRemoving = isRemoving,
-            onRemove = { confirmRemove = true }
-        )
-    }
-
-    if (isTwoPaneLayout()) {
+    if (currentAdaptiveLayoutInfo().isTwoPane) {
         Row(Modifier.fillMaxSize()) {
             Column(
                 modifier = Modifier
@@ -219,12 +220,12 @@ internal fun AccountManageScreen(
 
             VerticalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-            Column(modifier = Modifier.weight(1f).fillMaxHeight()) {
-                Box(Modifier.weight(1f)) {
-                    details()
-                }
-
-                removeFooter()
+            Box(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxHeight()
+            ) {
+                details()
             }
         }
     } else if (!openedOnPhone) {
@@ -274,8 +275,6 @@ internal fun AccountManageScreen(
                     color = MaterialTheme.colorScheme.error
                 )
             }
-
-            removeFooter()
         }
     } else {
         Column(Modifier.fillMaxSize()) {
@@ -296,8 +295,6 @@ internal fun AccountManageScreen(
             Box(Modifier.weight(1f)) {
                 details()
             }
-
-            removeFooter()
         }
     }
 
@@ -479,5 +476,4 @@ private enum class ManageSection(
     Privacy("Privacy", "Who can see your activity", visibility_icon),
     Notifications("Notifications", "Mutes and per-chat exceptions", notifications_icon),
     Business("Business", "Greeting, away messages, hours and quick replies", reply_icon),
-    DataUsage("Data and network", "Traffic on this device and data saver", data_usage_icon)
 }

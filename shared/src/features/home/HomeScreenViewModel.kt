@@ -25,8 +25,16 @@ internal data class HomeUnreadCounts(
  * dialog and the counters derived from the loaded dialogs. Pager geometry
  * stays in the composable because it only describes the layout.
  */
+/**
+ * The selected chip outlives the screen: switching tabs disposes the home
+ * entry and its view model, and the folder used to jump back to the default.
+ */
+internal object HomeTabMemory {
+    var selectedTab: Int? = null
+}
+
 internal class HomeScreenViewModel : ViewModel() {
-    var selectedTab by mutableStateOf(TAB_DIRECT)
+    var selectedTab by mutableStateOf(HomeTabMemory.selectedTab ?: TAB_DIRECT)
         private set
 
     var showPinnedOrderDialog by mutableStateOf(false)
@@ -39,21 +47,28 @@ internal class HomeScreenViewModel : ViewModel() {
         if (defaultTabApplied) return
         defaultTabApplied = true
 
-        selectedTab = when (settings.defaultHomeTab) {
+        // Coming back to this screen keeps the chip the user last picked.
+        HomeTabMemory.selectedTab?.let { remembered ->
+            selectedTab = remembered
+            return
+        }
+
+        select(when (settings.defaultHomeTab) {
             "direct" -> TAB_DIRECT
             "groups" -> TAB_GROUPS
             "channels" -> TAB_CHANNELS
             "bots" -> TAB_BOTS
             else -> if (settings.showAllChatsTab) TAB_ALL else TAB_DIRECT
-        }
+        })
     }
 
-    fun selectAll() {
-        selectedTab = TAB_ALL
-    }
+    fun selectAll() = select(TAB_ALL)
 
-    fun selectTab(index: Int) {
-        selectedTab = index
+    fun selectTab(index: Int) = select(index)
+
+    private fun select(tab: Int) {
+        selectedTab = tab
+        HomeTabMemory.selectedTab = tab
     }
 
     fun openPinnedOrder() {

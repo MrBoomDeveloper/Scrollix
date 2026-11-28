@@ -8,7 +8,7 @@ import com.mrboomdev.scrollix.data.model.StickerPack
 import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.data.storage.DefaultQuickReactions
+import com.mrboomdev.scrollix.data.storage.DefaultReactionBar
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.rememberScrollState
@@ -62,6 +62,12 @@ internal fun ReactionPickerRow(
         mutableStateOf<Map<Long, List<MessageMedia>>>(emptyMap())
     }
 
+    // Custom emoji ids this account can send; a bar entry outside the set is
+    // hidden instead of offering a reaction the provider would reject.
+    var availableCustomEmojiIds by remember(message.messageId) {
+        mutableStateOf<Set<Long>>(emptySet())
+    }
+
     val scope = rememberCoroutineScope()
     val settings by AppSettingsStore.state.collectAsState()
 
@@ -83,8 +89,12 @@ internal fun ReactionPickerRow(
         reactionsLoading = false
     }
 
-    LaunchedEffect(expanded, session, message.messageId, isChannel) {
-        if (!expanded || isChannel) return@LaunchedEffect
+    val hasCustomInBar = remember(settings.reactionBar) {
+        settings.reactionBar.any { preference -> preference.customEmojiId != null }
+    }
+
+    LaunchedEffect(expanded, session, message.messageId, isChannel, hasCustomInBar) {
+        if ((!expanded && !hasCustomInBar) || isChannel) return@LaunchedEffect
 
         val currentSession = session ?: return@LaunchedEffect
 
@@ -93,8 +103,7 @@ internal fun ReactionPickerRow(
                 .loadStickerPacks(StickerPackKind.CustomEmoji)
                 .getOrDefault(emptyList())
 
-            packs = loadedPacks
-            packItems = coroutineScope {
+            val items = coroutineScope {
                 loadedPacks.map { pack ->
                     async {
                         pack.id to currentSession.loadStickerSet(pack.id)
@@ -104,34 +113,55 @@ internal fun ReactionPickerRow(
                     }
                 }.awaitAll().toMap()
             }
+
+            packs = loadedPacks
+            packItems = items
+            availableCustomEmojiIds = items.values
+                .flatten()
+                .mapNotNull { sticker -> sticker.stickerId }
+                .toSet()
         }
     }
 
-    val quick = remember(
-        settings.quickReactions,
-        settings.pinnedCustomReactions
-    ) {
-        val pinned = settings.quickReactions.map(::MessageReactionOption) +
-            settings.pinnedCustomReactions.mapNotNull { custom ->
-                custom.customEmojiId?.let { id ->
-                    MessageReactionOption(emoji = custom.emoji, customEmojiId = id)
+    val quick = remember(settings.reactionBar) {
+        // One client-side list: system emoji and custom emoji in the user's
+        // own order. An empty bar falls back to every system reaction.
+        settings.reactionBar
+            .mapNotNull { preference ->
+                when {
+                    preference.customEmojiId != null -> MessageReactionOption(
+                        emoji = preference.emoji,
+                        customEmojiId = preference.customEmojiId
+                    )
+
+                    preference.emoji.isNotBlank() -> MessageReactionOption(preference.emoji)
+                    else -> null
                 }
             }
-
-        pinned.takeIf { it.isNotEmpty() }
-            ?: DefaultQuickReactions.map(::MessageReactionOption)
+            .takeIf { options -> options.isNotEmpty() }
+            ?: DefaultReactionBar.map { preference -> MessageReactionOption(preference.emoji) }
     }
 
     // Channels (and chats with a restricted reaction set) only accept the
     // reactions the server lists. The user's pinned quick reactions must not
     // stay in the menu when they are not sendable here.
-    val sendableQuick = remember(quick, available, isChannel) {
+    val sendableQuick = remember(quick, available, isChannel, availableCustomEmojiIds) {
+        // A custom reaction is only offered when this chat's account has it:
+        // other accounts' packs do not make the emoji sendable here.
+        val owned = if (availableCustomEmojiIds.isEmpty()) {
+            quick
+        } else {
+            quick.filter { option ->
+                option.customEmojiId == null || option.customEmojiId in availableCustomEmojiIds
+            }
+        }
+
         if (available.isEmpty()) {
             // A channel with disabled or restricted reactions must not fall
             // back to the user's global quick reactions.
-            if (isChannel) emptyList() else quick
+            if (isChannel) emptyList() else owned
         } else {
-            quick.filter { option -> available.any { it.key == option.key } }
+            owned.filter { option -> available.any { it.key == option.key } }
         }
     }
 
@@ -201,7 +231,10 @@ internal fun ReactionPickerRow(
             }
         } else if (!expanded) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                sendableQuick.ifEmpty { available }.forEach { option ->
+                sendableQuick
+                    .ifEmpty { available }
+                    .take(ReactionBarVisibleCount)
+                    .forEach { option ->
                     ReactionPickerButton(
                         option = option,
                         chosen = isChosen(option),
@@ -344,6 +377,9 @@ internal fun ReactionPickerRow(
         }
     }
 }
+
+/** The action menu shows this many reactions; the rest live in the picker. */
+private const val ReactionBarVisibleCount = 5
 
 private sealed interface ReactionMenuEntry {
     data class Available(

@@ -84,6 +84,8 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
+import androidx.compose.material3.adaptive.currentWindowAdaptiveInfoV2
+import androidx.compose.material3.adaptive.layout.calculatePaneScaffoldDirective
 import androidx.compose.material3.adaptive.navigation3.rememberListDetailSceneStrategy
 import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
@@ -184,7 +186,17 @@ fun App() {
     val snackbarHostState = remember { SnackbarHostState() }
     val motion = rememberMotionTokens()
     val settings by AppSettingsStore.state.collectAsState()
-    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>()
+    // Material separates the panes with a horizontal spacer by default, which
+    // reads as a hole between the chat list and the open chat on a wide window.
+    val windowAdaptiveInfo = currentWindowAdaptiveInfoV2()
+    val paneScaffoldDirective = remember(windowAdaptiveInfo) {
+        calculatePaneScaffoldDirective(windowAdaptiveInfo)
+            .copy(horizontalPartitionSpacerSize = 0.dp)
+    }
+
+    val listDetailStrategy = rememberListDetailSceneStrategy<NavKey>(
+        directive = paneScaffoldDirective
+    )
     var stickerSetOverlay by remember {
         mutableStateOf<Pair<String, StickerSetTarget>?>(null)
     }
@@ -621,9 +633,6 @@ fun App() {
                                                 onScanQr = { showQrScanner = true },
                                                 onOpenNotifications = {
                                                     backStack.add(Route.Notifications)
-                                                },
-                                                onOpenStorage = {
-                                                    backStack.add(Route.StorageCenter)
                                                 }
                                             )
                                         )

@@ -10,17 +10,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.delay
 
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
@@ -57,23 +57,16 @@ internal fun MessageSearchTab(
     onSearch: () -> Unit,
     onOpen: (ChatMessage) -> Unit
 ) {
+    // The query searches on its own; the delay keeps a fast typist from asking
+    // every account on each keystroke.
+    LaunchedEffect(query) {
+        if (query.isBlank()) return@LaunchedEffect
+
+        delay(450)
+        onSearch()
+    }
+
     Column(modifier = modifier.fillMaxSize()) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Button(
-                enabled = query.isNotBlank() && !state.isSearching,
-                onClick = onSearch
-            ) {
-                Text("Search messages")
-            }
-        }
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-
         when {
             state.isSearching && state.results.isEmpty() -> SkeletonList(
                 modifier = Modifier.fillMaxSize().padding(vertical = 12.dp),
@@ -91,9 +84,9 @@ internal fun MessageSearchTab(
                 modifier = Modifier.fillMaxSize(),
                 title = "Search messages",
                 message = if (query.isBlank()) {
-                    "Type a query and tap Search messages."
+                    "Type a query to search every account."
                 } else {
-                    "Tap Search messages to search every account."
+                    "Results appear as you type."
                 },
                 icon = search_icon
             )

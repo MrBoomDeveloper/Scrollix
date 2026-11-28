@@ -48,12 +48,9 @@ alongside; performance, accessibility and release work never stop.
 - Blocked users, sensitive content; enforce "restrict saving content".
 - Local database encryption and secure key storage on Android and desktop.
 - Secure token storage and migration for MAX/VK, away from plain settings JSON.
-- Transport hardening and a dependency vulnerability review.
-- Account deletion and "remove local data" with an explicit scope.
 - Permission audit: camera, microphone, photos, notifications, contacts,
   storage; request only when the feature is used.
 - Deep-link validation and untrusted-input hardening across providers.
-- Threat model and secure-storage documentation.
 
 ## MAX
 

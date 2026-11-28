@@ -11,8 +11,11 @@ import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.isExpandedLayout
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.components.StickerSetDialog
+import com.mrboomdev.scrollix.ui.components.StickerSetTarget
 import com.mrboomdev.scrollix.ui.icons.ProviderLogoIcon
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
+import com.mrboomdev.scrollix.ui.icons.diamond_shine_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 
 import androidx.compose.animation.AnimatedVisibility
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.launch
 
 @Composable
 internal fun ProfileScreen(
@@ -114,6 +118,10 @@ internal fun ProfileScreen(
     var confirmRemoveContact by remember(accountId, providerDialogId) {
         mutableStateOf(false)
     }
+    var openedEmojiPackId by remember(accountId, providerDialogId) {
+        mutableStateOf<Long?>(null)
+    }
+    val scope = rememberCoroutineScope()
 
     if (confirmRemoveContact) {
         ConfirmDeleteDialog(
@@ -324,19 +332,33 @@ internal fun ProfileScreen(
                     // A paid subscription is shown, never required: every
                     // feature this client offers stays available without it.
                     if (profile?.isPremium == true) {
-                        Text(
+                        Icon(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.16f))
-                                .padding(horizontal = 6.dp, vertical = 1.dp),
-                            text = "Premium",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary
+                                .padding(horizontal = 3.dp, vertical = 2.dp)
+                                .size(16.dp),
+                            imageVector = diamond_shine_icon,
+                            contentDescription = "Premium",
+                            tint = MaterialTheme.colorScheme.primary
                         )
                     }
 
                     emojiStatusId?.let { emojiId ->
+                        // A status is a custom emoji of a pack; opening it shows
+                        // the pack the emoji belongs to.
                         EmojiStatusIcon(
+                            modifier = Modifier.clickable(enabled = session != null) {
+                                scope.launch {
+                                    val setId = session
+                                        ?.loadCustomEmojiSetIds(listOf(emojiId))
+                                        ?.get(emojiId)
+
+                                    if (setId != null) {
+                                        openedEmojiPackId = setId
+                                    }
+                                }
+                            },
                             emojiId = emojiId,
                             session = session,
                             size = 22.dp
@@ -474,6 +496,16 @@ internal fun ProfileScreen(
                         onDismiss = { showAvatarGallery = false }
                     )
                 }
+            }
+
+            val emojiPackId = openedEmojiPackId
+
+            if (emojiPackId != null && session != null) {
+                StickerSetDialog(
+                    target = StickerSetTarget.ById(emojiPackId),
+                    session = session,
+                    onDismiss = { openedEmojiPackId = null }
+                )
             }
 
             if (showContactEditor) {

@@ -16,6 +16,7 @@ import com.mrboomdev.scrollix.ui.icons.check_icon
 import com.mrboomdev.scrollix.ui.icons.delete_icon
 import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.keep_icon
+import com.mrboomdev.scrollix.ui.icons.view_list_icon
 import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
@@ -156,7 +157,8 @@ internal fun DialogItem(
     entry: AccountDialogEntry,
     isSelected: Boolean,
     showSavedMessagesAccountBadge: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onReorderPinned: () -> Unit
 ) {
     val dialog = entry.dialog
     val isPinned = dialog.isPinned
@@ -431,6 +433,24 @@ internal fun DialogItem(
                             isPinned = !isPinned
                         )
                     }
+                }
+            )
+
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(
+                        imageVector = view_list_icon,
+                        contentDescription = null
+                    )
+                },
+
+                text = {
+                    Text(text = "Reorder")
+                },
+
+                onClick = {
+                    menuExpanded = false
+                    onReorderPinned()
                 }
             )
 

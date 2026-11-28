@@ -66,6 +66,8 @@ interaction or layout changes.
 - Use `MaterialTheme.colorScheme`. Keep the `needsRepainting` tint (`primary`)
   for adaptive custom emoji.
 - Reuse `shared/src/ui/components/` instead of building parallel widgets.
+- Missing an icon? Add it from <https://fonts.google.com/icons> with the
+  `material-icons` skill; never add `material-icons-extended` for one glyph.
 - Pin dependencies in `libs.versions.toml` and reference them from
   `module.yaml`.
 - **2000-line limit per file.** Split by concern (`FooScreenSections.kt`,
@@ -76,6 +78,8 @@ interaction or layout changes.
   `ui/components/ConfirmDeleteDialog.kt` (red confirm label, Cancel first),
   including rows of pickers that own server-side data. Removing an item from an
   unsent attachment list is the one exception: nothing is stored yet.
+- **A confirmation is always an `AlertDialog`**, never a bottom sheet, on every
+  window size. Only the surrounding dialog picks sheet or dialog by width.
 
 ## Libraries
 

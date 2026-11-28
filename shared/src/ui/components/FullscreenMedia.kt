@@ -8,6 +8,7 @@ import com.mrboomdev.scrollix.data.provider.MediaSession
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.features.home.WebmFrames
 import com.mrboomdev.scrollix.features.home.rememberFadeIn
+import com.mrboomdev.scrollix.isDesktopPlatform
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
@@ -84,7 +85,8 @@ fun FullscreenImageViewer(
             session = session,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp)
+                .padding(16.dp),
+            onTapDismiss = onClose
         )
     }
 }
@@ -172,14 +174,17 @@ private fun FullscreenImageContent(
     /** Whether this page is the one the viewer shows; pages reset when inactive. */
     active: Boolean = true,
     /** Reports whether the photo is zoomed in, so the pager can stop paging. */
-    onZoomChange: (Boolean) -> Unit = {}
+    onZoomChange: (Boolean) -> Unit = {},
+    /** Desktop closes on a tap on the picture itself; Android keeps taps inert. */
+    onTapDismiss: () -> Unit = {}
 ) {
     ZoomableImage(
         media = media,
         session = session,
         modifier = modifier,
         active = active,
-        onZoomChange = onZoomChange
+        onZoomChange = onZoomChange,
+        onTapDismiss = onTapDismiss
     )
 }
 
@@ -199,7 +204,8 @@ private fun ZoomableImage(
     session: MediaSession?,
     modifier: Modifier = Modifier,
     active: Boolean = true,
-    onZoomChange: (Boolean) -> Unit = {}
+    onZoomChange: (Boolean) -> Unit = {},
+    onTapDismiss: () -> Unit = {}
 ) {
     var loaded by remember(media.fileId, media.previewFileId) { mutableStateOf(false) }
     var failed by remember(media.fileId, media.previewFileId) { mutableStateOf(false) }
@@ -253,7 +259,12 @@ private fun ZoomableImage(
             )
             .pointerInput(media.fileId, media.previewFileId) {
                 detectTapGestures(
-                    onTap = { /* swallowed: only the backdrop and ✕ close */ },
+                    onTap = {
+                        // A mouse has no back gesture, so a click on the picture
+                        // closes it there; on a phone a tap stays inert so the
+                        // double tap to zoom still works.
+                        if (isDesktopPlatform()) onTapDismiss()
+                    },
                     onDoubleTap = { position ->
                         if (scale > MinZoom) {
                             reset()
@@ -547,7 +558,8 @@ fun FullscreenGalleryViewer(
                             // Only the visible page may block paging; an
                             // off-screen page still holds its own zoom state.
                             if (page == currentIndex) isZoomed = zoomed
-                        }
+                        },
+                        onTapDismiss = onClose
                     )
                 }
             }

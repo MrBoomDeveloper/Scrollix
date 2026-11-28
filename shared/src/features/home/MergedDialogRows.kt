@@ -37,6 +37,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -68,7 +69,9 @@ internal fun MergedDialogItem(
     }
     val dialog = latest.dialog
     val session = remember(dialog.accountId) { ApiManager.session(dialog.accountId) }
-    var expanded by remember(entries) { mutableStateOf(false) }
+    // Not keyed on the entries: that list changes on every new message, and
+    // keying on it folded a row the user had just opened.
+    var expanded by rememberSaveable { mutableStateOf(false) }
 
     val groupTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
 

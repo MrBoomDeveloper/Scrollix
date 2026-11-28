@@ -8,7 +8,21 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 
-val DefaultQuickReactions = listOf("👍", "❤️", "🔥", "🎉", "😁", "😢")
+/**
+ * System emoji every provider accepts as a reaction. The reaction bar starts
+ * with all of them: a fresh install never has to pick anything.
+ */
+val ReactionCatalogEmojis = listOf(
+    "👍", "❤️", "🔥", "🎉", "😁", "😂", "🥰", "😍", "🤩", "😎",
+    "🤔", "😮", "😢", "😡", "🙏", "👏", "💯", "✅", "❌", "⭐",
+    "👀", "🤝", "💔", "🍾", "🤯", "😴", "🌚", "🤡", "🗿", "❤️‍🔥"
+)
+
+/**
+ * Reactions used by a double tap when the chosen one is not sendable in the
+ * chat; the first available entry wins. Kept short and client-side.
+ */
+val DefaultDoubleTapFallbacks = listOf("👍", "❤️", "🔥", "🎉", "😁", "😢")
 
 /** 0 disables the media cache limit. */
 const val UnlimitedMediaCacheBytes: Long = 0L
@@ -33,13 +47,32 @@ data class ReactionPreference(
         get() = customEmojiId?.let { id -> "custom:$id" } ?: "emoji:$emoji"
 }
 
+/** The default bar: every system reaction the providers share. */
+val DefaultReactionBar: List<ReactionPreference> = ReactionCatalogEmojis.map { emoji ->
+    ReactionPreference(emoji = emoji)
+}
+
 @Serializable
 data class AppSettings(
-    val quickReactions: List<String> = DefaultQuickReactions,
-    /** Custom emoji reactions pinned next to the plain emoji ones. */
+    /**
+     * The one reaction bar, edited on this device: system emoji and custom
+     * emoji from packs mixed in any order. The message menu shows its first
+     * entries, so the order is the whole configuration.
+     */
+    val reactionBar: List<ReactionPreference> = DefaultReactionBar,
+    /**
+     * Kept only so a settings file written by an older build decodes; the
+     * migration folds both lists into [reactionBar] and clears them.
+     */
+    val quickReactions: List<String> = emptyList(),
     val pinnedCustomReactions: List<ReactionPreference> = emptyList(),
-    /** Reaction sent by double tapping a message; null means the first pinned one. */
+    /** Reaction sent by double tapping a message; null means the first of the bar. */
     val doubleTapReaction: ReactionPreference? = null,
+    /**
+     * System reactions tried in order when the chosen double-tap reaction is
+     * not available in a chat.
+     */
+    val doubleTapFallbacks: List<String> = DefaultDoubleTapFallbacks,
     /**
      * Target language of the chat translator as a bare code ("ru"). Null
      * follows the device language, so a stale choice never survives a system
@@ -117,7 +150,7 @@ data class AppSettings(
 fun keepMediaKey(accountId: String, providerDialogId: String): String =
     "$accountId:$providerDialogId"
 
-internal const val CurrentSettingsVersion = 1
+internal const val CurrentSettingsVersion = 2
 
 /**
  * Upgrades settings written by an older build. Pure so every migration step is
@@ -126,12 +159,34 @@ internal const val CurrentSettingsVersion = 1
 internal fun migrateSettings(settings: AppSettings): AppSettings {
     if (settings.settingsVersion >= CurrentSettingsVersion) return settings
 
-    // Older files stored "all" as the implicit default. Preserve explicit
-    // choices of the other tabs while moving the untouched default to DM.
-    return settings.copy(
-        defaultHomeTab = if (settings.defaultHomeTab == "all") "direct" else settings.defaultHomeTab,
-        settingsVersion = CurrentSettingsVersion
-    )
+    var migrated = settings
+
+    if (migrated.settingsVersion < 1) {
+        // Older files stored "all" as the implicit default. Preserve explicit
+        // choices of the other tabs while moving the untouched default to DM.
+        migrated = migrated.copy(
+            defaultHomeTab = if (migrated.defaultHomeTab == "all") {
+                "direct"
+            } else {
+                migrated.defaultHomeTab
+            }
+        )
+    }
+
+    if (migrated.settingsVersion < 2) {
+        // The separate quick and pinned lists became one ordered bar.
+        val legacy = migrated.quickReactions.map { emoji ->
+            ReactionPreference(emoji = emoji)
+        } + migrated.pinnedCustomReactions
+
+        migrated = migrated.copy(
+            reactionBar = legacy.takeIf { list -> list.isNotEmpty() } ?: migrated.reactionBar,
+            quickReactions = emptyList(),
+            pinnedCustomReactions = emptyList()
+        )
+    }
+
+    return migrated.copy(settingsVersion = CurrentSettingsVersion)
 }
 
 object AppSettingsStore {

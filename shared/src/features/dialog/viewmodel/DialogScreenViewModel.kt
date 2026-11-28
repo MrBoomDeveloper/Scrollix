@@ -108,6 +108,13 @@ internal class DialogScreenViewModel(
     var wallpaperImage by mutableStateOf(WallpaperImageCache.last)
         internal set
 
+    /**
+     * True while the chat's own wallpaper is still decoding. The background
+     * draws a plain fill in that window instead of flashing the default one.
+     */
+    var wallpaperPending by mutableStateOf(false)
+        internal set
+
     var doubleTapReaction by mutableStateOf<MessageReactionOption?>(null)
         internal set
 

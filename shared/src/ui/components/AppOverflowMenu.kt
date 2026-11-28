@@ -4,7 +4,6 @@ import com.mrboomdev.scrollix.ui.icons.draft_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
 import com.mrboomdev.scrollix.ui.icons.qr_code_scanner_icon
 import com.mrboomdev.scrollix.ui.icons.settings_icon
-import com.mrboomdev.scrollix.ui.icons.storage_icon
 
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
@@ -37,7 +36,6 @@ internal fun appMenuItems(
     onOpenSettings: () -> Unit,
     onScanQr: () -> Unit,
     onOpenNotifications: (() -> Unit)? = null,
-    onOpenStorage: (() -> Unit)? = null,
     extra: List<AppMenuItem> = emptyList()
 ): List<AppMenuItem> = buildList {
     add(AppMenuItem(title = "Drafts", icon = draft_icon, onClick = onOpenDrafts))
@@ -52,10 +50,8 @@ internal fun appMenuItems(
         )
     }
 
-    if (onOpenStorage != null) {
-        add(AppMenuItem(title = "Storage", icon = storage_icon, onClick = onOpenStorage))
-    }
-
+    // Storage usage lives in Settings → Storage; the menu only carries actions
+    // that are not a part of a settings section.
     add(AppMenuItem(title = "Settings", icon = settings_icon, onClick = onOpenSettings))
     add(AppMenuItem(title = "Scan QR", icon = qr_code_scanner_icon, onClick = onScanQr))
 } + extra

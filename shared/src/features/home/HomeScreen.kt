@@ -5,7 +5,6 @@ import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
-import com.mrboomdev.scrollix.ui.components.AppMenuItem
 import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
 import com.mrboomdev.scrollix.ui.components.ReorderDialog
 import com.mrboomdev.scrollix.ui.components.ReorderItem
@@ -13,10 +12,8 @@ import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.account_circle_icon
 import com.mrboomdev.scrollix.ui.icons.brand_awareness_icon
 import com.mrboomdev.scrollix.ui.components.appMenuItems
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.group_icon
 import com.mrboomdev.scrollix.ui.icons.home_icon
-import com.mrboomdev.scrollix.ui.icons.keep_icon
 import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
 import com.mrboomdev.scrollix.ui.icons.smart_toy_icon
 
@@ -86,7 +83,6 @@ internal fun HomeScreen(
     onOpenDraftsScreen: () -> Unit,
     onScanQr: () -> Unit,
     onOpenNotifications: () -> Unit = {},
-    onOpenStorageCenter: () -> Unit = {},
     onOpenDialog: (AccountDialogEntry) -> Unit,
     selectedDialogAccountId: String? = null,
     selectedDialogProviderDialogId: String? = null,
@@ -113,10 +109,6 @@ internal fun HomeScreen(
     val sessionStates by ApiManager.sessionStates.collectAsState()
     val loadingDialogs by ApiManager.dialogsLoading.collectAsState()
     val entries by ApiManager.dialogs.collectAsState()
-    val sessions by ApiManager.sessions.collectAsState()
-    val canMarkAllRead = remember(sessions) {
-        sessions.values.any { session -> session.supportsMarkAllRead }
-    }
 
     // Every chip gets a swipeable page, so the list can be switched by
     // dragging it horizontally as well as by tapping a chip.
@@ -226,7 +218,9 @@ internal fun HomeScreen(
 
                     Spacer(Modifier.weight(1f))
 
-                    Box {
+                    // The navigation rail in App already owns the main menu once
+                    // it is visible; a second button here would duplicate it.
+                    if (layoutInfo.size < AdaptiveLayoutSize.EXPANDED) Box {
                         var expand by remember { mutableStateOf(false) }
 
                         IconButton(
@@ -248,29 +242,7 @@ internal fun HomeScreen(
                                 onOpenDrafts = onOpenDraftsScreen,
                                 onOpenSettings = onOpenSettingsScreen,
                                 onScanQr = onScanQr,
-                                onOpenNotifications = onOpenNotifications,
-                                onOpenStorage = onOpenStorageCenter,
-                                extra = buildList {
-                                    add(
-                                        AppMenuItem(
-                                            title = "Reorder pinned chats",
-                                            icon = keep_icon,
-                                            onClick = { viewModel.openPinnedOrder() }
-                                        )
-                                    )
-
-                                    // Only offered while a provider can clear
-                                    // the counters in bulk, not chat by chat.
-                                    if (canMarkAllRead) {
-                                        add(
-                                            AppMenuItem(
-                                                title = "Mark all as read",
-                                                icon = done_all_icon,
-                                                onClick = { viewModel.markAllChatsRead() }
-                                            )
-                                        )
-                                    }
-                                }
+                                onOpenNotifications = onOpenNotifications
                             )
                         )
                     }
@@ -400,6 +372,7 @@ internal fun HomeScreen(
                 selectedDialogProviderDialogId = selectedDialogProviderDialogId,
                 onOpenAccountsScreen = onOpenAccountsScreen,
                 onOpenDialog = onOpenDialog,
+                onReorderPinned = viewModel::openPinnedOrder,
                 modifier = Modifier.fillMaxSize()
             )
         }

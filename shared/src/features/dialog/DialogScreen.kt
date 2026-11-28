@@ -319,6 +319,7 @@ internal fun DialogScreen(
                 DialogChatBackground(
                     wallpaper = dialog?.wallpaper,
                     wallpaperImage = wallpaperImage,
+                    wallpaperPending = wallpaperPending,
                     appWallpaper = appWallpaper
                 )
 

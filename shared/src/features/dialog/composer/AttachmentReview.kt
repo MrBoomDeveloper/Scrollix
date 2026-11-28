@@ -1,5 +1,14 @@
 package com.mrboomdev.scrollix.features.dialog.composer
 
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.itemsIndexed
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.shape.CircleShape
+import com.mrboomdev.scrollix.ui.icons.edit_icon
+import sh.calvin.reorderable.rememberReorderableLazyGridState
+import kotlinx.coroutines.delay
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.provider.AccountSession
@@ -8,11 +17,18 @@ import com.mrboomdev.scrollix.features.dialog.MaxAlbumAttachments
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
 import com.mrboomdev.scrollix.platform.files.PickedFile
 import com.mrboomdev.scrollix.ui.components.BytesImage
+import com.mrboomdev.scrollix.isDesktopPlatform
+import com.mrboomdev.scrollix.ui.components.AnchoredPickerPopup
+import com.mrboomdev.scrollix.ui.components.EmojiPicker
 import com.mrboomdev.scrollix.ui.components.EmojiPickerDialog
 import com.mrboomdev.scrollix.ui.icons.close_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
 
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.border
@@ -51,11 +67,14 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.TextRange
@@ -112,6 +131,29 @@ internal fun AttachmentReviewDialog(
     onSendSilently: (() -> Unit)? = null
 ) {
     var showEmojiPicker by remember { mutableStateOf(false) }
+
+    // Desktop opens the picker on hover as a panel above the button; a phone
+    // keeps the sheet that takes the keyboard's place.
+    val isDesktop = isDesktopPlatform()
+    var emojiAnchor by remember { mutableStateOf<Rect?>(null) }
+    val emojiButtonInteraction = remember { MutableInteractionSource() }
+    val emojiPickerInteraction = remember { MutableInteractionSource() }
+    val isEmojiButtonHovered by emojiButtonInteraction.collectIsHoveredAsState()
+    val isEmojiPickerHovered by emojiPickerInteraction.collectIsHoveredAsState()
+    val showAnchoredPicker = isDesktop &&
+        (showEmojiPicker || isEmojiButtonHovered || isEmojiPickerHovered)
+
+    LaunchedEffect(isEmojiButtonHovered) {
+        if (isDesktop && isEmojiButtonHovered) showEmojiPicker = true
+    }
+
+    LaunchedEffect(isEmojiButtonHovered, isEmojiPickerHovered) {
+        if (!isDesktop || isEmojiButtonHovered || isEmojiPickerHovered) return@LaunchedEffect
+        if (!showEmojiPicker) return@LaunchedEffect
+
+        delay(180)
+        showEmojiPicker = false
+    }
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
@@ -140,87 +182,109 @@ internal fun AttachmentReviewDialog(
                     // so reordering or removing them would desync the album.
                     val isBusy = isSending || sendPaused || sendError != null
 
-                    if (attachments.any { row -> row.asPhoto } && onCompressPhotosChange != null) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = "Compress photos",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                    // Compression is a device-wide preference (Settings → Data
+                    // and network), so the review no longer repeats the switch.
 
-                                Text(
-                                    text = if (compressPhotos) {
-                                        "The provider re-encodes photos to save traffic."
-                                    } else {
-                                        "Photos are sent as files at their original quality."
-                                    },
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
+                    // The album order is fixed by dragging, which is also the
+                    // order the attachments are sent in. Photos picked as
+                    // photos reorder in a grid; files keep the row list.
+                    val isPhotoMode = attachments.isNotEmpty() &&
+                        attachments.all { row -> row.asPhoto }
+
+                    if (isPhotoMode) {
+                        val gridState = rememberLazyGridState()
+                        val gridReorderState = rememberReorderableLazyGridState(gridState) { from, to ->
+                            if (!isBusy) {
+                                onMove(from.index, to.index)
                             }
-
-                            Switch(
-                                checked = compressPhotos,
-                                enabled = !isBusy,
-                                onCheckedChange = onCompressPhotosChange
-                            )
                         }
-                    }
 
-                    // The album order is fixed by dragging a row, which is
-                    // also the order the attachments are sent in. The library
-                    // owns the gesture and auto-scroll; the arrows that used
-                    // to do this are gone.
-                    val listState = rememberLazyListState()
-                    val reorderState = rememberReorderableLazyListState(listState) { from, to ->
-                        if (!isBusy) {
-                            onMove(from.index, to.index)
+                        LazyVerticalGrid(
+                            state = gridState,
+                            columns = GridCells.Adaptive(minSize = 96.dp),
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(
+                                items = attachments,
+                                key = { _, attachment -> attachment.file.path }
+                            ) { index, attachment ->
+                                ReorderableItem(
+                                    state = gridReorderState,
+                                    key = attachment.file.path
+                                ) { isDragging ->
+                                    PhotoGridCell(
+                                        modifier = Modifier
+                                            .longPressDraggableHandle(enabled = !isBusy)
+                                            .background(
+                                                if (isDragging) {
+                                                    MaterialTheme.colorScheme.surfaceContainerHigh
+                                                } else {
+                                                    Color.Transparent
+                                                }
+                                            ),
+                                        index = index,
+                                        attachment = attachment,
+                                        isSending = isSending,
+                                        onEditImage = onEditImage?.let { edit ->
+                                            { edit(index) }
+                                        },
+                                        onRemove = { onRemove(index) }
+                                    )
+                                }
+                            }
                         }
-                    }
+                    } else {
+                        // The library owns the drag gesture and auto-scroll;
+                        // the arrows that used to move rows are gone.
+                        val listState = rememberLazyListState()
+                        val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+                            if (!isBusy) {
+                                onMove(from.index, to.index)
+                            }
+                        }
 
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier.heightIn(max = 320.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        itemsIndexed(
-                            items = attachments,
-                            key = { _, attachment -> attachment.file.path }
-                        ) { index, attachment ->
-                            ReorderableItem(
-                                state = reorderState,
-                                key = attachment.file.path
-                            ) { isDragging ->
-                                AttachmentReviewRow(
-                                    modifier = Modifier.background(
-                                        if (isDragging) {
-                                            MaterialTheme.colorScheme.surfaceContainerHigh
-                                        } else {
-                                            Color.Transparent
-                                        }
-                                    ),
-                                    index = index,
-                                    attachment = attachment,
-                                    isSending = isSending,
-                                    uploadProgress = uploadProgress[attachment.file.path],
-                                    isPaused = sendPaused,
-                                    isFailed = sendError != null,
-                                    compressPhotos = compressPhotos,
-                                    dragHandleModifier = Modifier.longPressDraggableHandle(
-                                        enabled = !isBusy
-                                    ),
-                                    onEditImage = onEditImage?.let { edit ->
-                                        { edit(index) }
-                                    },
-                                    onTrimVideo = onTrimVideo?.let { trim ->
-                                        { trim(index) }
-                                    },
-                                    onRemove = { onRemove(index) }
-                                )
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier.heightIn(max = 320.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            itemsIndexed(
+                                items = attachments,
+                                key = { _, attachment -> attachment.file.path }
+                            ) { index, attachment ->
+                                ReorderableItem(
+                                    state = reorderState,
+                                    key = attachment.file.path
+                                ) { isDragging ->
+                                    AttachmentReviewRow(
+                                        modifier = Modifier.background(
+                                            if (isDragging) {
+                                                MaterialTheme.colorScheme.surfaceContainerHigh
+                                            } else {
+                                                Color.Transparent
+                                            }
+                                        ),
+                                        index = index,
+                                        attachment = attachment,
+                                        isSending = isSending,
+                                        uploadProgress = uploadProgress[attachment.file.path],
+                                        isPaused = sendPaused,
+                                        isFailed = sendError != null,
+                                        compressPhotos = compressPhotos,
+                                        dragHandleModifier = Modifier.longPressDraggableHandle(
+                                            enabled = !isBusy
+                                        ),
+                                        onEditImage = onEditImage?.let { edit ->
+                                            { edit(index) }
+                                        },
+                                        onTrimVideo = onTrimVideo?.let { trim ->
+                                            { trim(index) }
+                                        },
+                                        onRemove = { onRemove(index) }
+                                    )
+                                }
                             }
                         }
                     }
@@ -240,6 +304,11 @@ internal fun AttachmentReviewDialog(
                         )
 
                         IconButton(
+                            modifier = Modifier
+                                .onGloballyPositioned { coordinates ->
+                                    emojiAnchor = coordinates.boundsInWindow()
+                                }
+                                .hoverable(emojiButtonInteraction),
                             enabled = session != null,
                             onClick = {
                                 // The picker replaces the keyboard instead of
@@ -354,23 +423,48 @@ internal fun AttachmentReviewDialog(
         }
     }
 
-    if (showEmojiPicker && session != null) {
-        EmojiPickerDialog(
-            isMobile = isMobile,
-            session = session,
-            // An attachment caption is plain text: stickers and GIFs cannot
-            // be inserted into it, so only the emoji tab belongs here.
-            emojiOnly = true,
-            onDismiss = { showEmojiPicker = false },
-            onEmojiSelected = { emoji ->
-                onInsertEmoji(emoji, null)
-                showEmojiPicker = false
-            },
-            onCustomEmojiSelected = { emojiId, fallback ->
-                onInsertEmoji(fallback, emojiId)
-                showEmojiPicker = false
-            }
-        )
+    if (!isDesktop) {
+        if (showEmojiPicker && session != null) {
+            EmojiPickerDialog(
+                session = session,
+                // An attachment caption is plain text: stickers and GIFs cannot
+                // be inserted into it, so only the emoji tab belongs here.
+                emojiOnly = true,
+                onDismiss = { showEmojiPicker = false },
+                onEmojiSelected = { emoji ->
+                    onInsertEmoji(emoji, null)
+                    showEmojiPicker = false
+                },
+                onCustomEmojiSelected = { emojiId, fallback ->
+                    onInsertEmoji(fallback, emojiId)
+                    showEmojiPicker = false
+                }
+            )
+        }
+    } else if (showAnchoredPicker && session != null) {
+        AnchoredPickerPopup(
+            anchor = emojiAnchor,
+            onDismiss = { showEmojiPicker = false }
+        ) {
+            EmojiPicker(
+                modifier = Modifier
+                    .width(360.dp)
+                    .heightIn(max = 360.dp)
+                    .hoverable(emojiPickerInteraction),
+                session = session,
+                emojiOnly = true,
+                onEmojiSelected = { emoji ->
+                    onInsertEmoji(emoji, null)
+                    showEmojiPicker = false
+                },
+                onCustomEmojiSelected = { emojiId, fallback ->
+                    onInsertEmoji(fallback, emojiId)
+                    showEmojiPicker = false
+                },
+                onStickerSelected = {},
+                onAnimationSelected = {}
+            )
+        }
     }
 }
 
@@ -623,3 +717,101 @@ internal data class PendingAttachment(
     val file: PickedFile,
     val asPhoto: Boolean
 )
+
+/**
+ * One photo of the album grid: the picture, its position and the actions that
+ * belong to that single row. A long press drags it to another position.
+ */
+@Composable
+private fun PhotoGridCell(
+    index: Int,
+    attachment: PendingAttachment,
+    isSending: Boolean,
+    modifier: Modifier = Modifier,
+    onEditImage: (() -> Unit)? = null,
+    onRemove: () -> Unit
+) {
+    var preview by remember(attachment.file.path) { mutableStateOf<ByteArray?>(null) }
+
+    LaunchedEffect(attachment.file.path) {
+        preview = withContext(Dispatchers.IO) {
+            readFileBytes(attachment.file.path)
+        }
+    }
+
+    Box(
+        modifier = modifier
+            .aspectRatio(1f)
+            .clip(RoundedCornerShape(12.dp))
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+    ) {
+        val image = preview
+
+        if (image != null) {
+            BytesImage(
+                bytes = image,
+                contentDescription = attachment.file.name,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Text(
+                    text = attachment.file.extensionLabel(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
+
+        Text(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(4.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .background(Color.Black.copy(alpha = 0.55f))
+                .padding(horizontal = 5.dp),
+            text = "${index + 1}",
+            style = MaterialTheme.typography.labelSmall,
+            color = Color.White
+        )
+
+        if (!isSending) {
+            IconButton(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(2.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                onClick = onRemove
+            ) {
+                Icon(
+                    modifier = Modifier.size(16.dp),
+                    imageVector = close_icon,
+                    contentDescription = "Remove",
+                    tint = Color.White
+                )
+            }
+        }
+
+        if (!isSending && onEditImage != null) {
+            IconButton(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(2.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                onClick = onEditImage
+            ) {
+                Icon(
+                    modifier = Modifier.size(16.dp),
+                    imageVector = edit_icon,
+                    contentDescription = "Edit photo",
+                    tint = Color.White
+                )
+            }
+        }
+    }
+}

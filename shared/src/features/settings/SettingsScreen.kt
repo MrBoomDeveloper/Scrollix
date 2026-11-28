@@ -7,6 +7,7 @@ import com.mrboomdev.scrollix.isTwoPaneLayout
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.platform.files.rememberFilePicker
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
+import com.mrboomdev.scrollix.ui.icons.data_usage_icon
 import com.mrboomdev.scrollix.ui.icons.backup_icon
 import com.mrboomdev.scrollix.ui.icons.bug_report_icon
 import com.mrboomdev.scrollix.ui.icons.campaign_icon
@@ -83,6 +84,11 @@ internal enum class SettingsCategory(
         "Motion and readability",
         listOf("reduce motion", "animation", "accessibility")
     ),
+    Data(
+        "Data and network",
+        "Traffic on this device and data saver",
+        listOf("data saver", "traffic", "auto-play", "compression", "network")
+    ),
     Storage(
         "Storage",
         "Cached data and disk usage",
@@ -127,9 +133,12 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry(SettingsCategory.ChatList, "Recent emoji and stickers", listOf("recent")),
     SettingsEntry(SettingsCategory.ChatList, "System emoji", listOf("emoji", "picker")),
     SettingsEntry(SettingsCategory.ChatList, "Choose emoji", listOf("disabled emoji", "hide emoji")),
-    SettingsEntry(SettingsCategory.ChatList, "Quick reactions", listOf("reactions", "action menu")),
-    SettingsEntry(SettingsCategory.ChatList, "Pinned reactions", listOf("reactions", "custom emoji")),
-    SettingsEntry(SettingsCategory.ChatList, "Double-tap reaction", listOf("reaction", "gesture")),
+    SettingsEntry(
+        SettingsCategory.ChatList,
+        "Reaction bar",
+        listOf("reactions", "action menu", "quick reactions", "pinned reactions", "custom emoji", "order")
+    ),
+    SettingsEntry(SettingsCategory.ChatList, "Double-tap reaction", listOf("reaction", "gesture", "fallback")),
     SettingsEntry(SettingsCategory.ChatList, "Default home tab", listOf("tabs", "start")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder sticker packs", listOf("stickers", "order")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder emoji packs", listOf("emoji", "order")),
@@ -144,6 +153,24 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     // Backup
     SettingsEntry(SettingsCategory.Backup, "Export settings", listOf("backup", "save", "file")),
     SettingsEntry(SettingsCategory.Backup, "Import settings", listOf("restore", "backup", "file")),
+
+    // Data and network. These are local switches, so they live here instead of
+    // on an account and never touch the provider.
+    SettingsEntry(
+        SettingsCategory.Data,
+        "Auto-play GIFs and animated stickers",
+        listOf("gif", "stickers", "autoplay", "data saver")
+    ),
+    SettingsEntry(
+        SettingsCategory.Data,
+        "Auto-play round video notes",
+        listOf("video note", "autoplay", "data saver")
+    ),
+    SettingsEntry(
+        SettingsCategory.Data,
+        "Compress photos",
+        listOf("compression", "quality", "size")
+    ),
 
     // Storage
     SettingsEntry(SettingsCategory.Storage, "Media cache limit", listOf("cache", "size", "limit", "budget")),
@@ -220,7 +247,9 @@ internal fun searchSettings(
 
 @Composable
 internal fun SettingsScreen(
+    onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenStorageCenter: () -> Unit,
     viewModel: SettingsScreenViewModel = viewModel { SettingsScreenViewModel() }
 ) {
     val isTwoPane = isTwoPaneLayout()
@@ -273,7 +302,8 @@ internal fun SettingsScreen(
                 highlightTitle = highlightTitle,
                 onHighlightDismiss = { viewModel.clearHighlight() },
                 onPickWallpaper = { filePicker.pickImages() },
-                onOpenDiagnostics = onOpenDiagnostics
+                onOpenDiagnostics = onOpenDiagnostics,
+                onOpenStorageCenter = onOpenStorageCenter
             )
         }
 
@@ -292,6 +322,7 @@ internal fun SettingsScreen(
     if (category == null) {
         SettingsCategories(
             modifier = Modifier.fillMaxSize(),
+            onBack = onBack,
             selected = null,
             query = categoryQuery,
             onQueryChange = { viewModel.updateQuery(it) },
@@ -324,7 +355,8 @@ internal fun SettingsScreen(
                 highlightTitle = highlightTitle,
                 onHighlightDismiss = { viewModel.clearHighlight() },
                 onPickWallpaper = { filePicker.pickImages() },
-                onOpenDiagnostics = onOpenDiagnostics
+                onOpenDiagnostics = onOpenDiagnostics,
+                onOpenStorageCenter = onOpenStorageCenter
             )
         }
     }
@@ -333,17 +365,34 @@ internal fun SettingsScreen(
 @Composable
 internal fun SettingsCategories(
     modifier: Modifier = Modifier,
+    onBack: () -> Unit = {},
     selected: SettingsCategory?,
     query: String,
     onQueryChange: (String) -> Unit,
     onSelect: (SettingsCategory, SettingsEntry?) -> Unit
 ) {
     Column(modifier.verticalScroll(rememberScrollState())) {
-        Text(
-            modifier = Modifier.padding(16.dp),
-            text = "Settings",
-            style = MaterialTheme.typography.titleLarge
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 4.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            // Settings is a pushed route, so it needs its own way back on
+            // layouts where the navigation bar is not shown.
+            IconButton(onClick = onBack) {
+                Icon(
+                    imageVector = arrow_back_icon,
+                    contentDescription = "Back"
+                )
+            }
+
+            Text(
+                modifier = Modifier.padding(start = 4.dp, end = 16.dp),
+                text = "Settings",
+                style = MaterialTheme.typography.titleLarge
+            )
+        }
 
         OutlinedTextField(
             modifier = Modifier
@@ -480,6 +529,7 @@ internal val SettingsCategory.icon: ImageVector
         SettingsCategory.ChatList -> chat_bubble_icon
         SettingsCategory.Accessibility -> touch_app_icon
         SettingsCategory.Backup -> backup_icon
+        SettingsCategory.Data -> data_usage_icon
         SettingsCategory.Storage -> storage_icon
         SettingsCategory.Diagnostics -> bug_report_icon
         SettingsCategory.About -> info_icon

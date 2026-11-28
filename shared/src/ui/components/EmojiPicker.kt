@@ -40,17 +40,12 @@ import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -65,6 +60,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -97,13 +93,12 @@ internal fun orderedStickerPacks(
  * straight to a pack.
  */
 /**
- * The emoji/sticker picker as a dialog on wide layouts and as a bottom sheet
- * on mobile. Shared by the composer, the poll composer and attachment review.
+ * The emoji/sticker picker as a dialog on a regular window and as a bottom
+ * sheet on a narrow one. Shared by the composer, the poll composer and
+ * attachment review.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun EmojiPickerDialog(
-    isMobile: Boolean,
     session: StickerSession,
     onDismiss: () -> Unit,
     onEmojiSelected: (String) -> Unit,
@@ -111,37 +106,23 @@ internal fun EmojiPickerDialog(
     /** Emoji fields (poll question/options) only accept emoji. */
     emojiOnly: Boolean = false
 ) {
-    val content: @Composable () -> Unit = {
+    // Half of the window, clamped so the picker is neither a strip on a small
+    // phone nor taller than it needs to be on a desktop monitor.
+    val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    val pickerHeight = (windowHeight * 0.5f).coerceIn(300.dp, 520.dp)
+
+    AppModal(onDismissRequest = onDismiss) {
         EmojiPicker(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(420.dp),
+                .height(pickerHeight),
             session = session,
             onEmojiSelected = onEmojiSelected,
             onCustomEmojiSelected = onCustomEmojiSelected,
             onStickerSelected = {},
             onAnimationSelected = {},
             emojiOnly = emojiOnly
-        )
-    }
-
-    if (isMobile) {
-        ModalBottomSheet(
-            onDismissRequest = onDismiss,
-            containerColor = MaterialTheme.colorScheme.surfaceContainer
-        ) {
-            content()
-        }
-    } else {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            onDismissRequest = onDismiss,
-            text = { content() },
-            confirmButton = {
-                TextButton(onClick = onDismiss) {
-                    Text("Close")
-                }
-            }
         )
     }
 }

@@ -503,7 +503,6 @@ fun PollCreateDialog(
     emojiTarget?.let { target ->
         if (session != null) {
             EmojiPickerDialog(
-                isMobile = isMobile,
                 session = session,
                 onDismiss = { emojiTarget = null },
                 onEmojiSelected = { emoji ->

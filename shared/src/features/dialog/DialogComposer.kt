@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog
 
+import com.mrboomdev.scrollix.ui.components.AnchoredPickerPopup
 import com.mrboomdev.scrollix.data.model.BusinessQuickReply
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.provider.AccountSession
@@ -658,11 +659,29 @@ internal fun BoxScope.DialogComposer(
             // layout on every screen size: it grows the composer instead
             // of floating over the chat and covering it.
             if (showEmojiPicker && session != null) {
-                emojiPickerContent(
-                    Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                )
+                if (isDesktopPlatform()) {
+                    // Desktop floats the picker above the button, so opening it
+                    // does not resize the whole chat.
+                    AnchoredPickerPopup(
+                        anchor = emojiPickerAnchor.value,
+                        onDismiss = {
+                            showEmojiPicker = false
+                            showHoverPicker.value = false
+                        }
+                    ) {
+                        emojiPickerContent(
+                            Modifier
+                                .width(380.dp)
+                                .heightIn(max = 420.dp)
+                        )
+                    }
+                } else {
+                    emojiPickerContent(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
+                    )
+                }
             }
                 }
 }

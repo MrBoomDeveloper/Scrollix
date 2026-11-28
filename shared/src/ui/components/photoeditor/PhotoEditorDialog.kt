@@ -14,6 +14,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -45,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -64,7 +69,6 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlin.math.max
 import kotlin.math.min
@@ -77,6 +81,8 @@ private val BrushColors = listOf(
     0xFFFFFFFF, 0xFF000000, 0xFFFF4D4F, 0xFFFFB020,
     0xFF34C759, 0xFF3B82F6, 0xFFAF52DE
 )
+
+private const val CropMoveCorner = -1
 
 private val BrushWidths = listOf(0.006f, 0.016f, 0.036f)
 private val BlurRadii = listOf(0.015f, 0.03f, 0.06f)
@@ -94,7 +100,10 @@ internal fun PhotoEditorDialog(
     onApply: (PickedFile) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val session = remember(path) { EditorSession() }
+
+    // Edits survive closing the editor, so a pending photo can be reopened with
+    // its own undo history until it is applied or discarded.
+    val session = remember(path) { PhotoEditorSessions.sessionFor(path) }
 
     var source by remember(path) { mutableStateOf<EditableSource?>(null) }
     var preview by remember(path) { mutableStateOf<ImageBitmap?>(null) }
@@ -132,17 +141,20 @@ internal fun PhotoEditorDialog(
     }
 
     // The crop tool needs the uncropped picture so the rest can be brought
-    // back by dragging a handle outwards.
-    LaunchedEffect(source, session.document, tool) {
-        val editable = source ?: return@LaunchedEffect
-        val document = if (tool == EditorTool.Crop) {
+    // back by dragging a handle outwards. While it is open the render target
+    // ignores the crop, which keeps every pointer move from costing a full
+    // re-render of the preview.
+    val renderTarget = remember(source, session.document, tool) {
+        if (tool == EditorTool.Crop) {
             session.document.copy(crop = CropRect.Full)
         } else {
             session.document
         }
+    }
 
-        delay(40)
-        preview = pixelImageToImageBitmap(renderEditorDocument(editable, document))
+    LaunchedEffect(source, renderTarget) {
+        val editable = source ?: return@LaunchedEffect
+        preview = pixelImageToImageBitmap(renderEditorDocument(editable, renderTarget))
     }
 
     fun commitActiveStroke() {
@@ -208,6 +220,8 @@ internal fun PhotoEditorDialog(
                                 return@launch
                             }
 
+                            PhotoEditorSessions.forget(path)
+
                             onApply(
                                 PickedFile(
                                     path = target,
@@ -262,7 +276,11 @@ internal fun PhotoEditorDialog(
                                 crop = session.document.crop,
                                 aspect = aspect,
                                 imageAspect = bitmap.width.toFloat() / bitmap.height,
-                                onChange = { next -> session.apply(session.document.withCrop(next)) }
+                                onGestureStart = session::beginGesture,
+                                onChange = { next ->
+                                    session.updateGesture(session.document.withCrop(next))
+                                },
+                                onGestureEnd = session::endGesture
                             )
 
                             EditorTool.Draw, EditorTool.Blur -> {
@@ -308,71 +326,98 @@ internal fun PhotoEditorDialog(
                             EditorTool.Text, EditorTool.Sticker -> Canvas(
                                 modifier = Modifier
                                     .fillMaxSize()
-                                    .pointerInput(imageRect, session.document.layers, tool) {
-                                        detectDragGestures(                                            onDragStart = { position ->
-                                                val point = position.toNormalized(imageRect)
+                                    .pointerInput(imageRect, tool) {
+                                        // One gesture both drags and pinches: a
+                                        // selected text or sticker follows the
+                                        // finger and scales when a second one
+                                        // lands. The gesture is one undo step.
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            val point = down.position.toNormalized(imageRect)
+                                                ?: return@awaitEachGesture
 
-                                                if (point != null) {
-                                                    val index = session.document.layers.indexOfLast { layer ->
-                                                        val center = when (layer) {
-                                                            is TextLayer -> NormPoint(layer.x, layer.y)
-                                                            is StickerLayer -> NormPoint(layer.x, layer.y)
-                                                            else -> null
-                                                        }
-
-                                                        center != null && center.distanceTo(point) < 0.12f
-                                                    }
-
-                                                    if (index >= 0) {
-                                                        dragLayerIndex = index
-                                                        session.beginGesture()
-                                                    }
+                                            val layers = session.document.layers
+                                            val index = layers.indexOfLast { layer ->
+                                                val center = when (layer) {
+                                                    is TextLayer -> NormPoint(layer.x, layer.y)
+                                                    is StickerLayer -> NormPoint(layer.x, layer.y)
+                                                    else -> null
                                                 }
-                                            },
-                                            onDrag = { change, amount ->
-                                                change.consume()
-                                                val index = dragLayerIndex
 
-                                                if (index != null) {
-                                                    val dx = amount.x / imageRect.width
-                                                    val dy = amount.y / imageRect.height
+                                                center != null && center.distanceTo(point) < 0.12f
+                                            }
 
-                                                    val layers = session.document.layers.toMutableList()
-                                                    val layer = layers.getOrNull(index)
+                                            if (index < 0) return@awaitEachGesture
+
+                                            dragLayerIndex = index
+                                            session.beginGesture()
+
+                                            val picked = layers.getOrNull(index)
+                                            val baseSize = when (picked) {
+                                                is TextLayer -> picked.size
+                                                is StickerLayer -> picked.size
+                                                else -> 1f
+                                            }
+                                            val isText = picked is TextLayer
+                                            var zoom = 1f
+                                            var pressed = true
+
+                                            while (pressed) {
+                                                val event = awaitPointerEvent()
+                                                val pan = event.calculatePan()
+                                                val pinch = event.calculateZoom()
+
+                                                if (pinch.isFinite() && pinch != 1f) {
+                                                    zoom = (zoom * pinch).coerceIn(0.35f, 3f)
+                                                }
+
+                                                if (imageRect.width > 0f && imageRect.height > 0f) {
+                                                    val dx = pan.x / imageRect.width
+                                                    val dy = pan.y / imageRect.height
+
+                                                    val document = session.document
+                                                    val current = document.layers.toMutableList()
+                                                    val layer = current.getOrNull(index)
 
                                                     if (layer != null) {
-                                                        layers[index] = when (layer) {
+                                                        val size = if (isText) {
+                                                            (baseSize * zoom).coerceIn(0.03f, 0.3f)
+                                                        } else {
+                                                            (baseSize * zoom).coerceIn(0.05f, 0.6f)
+                                                        }
+
+                                                        current[index] = when (layer) {
                                                             is TextLayer -> layer.copy(
                                                                 x = (layer.x + dx).coerceIn(0f, 1f),
-                                                                y = (layer.y + dy).coerceIn(0f, 1f)
+                                                                y = (layer.y + dy).coerceIn(0f, 1f),
+                                                                size = size
                                                             )
 
                                                             is StickerLayer -> layer.copy(
                                                                 x = (layer.x + dx).coerceIn(0f, 1f),
-                                                                y = (layer.y + dy).coerceIn(0f, 1f)
+                                                                y = (layer.y + dy).coerceIn(0f, 1f),
+                                                                size = size
                                                             )
 
                                                             else -> layer
                                                         }
 
                                                         session.updateGesture(
-                                                            session.document.copy(layers = layers)
+                                                            document.copy(layers = current)
                                                         )
                                                     }
                                                 }
-                                            },
-                                            onDragEnd = {
-                                                if (dragLayerIndex != null) session.endGesture()
-                                                dragLayerIndex = null
-                                            },
-                                            onDragCancel = {
-                                                if (dragLayerIndex != null) session.endGesture()
-                                                dragLayerIndex = null
+
+                                                event.changes.forEach { change -> change.consume() }
+                                                pressed = event.changes.any { change -> change.pressed }
                                             }
-                                        )
+
+                                            session.endGesture()
+                                            dragLayerIndex = null
+                                        }
                                     },
                                 // Layers are painted by the shared bake pass; the
-                                // canvas only owns the drag gesture.
+                                // canvas only owns the gesture.
                                 onDraw = { }
                             )
 
@@ -785,50 +830,93 @@ private fun ColorDot(
     )
 }
 
+/** Hit slop around a crop handle, in dp. */
+private val CropHandleHitRadius = 28.dp
+
+/**
+ * Draws the crop window and owns its gesture. The pointer handler is created
+ * once and reads the live crop through [rememberUpdatedState]: keying it on
+ * the crop restarted the gesture on every pointer move, which made the window
+ * snap back under the finger and move in tiny steps. Dragging the inside of
+ * the window moves the whole crop, dragging a corner resizes it.
+ */
 @Composable
 private fun CropOverlay(
     rect: Rect,
     crop: CropRect,
     aspect: EditorAspect,
     imageAspect: Float,
-    onChange: (CropRect) -> Unit
+    onGestureStart: () -> Unit,
+    onChange: (CropRect) -> Unit,
+    onGestureEnd: () -> Unit
 ) {
-    var activeCorner by remember { mutableStateOf<Int?>(null) }
+    val currentRect by rememberUpdatedState(rect)
+    val currentCrop by rememberUpdatedState(crop)
+    val currentAspect by rememberUpdatedState(aspect)
+    val currentImageAspect by rememberUpdatedState(imageAspect)
+    val latestOnChange by rememberUpdatedState(onChange)
+    val latestOnGestureStart by rememberUpdatedState(onGestureStart)
+    val latestOnGestureEnd by rememberUpdatedState(onGestureEnd)
+
+    val handleRadius = with(LocalDensity.current) { CropHandleHitRadius.toPx() }
+    var dragTarget by remember { mutableStateOf<Int?>(null) }
 
     Canvas(
         modifier = Modifier
             .fillMaxSize()
-            .pointerInput(rect, crop, aspect, imageAspect) {
+            .pointerInput(Unit) {
                 detectDragGestures(
                     onDragStart = { position ->
-                        activeCorner = nearestCorner(
-                            position = position,
-                            rect = rect,
-                            crop = crop
-                        )
+                        val bounds = currentRect
+                        if (bounds.width <= 0f || bounds.height <= 0f) return@detectDragGestures
+
+                        val window = currentCrop.toWindow(bounds)
+                        val corner = nearestCorner(position, window, handleRadius)
+
+                        dragTarget = when {
+                            corner >= 0 -> corner
+                            window.contains(position) -> CropMoveCorner
+                            else -> null
+                        }
+
+                        if (dragTarget != null) latestOnGestureStart()
                     },
-                    onDrag = { change, _ ->
+                    onDrag = { change, amount ->
+                        val target = dragTarget ?: return@detectDragGestures
                         change.consume()
-                        val corner = activeCorner
 
-                        if (corner != null) {
-                            val x = ((change.position.x - rect.left) / rect.width).coerceIn(0f, 1f)
-                            val y = ((change.position.y - rect.top) / rect.height).coerceIn(0f, 1f)
+                        val bounds = currentRect
+                        if (bounds.width <= 0f || bounds.height <= 0f) return@detectDragGestures
 
-                            onChange(
-                                resizeCrop(
-                                    crop = crop,
-                                    corner = corner,
-                                    x = x,
-                                    y = y,
-                                    targetRatio = aspect.ratio,
-                                    imageAspect = imageAspect
-                                )
+                        val current = currentCrop
+                        val next = if (target == CropMoveCorner) {
+                            current.movedBy(
+                                dx = amount.x / bounds.width,
+                                dy = amount.y / bounds.height
+                            )
+                        } else {
+                            resizeCrop(
+                                crop = current,
+                                corner = target,
+                                x = ((change.position.x - bounds.left) / bounds.width)
+                                    .coerceIn(0f, 1f),
+                                y = ((change.position.y - bounds.top) / bounds.height)
+                                    .coerceIn(0f, 1f),
+                                targetRatio = currentAspect.ratio,
+                                imageAspect = currentImageAspect
                             )
                         }
+
+                        if (next != current) latestOnChange(next)
                     },
-                    onDragEnd = { activeCorner = null },
-                    onDragCancel = { activeCorner = null }
+                    onDragEnd = {
+                        if (dragTarget != null) latestOnGestureEnd()
+                        dragTarget = null
+                    },
+                    onDragCancel = {
+                        if (dragTarget != null) latestOnGestureEnd()
+                        dragTarget = null
+                    }
                 )
             }
     ) {
@@ -889,20 +977,44 @@ private fun CropOverlay(
     }
 }
 
-private fun nearestCorner(position: Offset, rect: Rect, crop: CropRect): Int {
+/** Corner index under [position], or -1 when no handle is close enough. */
+private fun nearestCorner(position: Offset, window: Rect, maxDistance: Float): Int {
     val corners = listOf(
-        Offset(rect.left + crop.left * rect.width, rect.top + crop.top * rect.height),
-        Offset(rect.left + crop.right * rect.width, rect.top + crop.top * rect.height),
-        Offset(rect.left + crop.left * rect.width, rect.top + crop.bottom * rect.height),
-        Offset(rect.left + crop.right * rect.width, rect.top + crop.bottom * rect.height)
+        Offset(window.left, window.top),
+        Offset(window.right, window.top),
+        Offset(window.left, window.bottom),
+        Offset(window.right, window.bottom)
     )
 
-    return corners.indices.minByOrNull { index ->
-        val corner = corners[index]
-        val dx = position.x - corner.x
-        val dy = position.y - corner.y
-        dx * dx + dy * dy
-    } ?: 0
+    fun squaredDistance(index: Int): Float {
+        val dx = position.x - corners[index].x
+        val dy = position.y - corners[index].y
+        return dx * dx + dy * dy
+    }
+
+    val nearest = corners.indices.minByOrNull(::squaredDistance) ?: return -1
+    return if (squaredDistance(nearest) <= maxDistance * maxDistance) nearest else -1
+}
+
+/** The crop window in canvas pixels. */
+private fun CropRect.toWindow(bounds: Rect) = Rect(
+    left = bounds.left + left * bounds.width,
+    top = bounds.top + top * bounds.height,
+    right = bounds.left + right * bounds.width,
+    bottom = bounds.top + bottom * bounds.height
+)
+
+/** Drags the whole window by a normalized delta, keeping it on the picture. */
+private fun CropRect.movedBy(dx: Float, dy: Float): CropRect {
+    val nextLeft = (left + dx).coerceIn(0f, (1f - width).coerceAtLeast(0f))
+    val nextTop = (top + dy).coerceIn(0f, (1f - height).coerceAtLeast(0f))
+
+    return CropRect(
+        left = nextLeft,
+        top = nextTop,
+        right = nextLeft + width,
+        bottom = nextTop + height
+    )
 }
 
 private fun fitRect(containerWidth: Float, containerHeight: Float, aspect: Float): Rect {

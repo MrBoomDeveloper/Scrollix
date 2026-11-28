@@ -81,13 +81,9 @@ internal fun settingsChanges(current: AppSettings, imported: AppSettings): List<
     )
     compare("System emoji", current.showSystemEmojis, imported.showSystemEmojis)
     compareCount("Hidden emoji", current.disabledEmojis.size, imported.disabledEmojis.size)
-    compare("Quick reactions", current.quickReactions, imported.quickReactions)
-    compareCount(
-        "Pinned custom reactions",
-        current.pinnedCustomReactions.size,
-        imported.pinnedCustomReactions.size
-    )
+    compareCount("Reaction bar", current.reactionBar.size, imported.reactionBar.size)
     compare("Double-tap reaction", current.doubleTapReaction, imported.doubleTapReaction)
+    compare("Double-tap fallbacks", current.doubleTapFallbacks, imported.doubleTapFallbacks)
     compare(
         "Translation language",
         current.translationLanguage ?: "Device",

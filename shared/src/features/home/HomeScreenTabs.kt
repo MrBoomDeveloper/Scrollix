@@ -54,6 +54,7 @@ internal fun DialogList(
     selectedDialogProviderDialogId: String?,
     onOpenAccountsScreen: () -> Unit,
     onOpenDialog: (AccountDialogEntry) -> Unit,
+    onReorderPinned: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Several accounts can each have a "Saved messages" chat. Without a badge
@@ -87,7 +88,8 @@ internal fun DialogList(
                     entry = entry,
                     isSelected = isSelected,
                     showSavedMessagesAccountBadge = showSavedMessagesAccountBadge,
-                    onClick = { onOpenDialog(entry) }
+                    onClick = { onOpenDialog(entry) },
+                    onReorderPinned = onReorderPinned
                 )
             } else {
                 MergedDialogItem(

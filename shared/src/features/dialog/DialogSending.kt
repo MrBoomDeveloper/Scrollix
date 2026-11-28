@@ -42,12 +42,28 @@ internal fun DialogScreenViewModel.applyMessageReaction(
                 customEmojiId = option.customEmojiId
             )
         } else {
-            currentSession.addMessageReaction(
+            val result = currentSession.addMessageReaction(
                 providerDialogId = providerDialogId,
                 messageId = message.messageId,
                 emoji = option.emoji,
                 customEmojiId = option.customEmojiId
             )
+
+            // A double tap always reacts: when the configured reaction is not
+            // sendable in this chat, the first available fallback goes out
+            // instead of failing silently.
+            if (result.isFailure && option.key == doubleTapReaction?.key) {
+                settings.doubleTapFallbacks
+                    .map { emoji -> MessageReactionOption(emoji) }
+                    .firstOrNull { candidate -> candidate.key != option.key }
+                    ?.let { fallback ->
+                        currentSession.addMessageReaction(
+                            providerDialogId = providerDialogId,
+                            messageId = message.messageId,
+                            emoji = fallback.emoji
+                        )
+                    }
+            }
         }
     }
 }

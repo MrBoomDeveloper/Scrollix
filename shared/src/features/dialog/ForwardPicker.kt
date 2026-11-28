@@ -4,7 +4,14 @@ import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.ui.icons.account_circle_icon
+import com.mrboomdev.scrollix.ui.icons.brand_awareness_icon
+import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
 import com.mrboomdev.scrollix.ui.icons.check_icon
+import com.mrboomdev.scrollix.ui.icons.group_icon
+import com.mrboomdev.scrollix.ui.icons.home_icon
+import com.mrboomdev.scrollix.ui.icons.smart_toy_icon
 import com.mrboomdev.scrollix.ui.icons.close_icon
 import com.mrboomdev.scrollix.ui.icons.search_icon
 
@@ -47,6 +54,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -56,6 +64,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -87,11 +96,15 @@ internal fun ForwardPicker(
 ) {
     var selectedKeys by remember(messageIds) { mutableStateOf<Set<String>>(emptySet()) }
 
+    // The chat list hides its "All" chip through this same setting.
+    val settings by AppSettingsStore.state.collectAsState()
+
     val body: @Composable (Modifier) -> Unit = { modifier ->
         ForwardPickerBody(
             modifier = modifier,
             targets = targets,
             folders = folders,
+            showAllTab = settings.showAllChatsTab,
             query = query,
             folderKey = folderKey,
             selectedKeys = selectedKeys,
@@ -122,10 +135,12 @@ internal fun ForwardPicker(
             onDismissRequest = onDismiss,
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
         ) {
+            // The sheet may grow to the whole screen; it only does so when
+            // the content actually needs the room.
             body(
                 Modifier
                     .fillMaxWidth()
-                    .fillMaxHeight(0.9f)
+                    .fillMaxHeight(1f)
                     .imePadding()
             )
         }
@@ -150,6 +165,7 @@ private fun ForwardPickerBody(
     modifier: Modifier,
     targets: List<Dialog>,
     folders: List<Pair<String, String>>,
+    showAllTab: Boolean,
     query: String,
     folderKey: String,
     selectedKeys: Set<String>,
@@ -164,7 +180,18 @@ private fun ForwardPickerBody(
     onCancel: () -> Unit,
     onSend: () -> Unit
 ) {
-    val pages = folders.ifEmpty { listOf("all" to "All") }
+    // "All" mirrors the chat list: where that chip is hidden it is hidden
+    // here too. The pager still needs one page; a single page shows no chips.
+    val pages = remember(folders, showAllTab) {
+        val available = folders.ifEmpty { listOf("all" to "All") }
+        val visible = if (showAllTab) {
+            available
+        } else {
+            available.filterNot { page -> page.first == "all" }
+        }
+
+        visible.ifEmpty { listOf("all" to "All") }
+    }
     val scope = rememberCoroutineScope()
     val initialPage = pages.indexOfFirst { page -> page.first == folderKey }
         .coerceAtLeast(0)
@@ -246,6 +273,13 @@ private fun ForwardPickerBody(
                                     pages.indexOfFirst { page -> page.first == key }
                                 )
                             }
+                        },
+                        leadingIcon = {
+                            Icon(
+                                modifier = Modifier.size(18.dp),
+                                imageVector = folderChipIcon(key),
+                                contentDescription = null
+                            )
                         },
                         label = { Text(label, maxLines = 1) }
                     )
@@ -460,4 +494,14 @@ private fun ForwardOptionRow(
             modifier = Modifier.padding(start = 8.dp)
         )
     }
+}
+
+/** Mirrors the chat-list chips, so both read the same at a glance. */
+private fun folderChipIcon(key: String): ImageVector = when (key) {
+    "all" -> home_icon
+    "direct" -> account_circle_icon
+    "groups" -> group_icon
+    "channels" -> brand_awareness_icon
+    "bots" -> smart_toy_icon
+    else -> chat_bubble_icon
 }

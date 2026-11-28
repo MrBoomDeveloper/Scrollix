@@ -4,7 +4,6 @@ import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.storage.AppSettings
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.data.storage.DefaultQuickReactions
 import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.bug_report_icon
@@ -13,6 +12,7 @@ import com.mrboomdev.scrollix.ui.icons.home_icon
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.merge_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
+import com.mrboomdev.scrollix.ui.icons.storage_icon
 import com.mrboomdev.scrollix.ui.icons.tab_icon
 import com.mrboomdev.scrollix.ui.icons.touch_app_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
@@ -50,6 +50,7 @@ internal fun SettingsCategoryContent(
     settings: AppSettings,
     onPickWallpaper: () -> Unit,
     onOpenDiagnostics: () -> Unit,
+    onOpenStorageCenter: () -> Unit,
     highlightTitle: String? = null,
     onHighlightDismiss: () -> Unit = {}
 ) {
@@ -315,68 +316,7 @@ internal fun SettingsCategoryContent(
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-                SettingsRowGroup(title = "Quick reactions") {
-                    Text(
-                        text = "Quick reactions",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                }
-
-                Text(
-                    text = "The emoji shown above a message's action menu.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-
-                Text(
-                    text = settings.quickReactions.joinToString("  "),
-                    style = MaterialTheme.typography.titleMedium
-                )
-
-                var reactionsEditorOpen by remember { mutableStateOf(false) }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = { reactionsEditorOpen = true }) {
-                        Text("Choose reactions")
-                    }
-
-                    if (settings.quickReactions != DefaultQuickReactions) {
-                        Button(
-                            onClick = {
-                                AppSettingsStore.update { current ->
-                                    current.copy(quickReactions = DefaultQuickReactions)
-                                }
-                            }
-                        ) {
-                            Text("Reset")
-                        }
-                    }
-                }
-
-                if (reactionsEditorOpen) {
-                    QuickReactionsDialog(
-                        selected = settings.quickReactions,
-                        onToggle = { emoji ->
-                            AppSettingsStore.update { current ->
-                                val updated = if (emoji in current.quickReactions) {
-                                    current.quickReactions - emoji
-                                } else {
-                                    current.quickReactions + emoji
-                                }
-
-                                // Keep at least one emoji so the row never vanishes.
-                                if (updated.isEmpty()) current else current.copy(
-                                    quickReactions = updated
-                                )
-                            }
-                        },
-                        onDismiss = { reactionsEditorOpen = false }
-                    )
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-
-                PinnedReactionsEditor()
+                ReactionBarEditor()
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
@@ -439,7 +379,21 @@ internal fun SettingsCategoryContent(
 
             SettingsCategory.Backup -> SettingsBackupContent()
 
-            SettingsCategory.Storage -> SettingsStorageContent()
+            SettingsCategory.Data -> SettingsDataUsageContent()
+
+            SettingsCategory.Storage -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                SettingsStorageContent()
+
+                // Charts and the per-chat breakdown live on the storage center
+                // screen; this section owns the limits and clearing.
+                SettingsNavRow(
+                    icon = storage_icon,
+                    title = "Open storage center",
+                    subtitle = "Charts and a per-chat breakdown",
+                    selected = false,
+                    onClick = onOpenStorageCenter
+                )
+            }
 
             SettingsCategory.Diagnostics -> {
                 Text(

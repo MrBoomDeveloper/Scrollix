@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.DialogKind
@@ -58,6 +60,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -67,6 +71,7 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrboomdev.scrollix.onSecondaryClick
@@ -247,7 +252,24 @@ fun MessageBubble(
         message.text.isNotBlank() &&
         message.richBlocks.isEmpty()
 
-    BoxWithConstraints(modifier = modifier) {
+    // The menu opens under the press instead of at the corner of the bubble.
+    var menuOffset by remember(message.messageId) { mutableStateOf(DpOffset.Zero) }
+    val density = LocalDensity.current
+
+    BoxWithConstraints(
+        modifier = modifier.pointerInput(message.messageId) {
+            awaitEachGesture {
+                val down = awaitFirstDown(requireUnconsumed = false)
+
+                menuOffset = with(density) {
+                    DpOffset(
+                        x = down.position.x.toDp(),
+                        y = down.position.y.toDp()
+                    )
+                }
+            }
+        }
+    ) {
         // Telegram keeps every message, media included, inside about three
         // quarters of the chat width instead of letting a photo span the list.
         val maxBubbleWidth = maxWidth * 0.75f
@@ -724,6 +746,7 @@ fun MessageBubble(
                 }
 
                 DropdownMenu(
+                    offset = menuOffset,
                     expanded = menuExpanded,
                     onDismissRequest = { menuExpanded = false },
                     shape = RoundedCornerShape(16.dp)
@@ -958,7 +981,17 @@ fun MessageBubble(
                         }
                     }
                     
-                    if (usedEmojiPacks.isNotEmpty() && onOpenStickerSet != null) {
+                    // A sticker already names its own pack in the bubble, so
+                    // this block would only repeat it.
+                    val isStickerMessage = message.allMedia.any { media ->
+                        media.kind == MessageMediaKind.Sticker
+                    }
+
+                    if (
+                        usedEmojiPacks.isNotEmpty() &&
+                        onOpenStickerSet != null &&
+                        !isStickerMessage
+                    ) {
                         EmojiPacksMenuSection(
                             entries = usedEmojiPacks,
                             session = session,

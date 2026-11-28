@@ -30,10 +30,13 @@ fun PixelImage.withColorMatrix(matrix: FloatArray): PixelImage {
         val b = color and 0xFF
         val a = (color ushr 24) and 0xFF
 
-        val red = matrix[0] * r + matrix[1] * g + matrix[2] * b + matrix[3] * a + matrix[4] * 255f
-        val green = matrix[5] * r + matrix[6] * g + matrix[7] * b + matrix[8] * a + matrix[9] * 255f
-        val blue = matrix[10] * r + matrix[11] * g + matrix[12] * b + matrix[13] * a + matrix[14] * 255f
-        val alpha = matrix[15] * r + matrix[16] * g + matrix[17] * b + matrix[18] * a + matrix[19] * 255f
+        // The fifth column of a preset is already an offset in 0..255, so it is
+        // added as is. Scaling it by 255 pushed every pixel out of range and
+        // turned the whole picture into one flat colour.
+        val red = matrix[0] * r + matrix[1] * g + matrix[2] * b + matrix[3] * a + matrix[4]
+        val green = matrix[5] * r + matrix[6] * g + matrix[7] * b + matrix[8] * a + matrix[9]
+        val blue = matrix[10] * r + matrix[11] * g + matrix[12] * b + matrix[13] * a + matrix[14]
+        val alpha = matrix[15] * r + matrix[16] * g + matrix[17] * b + matrix[18] * a + matrix[19]
 
         out[index] = (clampChannel(alpha) shl 24) or
             (clampChannel(red) shl 16) or
@@ -240,24 +243,38 @@ private fun blendPixel(pixels: IntArray, index: Int, color: Int) {
  * Blurs or pixelates the painted regions. Only the bounding box of a region is
  * processed, so a small brush on a large photo stays cheap.
  */
+/**
+ * Applies every blur stroke of one kind through a single mask and a single
+ * filter pass. Applying them one by one re-blurred pixels an earlier stroke
+ * had already blurred, so overlaps showed hard rings instead of one area.
+ */
 fun PixelImage.applyBlurRegions(regions: List<BlurLayer>): PixelImage {
-    if (regions.isEmpty()) return this
+    val blurs = regions.filter { region -> !region.pixelate && region.points.isNotEmpty() }
+    val pixelations = regions.filter { region -> region.pixelate && region.points.isNotEmpty() }
 
-    val out = pixels.copyOf()
+    if (blurs.isEmpty() && pixelations.isEmpty()) return this
+
+    var result = this
+    if (blurs.isNotEmpty()) result = result.applyMaskedEffect(blurs, pixelate = false)
+    if (pixelations.isNotEmpty()) result = result.applyMaskedEffect(pixelations, pixelate = true)
+    return result
+}
+
+private fun PixelImage.applyMaskedEffect(
+    regions: List<BlurLayer>,
+    pixelate: Boolean
+): PixelImage {
     val longestSide = max(width, height).toFloat()
+    val radius = regions.maxOf { region -> (region.radius * longestSide).coerceIn(2f, 80f) }
+    val pad = ceil(radius).toInt() + 1
 
-    for (region in regions) {
-        if (region.points.isEmpty()) continue
+    var minX = Int.MAX_VALUE
+    var minY = Int.MAX_VALUE
+    var maxX = Int.MIN_VALUE
+    var maxY = Int.MIN_VALUE
 
-        val radius = (region.radius * longestSide).coerceIn(2f, 80f)
-        val pad = ceil(radius).toInt() + 1
-
-        var minX = Int.MAX_VALUE
-        var minY = Int.MAX_VALUE
-        var maxX = Int.MIN_VALUE
-        var maxY = Int.MIN_VALUE
-
-        for (point in region.points) {
+    regions.forEach { region ->
+        region.points.forEach { point ->
             val x = (point.x * width).toInt()
             val y = (point.y * height).toInt()
             minX = min(minX, x)
@@ -265,47 +282,55 @@ fun PixelImage.applyBlurRegions(regions: List<BlurLayer>): PixelImage {
             maxX = max(maxX, x)
             maxY = max(maxY, y)
         }
+    }
 
-        minX = (minX - pad).coerceIn(0, width - 1)
-        minY = (minY - pad).coerceIn(0, height - 1)
-        maxX = (maxX + pad).coerceIn(minX, width - 1)
-        maxY = (maxY + pad).coerceIn(minY, height - 1)
+    minX = (minX - pad).coerceIn(0, width - 1)
+    minY = (minY - pad).coerceIn(0, height - 1)
+    maxX = (maxX + pad).coerceIn(minX, width - 1)
+    maxY = (maxY + pad).coerceIn(minY, height - 1)
 
-        val boxWidth = maxX - minX + 1
-        val boxHeight = maxY - minY + 1
-        if (boxWidth <= 2 || boxHeight <= 2) continue
+    val boxWidth = maxX - minX + 1
+    val boxHeight = maxY - minY + 1
+    if (boxWidth <= 2 || boxHeight <= 2) return this
 
-        val mask = BooleanArray(boxWidth * boxHeight)
-        val points = region.points.map { point ->
-            (point.x * width - minX) to (point.y * height - minY)
-        }
+    val out = pixels.copyOf()
+    val mask = BooleanArray(boxWidth * boxHeight)
 
-        paintMask(mask, boxWidth, boxHeight, points, radius)
+    regions.forEach { region ->
+        paintMask(
+            mask = mask,
+            width = boxWidth,
+            height = boxHeight,
+            points = region.points.map { point ->
+                (point.x * width - minX) to (point.y * height - minY)
+            },
+            radius = (region.radius * longestSide).coerceIn(2f, 80f)
+        )
+    }
 
-        val area = IntArray(boxWidth * boxHeight)
-        for (row in 0 until boxHeight) {
-            System.arraycopy(
-                out,
-                (minY + row) * width + minX,
-                area,
-                row * boxWidth,
-                boxWidth
-            )
-        }
+    val area = IntArray(boxWidth * boxHeight)
+    for (row in 0 until boxHeight) {
+        System.arraycopy(
+            out,
+            (minY + row) * width + minX,
+            area,
+            row * boxWidth,
+            boxWidth
+        )
+    }
 
-        val processed = if (region.pixelate) {
-            pixelateArea(area, boxWidth, boxHeight, max(2, (radius / 2f).roundToInt()))
-        } else {
-            blurArea(area, boxWidth, boxHeight, radius.roundToInt().coerceAtLeast(1))
-        }
+    val processed = if (pixelate) {
+        pixelateArea(area, boxWidth, boxHeight, max(2, (radius / 2f).roundToInt()))
+    } else {
+        blurArea(area, boxWidth, boxHeight, radius.roundToInt().coerceAtLeast(1))
+    }
 
-        for (row in 0 until boxHeight) {
-            for (column in 0 until boxWidth) {
-                if (!mask[row * boxWidth + column]) continue
+    for (row in 0 until boxHeight) {
+        for (column in 0 until boxWidth) {
+            if (!mask[row * boxWidth + column]) continue
 
-                out[(minY + row) * width + minX + column] =
-                    processed[row * boxWidth + column]
-            }
+            out[(minY + row) * width + minX + column] =
+                processed[row * boxWidth + column]
         }
     }
 

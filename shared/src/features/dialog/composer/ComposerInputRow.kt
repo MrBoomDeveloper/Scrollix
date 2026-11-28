@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.features.dialog.composer
 
+import kotlinx.coroutines.delay
+import com.mrboomdev.scrollix.isDesktopPlatform
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.MessageTextFormat
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
@@ -20,6 +22,7 @@ import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -156,6 +159,26 @@ fun ComposerInputRow(
         runCatching { focusRequester.requestFocus() }
     }
 
+    // Desktop opens the attachment menu on hover and folds it once the pointer
+    // leaves both the button and the menu itself.
+    val isDesktop = isDesktopPlatform()
+    val plusInteraction = remember { MutableInteractionSource() }
+    val menuInteraction = remember { MutableInteractionSource() }
+    val isPlusHovered by plusInteraction.collectIsHoveredAsState()
+    val isMenuHovered by menuInteraction.collectIsHoveredAsState()
+
+    LaunchedEffect(isPlusHovered) {
+        if (isDesktop && isPlusHovered && canAttach) onAttachmentMenuChange(true)
+    }
+
+    LaunchedEffect(isPlusHovered, isMenuHovered) {
+        if (!isDesktop || isPlusHovered || isMenuHovered) return@LaunchedEffect
+        if (!showAttachmentMenu) return@LaunchedEffect
+
+        delay(180)
+        onAttachmentMenuChange(false)
+    }
+
     Row(
         modifier = modifier
             .fillMaxWidth()
@@ -187,6 +210,7 @@ fun ComposerInputRow(
         ) {
             Box {
                 IconButton(
+                    modifier = Modifier.hoverable(plusInteraction),
                     enabled = canAttach,
                     onClick = { onAttachmentMenuChange(true) }
                 ) {
@@ -198,6 +222,7 @@ fun ComposerInputRow(
                 }
 
                 DropdownMenu(
+                    modifier = Modifier.hoverable(menuInteraction),
                     expanded = showAttachmentMenu,
                     onDismissRequest = { onAttachmentMenuChange(false) },
                     shape = MaterialTheme.shapes.extraLarge

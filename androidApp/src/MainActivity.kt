@@ -13,6 +13,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
 import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.platform.PlatformTextSelectionToolbar
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -48,7 +49,11 @@ class MainActivity : ComponentActivity() {
         requestNotificationPermission()
         handleIntent(intent)
         setContent {
-            App()
+            // Our own selection menu replaces the OEM floating toolbar, which
+            // hides Cut and Select all behind its overflow.
+            PlatformTextSelectionToolbar {
+                App()
+            }
         }
     }
 
