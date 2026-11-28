@@ -47,10 +47,14 @@ data class ReactionPreference(
         get() = customEmojiId?.let { id -> "custom:$id" } ?: "emoji:$emoji"
 }
 
-/** The default bar: every system reaction the providers share. */
-val DefaultReactionBar: List<ReactionPreference> = ReactionCatalogEmojis.map { emoji ->
-    ReactionPreference(emoji = emoji)
-}
+/**
+ * The default bar: a short set every provider shares. The full catalog is one
+ * tap away in the picker; putting all of it in the bar would bury the custom
+ * reactions the user adds.
+ */
+val DefaultReactionBar: List<ReactionPreference> = ReactionCatalogEmojis
+    .take(8)
+    .map { emoji -> ReactionPreference(emoji = emoji) }
 
 @Serializable
 data class AppSettings(
@@ -82,9 +86,16 @@ data class AppSettings(
     val defaultHomeTab: String = "direct",
     /** Settings schema version, used to apply one-time default changes. */
     val settingsVersion: Int = 0,
-    /** Per-account order of installed sticker packs (ids). */
+    /**
+     * Order of sticker packs shown in the picker. Packs of every account share
+     * one list: the picker shows all of them, so the order cannot belong to a
+     * single account.
+     */
+    val stickerPackOrder: List<Long> = emptyList(),
+    /** Order of custom-emoji packs, shared by every account like stickers. */
+    val emojiPackOrder: List<Long> = emptyList(),
+    /** Only read to migrate files written before the order became global. */
     val stickerPackOrders: Map<String, List<Long>> = emptyMap(),
-    /** Per-account order of installed custom-emoji packs (ids). */
     val emojiPackOrders: Map<String, List<Long>> = emptyMap(),
     val showAllChatsTab: Boolean = false,
     val singleRowFilters: Boolean = false,
@@ -150,7 +161,7 @@ data class AppSettings(
 fun keepMediaKey(accountId: String, providerDialogId: String): String =
     "$accountId:$providerDialogId"
 
-internal const val CurrentSettingsVersion = 2
+internal const val CurrentSettingsVersion = 3
 
 /**
  * Upgrades settings written by an older build. Pure so every migration step is
@@ -183,6 +194,21 @@ internal fun migrateSettings(settings: AppSettings): AppSettings {
             reactionBar = legacy.takeIf { list -> list.isNotEmpty() } ?: migrated.reactionBar,
             quickReactions = emptyList(),
             pinnedCustomReactions = emptyList()
+        )
+    }
+
+    if (migrated.settingsVersion < 3) {
+        // Pack order was per account; the picker now shows every account's
+        // packs in one list, so the order is one list too.
+        migrated = migrated.copy(
+            stickerPackOrder = migrated.stickerPackOrders.values
+                .flatten()
+                .distinct(),
+            emojiPackOrder = migrated.emojiPackOrders.values
+                .flatten()
+                .distinct(),
+            stickerPackOrders = emptyMap(),
+            emojiPackOrders = emptyMap()
         )
     }
 

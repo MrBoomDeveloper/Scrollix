@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.model.OutgoingAttachment
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
+import com.mrboomdev.scrollix.data.storage.EncryptedTextStore
 import com.mrboomdev.scrollix.data.vk.network.VkApi
 import com.mrboomdev.scrollix.data.model.SessionErrorCode
 import com.mrboomdev.scrollix.data.model.SessionException
@@ -325,7 +326,7 @@ internal suspend fun VkSession.loadUser(client: VkApi, expectedId: Long): VkUser
 }
 
 internal fun VkSession.readStoredSession(): StoredVkSession? {
-    val text = storage.readText(sessionPath) ?: return null
+    val text = EncryptedTextStore.read(storage, sessionPath) ?: return null
     val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
         ?: return null
 
@@ -336,7 +337,8 @@ internal fun VkSession.readStoredSession(): StoredVkSession? {
 
 internal fun VkSession.persistSession(token: String, userId: Long) {
     runCatching {
-        storage.writeText(
+        EncryptedTextStore.write(
+            storage,
             sessionPath,
             buildJsonObject {
                 put("token", token)
@@ -347,5 +349,5 @@ internal fun VkSession.persistSession(token: String, userId: Long) {
 }
 
 internal fun VkSession.clearStoredSession() {
-    runCatching { storage.delete(sessionPath) }
+    runCatching { EncryptedTextStore.delete(storage, sessionPath) }
 }

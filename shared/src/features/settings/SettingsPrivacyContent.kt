@@ -2,16 +2,16 @@ package com.mrboomdev.scrollix.features.settings
 
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AuthState
-import com.mrboomdev.scrollix.data.model.LastSeenVisibility
+import com.mrboomdev.scrollix.data.model.ChatPrivacyKey
+import com.mrboomdev.scrollix.data.model.PrivacyValue
+import com.mrboomdev.scrollix.data.provider.AccountSession
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -20,6 +20,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,6 +29,14 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
+/**
+ * Server-side privacy rules of an account: who may see the profile photo, the
+ * phone number, forwarded messages, adds to groups and read receipts, plus the
+ * last seen time. Every change is written to the provider, so it applies to
+ * every device signed in to the account; nothing here is stored locally.
+ *
+ * A provider that does not back a rule contributes no row at all.
+ */
 @Composable
 internal fun SettingsPrivacyContent(accountId: String? = null) {
     val accountState by ApiManager.accountState.collectAsState()
@@ -54,50 +63,58 @@ internal fun SettingsPrivacyContent(accountId: String? = null) {
     }
 
     accounts.forEach { account ->
-        AccountLastSeenSettings(account.id, account.displayName)
+        AccountPrivacySettings(account.id, account.displayName)
     }
 }
 
 @Composable
-private fun AccountLastSeenSettings(accountId: String, displayName: String) {
+private fun AccountPrivacySettings(accountId: String, displayName: String) {
     val session = remember(accountId) { ApiManager.session(accountId) }
     val scope = rememberCoroutineScope()
-    // A provider without the setting contributes no row at all, instead of
-    // an editor whose every action is disabled.
-    if (session?.supportsLastSeenPrivacy != true) return
 
-    var visibility by remember(accountId) { mutableStateOf<LastSeenVisibility?>(null) }
-    var busy by remember(accountId) { mutableStateOf(false) }
-    var error by remember(accountId) { mutableStateOf<String?>(null) }
+    val keys = privacyKeysFor(session)
 
-    LaunchedEffect(accountId) {
-        visibility = session.loadLastSeenVisibility().getOrNull()
+    if (keys.isEmpty()) return
+
+    // One map keeps the whole matrix in step: a rule is reloaded only for the
+    // account it belongs to, and a slow provider never blocks the other rows.
+    val values = remember(accountId) { mutableStateMapOf<ChatPrivacyKey, PrivacyValue>() }
+    val busy = remember(accountId) { mutableStateMapOf<ChatPrivacyKey, Boolean>() }
+    val errors = remember(accountId) { mutableStateMapOf<ChatPrivacyKey, String>() }
+
+    LaunchedEffect(accountId, session) {
+        val currentSession = session ?: return@LaunchedEffect
+
+        keys.forEach { key ->
+            currentSession.loadChatPrivacy(key)
+                .onSuccess { value -> values[key] = value }
+                .onFailure { failure ->
+                    errors[key] = failure.message ?: "Failed to read this setting"
+                }
+        }
     }
 
-    fun select(value: LastSeenVisibility) {
+    fun select(key: ChatPrivacyKey, value: PrivacyValue) {
         val currentSession = session ?: return
-        if (busy || value == visibility) return
+        if (busy[key] == true || values[key] == value) return
 
-        busy = true
-        error = null
+        busy[key] = true
+        errors.remove(key)
 
         scope.launch {
-            currentSession.setLastSeenVisibility(value)
-                .onSuccess { visibility = value }
+            currentSession.setChatPrivacy(key, value)
+                .onSuccess { values[key] = value }
                 .onFailure { failure ->
-                    error = failure.message ?: "Failed to change the last seen setting"
+                    errors[key] = failure.message ?: "Failed to change this setting"
                 }
 
-            busy = false
+            busy[key] = false
         }
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            // Registered once for both rows, so a search for "Last seen" scrolls
-            // here and tints the account block.
-            .settingsAnchor("Last seen")
             .padding(top = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
@@ -106,17 +123,57 @@ private fun AccountLastSeenSettings(accountId: String, displayName: String) {
             style = MaterialTheme.typography.titleMedium
         )
 
+        keys.forEach { key ->
+            PrivacyRuleRow(
+                key = key,
+                value = values[key],
+                isBusy = busy[key] == true,
+                error = errors[key],
+                onSelect = { value -> select(key, value) }
+            )
+        }
+    }
+}
+
+/** The rules this provider can actually edit, in the order they are shown. */
+private fun privacyKeysFor(session: AccountSession?): List<ChatPrivacyKey> {
+    if (session == null) return emptyList()
+
+    return when {
+        // A provider with the full matrix owns the last-seen row too.
+        session.supportsChatPrivacy -> ChatPrivacyKey.entries
+
+        // Older providers only expose the last seen rule.
+        session.supportsLastSeenPrivacy -> listOf(ChatPrivacyKey.LastSeen)
+
+        else -> emptyList()
+    }
+}
+
+@Composable
+private fun PrivacyRuleRow(
+    key: ChatPrivacyKey,
+    value: PrivacyValue?,
+    isBusy: Boolean,
+    error: String?,
+    onSelect: (PrivacyValue) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            // One anchor per rule, so a search for "Profile photo" scrolls to
+            // that rule instead of the top of the account block.
+            .settingsAnchor(key.title)
+            .padding(vertical = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
         Text(
-            text = "Last seen and online",
+            text = key.title,
             style = MaterialTheme.typography.bodyMedium
         )
 
         Text(
-            text = if (visibility == null) {
-                "Loading server settings..."
-            } else {
-                "Who can see when you were last online."
-            },
+            text = key.description,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.secondary
         )
@@ -125,15 +182,15 @@ private fun AccountLastSeenSettings(accountId: String, displayName: String) {
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            LastSeenVisibility.entries.forEach { option ->
-                if (option == visibility) {
+            PrivacyValue.entries.forEach { option ->
+                if (option == value) {
                     Button(onClick = {}) {
                         Text(option.title)
                     }
                 } else {
                     TextButton(
-                        enabled = !busy,
-                        onClick = { select(option) }
+                        enabled = !isBusy && value != null,
+                        onClick = { onSelect(option) }
                     ) {
                         Text(option.title)
                     }
@@ -147,10 +204,6 @@ private fun AccountLastSeenSettings(accountId: String, displayName: String) {
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.error
             )
-        }
-
-        if (busy) {
-            CircularProgressIndicator(modifier = Modifier.height(20.dp))
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)

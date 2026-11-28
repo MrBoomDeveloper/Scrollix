@@ -32,9 +32,6 @@ sealed interface Route: NavKey {
     data object Notifications : Route
 
     @Serializable
-    data object StorageCenter : Route
-
-    @Serializable
     data object Diagnostics : Route
 
     @Serializable

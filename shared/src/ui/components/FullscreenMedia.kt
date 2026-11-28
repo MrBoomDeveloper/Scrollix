@@ -312,7 +312,7 @@ private fun ZoomableImage(
         )
 
         if (!loaded && !failed) {
-            CircularProgressIndicator(modifier = Modifier.size(28.dp))
+            MediaLoadingIndicator()
         }
     }
 }
@@ -440,7 +440,7 @@ private fun LegacyFullscreenVideoContent(
         }
 
         if (active && isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            MediaLoadingIndicator()
         } else if (active && !isReady && poster == null) {
             Text(
                 text = "Can't play this video",

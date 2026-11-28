@@ -6,6 +6,7 @@ import com.mrboomdev.scrollix.data.provider.MediaSession
 import com.mrboomdev.scrollix.features.dialog.message.layoutMediaGroup
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
+import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -168,10 +169,7 @@ private fun GalleryTile(
         }
 
         if (!loaded && !failed) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(18.dp),
-                strokeWidth = 1.5.dp
-            )
+            MediaLoadingIndicator(size = 22.dp)
         }
 
         if (isVideo && revealed) {

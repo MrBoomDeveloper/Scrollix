@@ -9,6 +9,7 @@ import com.mrboomdev.scrollix.features.dialog.MediaCornerRadius
 import com.mrboomdev.scrollix.platform.audio.createVoicePlayer
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
+import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -268,12 +269,13 @@ fun ChatVideoPreview(
             SpoilerOverlay(onReveal = { revealed = true })
         }
 
-        // The poster stays visible underneath while the round video is being
-        // downloaded and decoded.
-        if (isRound && revealed && webm == null && isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp)
-            )
+        // The poster stays visible underneath while the video is being
+        // downloaded and decoded. A round note also waits on its animation;
+        // any other video waits on its poster image.
+        val posterLoading = media.previewFileId != null && !posterLoaded && !posterFailed
+
+        if (revealed && ((isRound && webm == null && isLoading) || posterLoading)) {
+            MediaLoadingIndicator()
         }
 
         if (!isRound && revealed) {

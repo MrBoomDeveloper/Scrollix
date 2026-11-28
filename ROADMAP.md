@@ -7,15 +7,6 @@ and `AGENTS.md` cover them.
 and call-related system integrations; buying Telegram Premium or stars, and
 sending gifts. Gifts, balances and premium status are shown, never sold.
 
-**Where it stands:** multi-account Telegram/MAX/VK behind `AccountSession`;
-chats, history, rich-text composer with schedules, polls, reactions, topics,
-profiles, layered search, settings, an offline outbox, local diagnostics and a
-test server. MAX and VK lag behind Telegram.
-
-**Order of work:** messaging gaps → chats/groups/channels → security and
-privacy → media pipeline → Telegram platform depth → MAX, then VK. Reworks run
-alongside; performance, accessibility and release work never stop.
-
 ## Chats, groups and channels
 
 - Chat actions: leave, mute schedule, clear history, delete chat, block,
@@ -34,21 +25,6 @@ alongside; performance, accessibility and release work never stop.
 - Admin log, member search with role filters, bulk member actions, ownership
   transfer.
 - Community/space features if TDLib exposes them.
-
-## Security and privacy
-
-- Two-step verification management: password, recovery email, hint.
-- Login email and login-alert settings.
-- Sessions: last-active details, naming, terminate-on-logout, suspicious
-  session warnings.
-- Privacy: profile photo, phone number, forwarded messages, groups/channels,
-  read receipts.
-- Blocked users, sensitive content; enforce "restrict saving content".
-- Local database encryption and secure key storage on Android and desktop.
-- Secure token storage and migration for MAX/VK, away from plain settings JSON.
-- Permission audit: camera, microphone, photos, notifications, contacts,
-  storage; request only when the feature is used.
-- Deep-link validation and untrusted-input hardening across providers.
 
 ## MAX
 
@@ -90,7 +66,7 @@ alongside; performance, accessibility and release work never stop.
 **Android**
 
 - Share-sheet target for text, images and files.
-- Notification actions (reply, mark read, mute, open) and avatars.
+- Notification actions (reply, mark read) and avatars.
 - App shortcuts for recent chats.
 - Battery/Doze policy for long-poll and WebSocket providers.
 - Foreground-service policy for long uploads if background limits require it.

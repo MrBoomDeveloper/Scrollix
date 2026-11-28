@@ -309,7 +309,6 @@ object ApiManager {
         _downloadsByAccount.update { it - accountId }
         platformStorage?.delete("accounts/$accountId")
         CacheStore.clearAccount(accountId)
-        DataUsageStore.removeAccount(accountId)
         OutboxManager.removeAccount(accountId)
         accountStore?.remove(accountId)
         recomputeDialogs()

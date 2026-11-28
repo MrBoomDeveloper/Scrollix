@@ -6,7 +6,6 @@ import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.notifications.NotificationCenterScreen
 import com.mrboomdev.scrollix.features.onboarding.OnboardingScreen
-import com.mrboomdev.scrollix.features.storage.StorageCenterScreen
 import com.mrboomdev.scrollix.features.accounts.AccountManageScreen
 import com.mrboomdev.scrollix.features.accounts.AccountsScreen
 import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
@@ -286,13 +285,8 @@ fun rememberAppEntryProvider(
             )
         }
 
-        entry<Route.StorageCenter> {
-            StorageCenterScreen(onBack = { backStack.removeLastOrNull() })
-        }
-
         entry<Route.Settings> {
             SettingsScreen(
-                onOpenStorageCenter = { backStack += Route.StorageCenter },
                 onBack = {
                     backStack.removeLastOrNull()
                 },

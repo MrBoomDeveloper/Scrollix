@@ -191,7 +191,9 @@ internal fun ChatSticker(
                 showFallback = false
             )
 
-            isLoading -> CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            // While the bytes are on their way the reserved space stays
+            // empty; the sticker itself fades in when it arrives.
+            isLoading -> Unit
 
             else -> Text(
                 text = "Sticker",

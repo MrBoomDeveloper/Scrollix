@@ -3,10 +3,13 @@ package com.mrboomdev.scrollix.ui.components
 import com.mrboomdev.scrollix.features.home.key
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -26,9 +29,15 @@ import androidx.compose.ui.unit.dp
 import sh.calvin.reorderable.ReorderableItem
 import sh.calvin.reorderable.rememberReorderableLazyListState
 
+/**
+ * A draggable row. [preview] draws an optional leading thumbnail (a sticker of
+ * the pack, a custom emoji) and is invoked inside the row, so the caller owns
+ * how the preview is fetched and rendered.
+ */
 data class ReorderItem(
     val key: String,
-    val title: String
+    val title: String,
+    val preview: (@Composable () -> Unit)? = null
 )
 
 /**
@@ -78,8 +87,18 @@ fun ReorderDialog(
                                 )
                                 .longPressDraggableHandle()
                                 .padding(horizontal = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
+                            item.preview?.let { preview ->
+                                Box(
+                                    modifier = Modifier.size(36.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    preview()
+                                }
+                            }
+
                             Text(
                                 modifier = Modifier.weight(1f),
                                 text = item.title,

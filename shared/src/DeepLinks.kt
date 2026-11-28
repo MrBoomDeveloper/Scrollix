@@ -31,14 +31,12 @@ object DeepLinkHandler {
 
         // Telegram links are resolved by the provider. Plain http(s) links are
         // accepted too so App can fall back to the system browser instead of
-        // silently dropping a URL the app was asked to open.
-        val isHttp = link.startsWith("http://", ignoreCase = true) ||
-            link.startsWith("https://", ignoreCase = true)
-
-        if (!isTelegramLink(link) && !isHttp) return
+        // silently dropping a URL the app was asked to open. Anything else is
+        // dropped here: see [validateDeepLink].
+        val validated = validateDeepLink(link) ?: return
 
         nextId += 1
-        _pending.value = DeepLinkRequest(nextId, link)
+        _pending.value = DeepLinkRequest(nextId, validated.url)
     }
 
     fun consume() {
@@ -46,10 +44,7 @@ object DeepLinkHandler {
     }
 
     fun isTelegramLink(url: String): Boolean {
-        val lower = url.lowercase()
-        return lower.startsWith("tg://") ||
-            lower.contains("t.me/") ||
-            lower.contains("telegram.me/")
+        return validateDeepLink(url)?.kind == DeepLinkKind.Telegram
     }
 
     /**

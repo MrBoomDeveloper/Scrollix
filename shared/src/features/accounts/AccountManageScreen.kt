@@ -8,7 +8,9 @@ import com.mrboomdev.scrollix.data.provider.ProviderRegistry
 import com.mrboomdev.scrollix.features.settings.SettingsBusinessContent
 import com.mrboomdev.scrollix.features.settings.SettingsNavRow
 import com.mrboomdev.scrollix.features.settings.SettingsNotificationsContent
+import com.mrboomdev.scrollix.features.settings.SettingsBlockedUsersContent
 import com.mrboomdev.scrollix.features.settings.SettingsPrivacyContent
+import com.mrboomdev.scrollix.features.settings.SettingsTwoStepContent
 import com.mrboomdev.scrollix.features.settings.SettingsSessionsContent
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.components.AvatarImage
@@ -20,6 +22,7 @@ import com.mrboomdev.scrollix.ui.icons.devices_icon
 import com.mrboomdev.scrollix.ui.icons.info_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
 import com.mrboomdev.scrollix.ui.icons.reply_icon
+import com.mrboomdev.scrollix.ui.icons.shield_icon
 import com.mrboomdev.scrollix.ui.icons.visibility_icon
 
 import androidx.compose.foundation.layout.Arrangement
@@ -118,7 +121,10 @@ internal fun AccountManageScreen(
             ManageSection.Overview,
 
             ManageSection.Sessions -> session?.supportsSessionManagement == true
-            ManageSection.Privacy -> session?.supportsLastSeenPrivacy == true
+            ManageSection.Security -> session?.supportsTwoStepVerification == true
+            ManageSection.Privacy -> session?.supportsChatPrivacy == true ||
+                session?.supportsLastSeenPrivacy == true ||
+                session?.supportsBlockedUsers == true
             ManageSection.Notifications -> session?.supportsNotificationSettings == true
             ManageSection.Business -> session?.supportsBusinessSettings == true
         }
@@ -151,16 +157,26 @@ internal fun AccountManageScreen(
             )
 
             when (section) {
-                ManageSection.Overview -> AccountOverview(
-                    account = account,
-                    authState = authState,
-                    isConnected = isConnected,
-                    isActive = accountState.activeAccountId == account.id,
-                    onOpenOwnProfile = { onOpenOwnProfile(account.id) }
-                )
+                ManageSection.Overview -> {
+                    AccountOverview(
+                        account = account,
+                        authState = authState,
+                        isConnected = isConnected,
+                        isActive = accountState.activeAccountId == account.id,
+                        onOpenOwnProfile = { onOpenOwnProfile(account.id) }
+                    )
+
+                    // The account's own destructive action belongs to its main
+                    // page only, not to every child editor of the screen.
+                    removeFooter()
+                }
 
                 ManageSection.Sessions -> SettingsSessionsContent(account.id)
-                ManageSection.Privacy -> SettingsPrivacyContent(account.id)
+                ManageSection.Security -> SettingsTwoStepContent(account.id)
+                ManageSection.Privacy -> {
+                    SettingsPrivacyContent(account.id)
+                    SettingsBlockedUsersContent(account.id)
+                }
                 ManageSection.Notifications -> SettingsNotificationsContent(account.id)
                 ManageSection.Business -> SettingsBusinessContent(account.id)
             }
@@ -173,9 +189,6 @@ internal fun AccountManageScreen(
                 )
             }
 
-            // The account's own destructive action closes its sections; it is
-            // not pinned under every editor of the screen.
-            removeFooter()
         }
     }
 
@@ -473,7 +486,8 @@ private enum class ManageSection(
 ) {
     Overview("Overview", "Profile, status and the default account", info_icon),
     Sessions("Sessions", "Devices signed in to this account", devices_icon),
-    Privacy("Privacy", "Who can see your activity", visibility_icon),
+    Security("Security", "Password of the account's two-step verification", shield_icon),
+    Privacy("Privacy", "Who can see your activity and write to you", visibility_icon),
     Notifications("Notifications", "Mutes and per-chat exceptions", notifications_icon),
     Business("Business", "Greeting, away messages, hours and quick replies", reply_icon),
 }

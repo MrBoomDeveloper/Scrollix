@@ -48,9 +48,8 @@ internal fun SettingsCategoryContent(
     modifier: Modifier = Modifier,
     category: SettingsCategory,
     settings: AppSettings,
-    onPickWallpaper: () -> Unit,
+    onOpenScreen: (SettingsSubScreen) -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onOpenStorageCenter: () -> Unit,
     highlightTitle: String? = null,
     onHighlightDismiss: () -> Unit = {}
 ) {
@@ -107,30 +106,19 @@ internal fun SettingsCategoryContent(
                     color = MaterialTheme.colorScheme.secondary
                 )
 
-                var confirmRemoveWallpaper by remember { mutableStateOf(false) }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Button(onClick = onPickWallpaper) {
-                        Text("Pick wallpaper")
-                    }
-
-                    if (settings.hasCustomWallpaper) {
-                        Button(onClick = { confirmRemoveWallpaper = true }) {
-                            Text("Remove")
-                        }
-                    }
-                }
-
-                if (confirmRemoveWallpaper) {
-                    ConfirmDeleteDialog(
-                        title = "Remove the wallpaper?",
-                        message = "Chats without their own wallpaper go back to the " +
-                            "default one. The image file is deleted from this device.",
-                        confirmLabel = "Remove",
-                        onConfirm = { AppSettingsStore.removeWallpaper() },
-                        onDismiss = { confirmRemoveWallpaper = false }
-                    )
-                }
+                // The preview and the change/reset actions live on their own
+                // screen, which keeps this section a plain list.
+                SettingsNavRow(
+                    icon = image_icon,
+                    title = "Chat wallpaper",
+                    subtitle = if (settings.hasCustomWallpaper) {
+                        "Custom image"
+                    } else {
+                        "Default image"
+                    },
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.Wallpaper) }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
@@ -165,86 +153,21 @@ internal fun SettingsCategoryContent(
                     }
                 )
 
-                val accountState by ApiManager.accountState.collectAsState()
-                var selectedAccountId by remember {
-                    mutableStateOf(
-                        accountState.activeAccountId
-                            ?: accountState.accounts.firstOrNull()?.id
-                    )
-                }
-                val selectedSession = remember(selectedAccountId) {
-                    selectedAccountId?.let { accountId -> ApiManager.session(accountId) }
-                }
-                var reorderKind by remember { mutableStateOf<StickerPackKind?>(null) }
+                SettingsNavRow(
+                    icon = merge_icon,
+                    title = "Reorder sticker packs",
+                    subtitle = "Order packs of every account in one list",
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.StickerPacks) }
+                )
 
-                if (accountState.accounts.size > 1) {
-                    Text(
-                        text = "Account for pack settings",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        accountState.accounts.forEach { account ->
-                            if (account.id == selectedAccountId) {
-                                Button(onClick = {}) { Text(account.displayName) }
-                            } else {
-                                TextButton(onClick = { selectedAccountId = account.id }) {
-                                    Text(account.displayName)
-                                }
-                            }
-                        }
-                    }
-                }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SettingsRowGroup(title = "Reorder sticker packs") {
-    Button(onClick = { reorderKind = StickerPackKind.Sticker }) {
-                            Text("Reorder sticker packs")
-                        }
-                    }
-
-                                        SettingsRowGroup(title = "Reorder emoji packs") {
-    Button(onClick = { reorderKind = StickerPackKind.CustomEmoji }) {
-                            Text("Reorder emoji packs")
-                        }
-                    }
-                }
-
-                reorderKind?.let { kind ->
-                    PackOrderDialog(
-                        kind = kind,
-                        session = selectedSession,
-                        order = if (kind == StickerPackKind.Sticker) {
-                            settings.stickerPackOrders[selectedAccountId].orEmpty()
-                        } else {
-                            settings.emojiPackOrders[selectedAccountId].orEmpty()
-                        },
-                        onDismiss = { reorderKind = null },
-                        onSave = { orderedIds ->
-                            val accountId = selectedAccountId
-                                ?: return@PackOrderDialog
-
-                            AppSettingsStore.update { current ->
-                                if (kind == StickerPackKind.Sticker) {
-                                    current.copy(
-                                        stickerPackOrders = current.stickerPackOrders +
-                                            (accountId to orderedIds)
-                                    )
-                                } else {
-                                    current.copy(
-                                        emojiPackOrders = current.emojiPackOrders +
-                                            (accountId to orderedIds)
-                                    )
-                                }
-                            }
-                            reorderKind = null
-                        }
-                    )
-                }
+                SettingsNavRow(
+                    icon = mood_icon,
+                    title = "Reorder emoji packs",
+                    subtitle = "Order packs of every account in one list",
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.EmojiPacks) }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
@@ -272,55 +195,33 @@ internal fun SettingsCategoryContent(
                     }
                 )
 
-                var emojiEditorOpen by remember { mutableStateOf(false) }
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        SettingsRowGroup(title = "Choose emoji") {
-    Button(
-                            onClick = { emojiEditorOpen = true },
-                            enabled = settings.showSystemEmojis
-                        ) {
-                            Text("Choose emoji")
+                SettingsNavRow(
+                    icon = mood_icon,
+                    title = "Choose emoji",
+                    subtitle = if (settings.disabledEmojis.isEmpty()) {
+                        "Hide emoji from the picker"
+                    } else {
+                        "${settings.disabledEmojis.size} hidden"
+                    },
+                    selected = false,
+                    onClick = {
+                        if (settings.showSystemEmojis) {
+                            onOpenScreen(SettingsSubScreen.SystemEmoji)
                         }
                     }
-
-                    if (settings.disabledEmojis.isNotEmpty()) {
-                        Button(
-                            onClick = {
-                                AppSettingsStore.update { it.copy(disabledEmojis = emptySet()) }
-                            },
-                            enabled = settings.showSystemEmojis
-                        ) {
-                            Text("Enable all")
-                        }
-                    }
-                }
-
-                if (emojiEditorOpen) {
-                    SystemEmojiDialog(
-                        disabled = settings.disabledEmojis,
-                        onToggle = { emoji ->
-                            AppSettingsStore.update { current ->
-                                val disabled = if (emoji in current.disabledEmojis) {
-                                    current.disabledEmojis - emoji
-                                } else {
-                                    current.disabledEmojis + emoji
-                                }
-
-                                current.copy(disabledEmojis = disabled)
-                            }
-                        },
-                        onDismiss = { emojiEditorOpen = false }
-                    )
-                }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-                ReactionBarEditor()
+                ReactionBarEditor(
+                    onOpen = { onOpenScreen(SettingsSubScreen.ReactionBar) }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-                DoubleTapReactionEditor()
+                DoubleTapReactionEditor(
+                    onOpen = { onOpenScreen(SettingsSubScreen.DoubleTapReaction) }
+                )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
@@ -381,19 +282,7 @@ internal fun SettingsCategoryContent(
 
             SettingsCategory.Data -> SettingsDataUsageContent()
 
-            SettingsCategory.Storage -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                SettingsStorageContent()
-
-                // Charts and the per-chat breakdown live on the storage center
-                // screen; this section owns the limits and clearing.
-                SettingsNavRow(
-                    icon = storage_icon,
-                    title = "Open storage center",
-                    subtitle = "Charts and a per-chat breakdown",
-                    selected = false,
-                    onClick = onOpenStorageCenter
-                )
-            }
+            SettingsCategory.Storage -> SettingsStorageContent()
 
             SettingsCategory.Diagnostics -> {
                 Text(

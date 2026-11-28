@@ -14,6 +14,7 @@ import com.mrboomdev.scrollix.data.storage.temporaryFilesBytes
 import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.platform.files.rememberFilePicker
 import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.components.PickerSticker
 import com.mrboomdev.scrollix.ui.components.ReorderDialog
 import com.mrboomdev.scrollix.ui.components.ReorderItem
 import com.mrboomdev.scrollix.ui.components.orderedStickerPacks
@@ -285,60 +286,6 @@ internal fun SettingsStorageContent() {
                 }
             },
             onDismiss = { confirmClearAll = false }
-        )
-    }
-}
-
-@Composable
-internal fun PackOrderDialog(
-    kind: StickerPackKind,
-    session: AccountSession?,
-    order: List<Long>,
-    onDismiss: () -> Unit,
-    onSave: (List<Long>) -> Unit
-) {
-    var items by remember(kind, session) { mutableStateOf<List<ReorderItem>?>(null) }
-
-    LaunchedEffect(kind, session, order) {
-        val packs = session?.loadStickerPacks(kind)
-            ?.getOrDefault(emptyList())
-            .orEmpty()
-
-        items = orderedStickerPacks(packs, order).map { pack ->
-            ReorderItem(key = pack.id.toString(), title = pack.title)
-        }
-    }
-
-    val loadedItems = items
-
-    when {
-        loadedItems == null -> AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("Loading packs") },
-            text = { CircularProgressIndicator() },
-            confirmButton = {}
-        )
-
-        loadedItems.isEmpty() -> AlertDialog(
-            onDismissRequest = onDismiss,
-            title = { Text("No packs installed") },
-            text = { Text("Install a pack in Telegram to reorder it here.") },
-            confirmButton = {
-                TextButton(onClick = onDismiss) { Text("OK") }
-            }
-        )
-
-        else -> ReorderDialog(
-            title = if (kind == StickerPackKind.Sticker) {
-                "Sticker packs"
-            } else {
-                "Emoji packs"
-            },
-            items = loadedItems,
-            onDismiss = onDismiss,
-            onConfirm = { keys ->
-                onSave(keys.mapNotNull { key -> key.toLongOrNull() })
-            }
         )
     }
 }

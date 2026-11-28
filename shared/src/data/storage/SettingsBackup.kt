@@ -89,8 +89,8 @@ internal fun settingsChanges(current: AppSettings, imported: AppSettings): List<
         current.translationLanguage ?: "Device",
         imported.translationLanguage ?: "Device"
     )
-    compareCount("Sticker pack orders", current.stickerPackOrders.size, imported.stickerPackOrders.size)
-    compareCount("Emoji pack orders", current.emojiPackOrders.size, imported.emojiPackOrders.size)
+    compareCount("Sticker pack order", current.stickerPackOrder.size, imported.stickerPackOrder.size)
+    compareCount("Emoji pack order", current.emojiPackOrder.size, imported.emojiPackOrder.size)
     compare(
         "Media cache limit",
         formatBackupSize(current.mediaCacheLimitBytes),

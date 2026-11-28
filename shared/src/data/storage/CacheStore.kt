@@ -185,7 +185,7 @@ object CacheStore {
         }.onSuccess {
             // Every cached media file was downloaded by this device, so it is
             // the one place a received-traffic counter can see the bytes.
-            DataUsageStore.record(accountId, receivedBytes = bytes.size.toLong())
+            DataUsageStore.record(receivedBytes = bytes.size.toLong())
 
             mediaBytesSinceLimitCheck += bytes.size
             val now = currentTimeMillis()

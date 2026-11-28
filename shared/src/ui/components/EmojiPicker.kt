@@ -188,6 +188,7 @@ internal fun EmojiPicker(
             when (activeTab) {
                 0 -> EmojiTab(
                     session = session,
+                    otherSessions = otherSessions,
                     showRecents = settings.showRecentStickersAndEmojis,
                     showSystemEmojis = settings.showSystemEmojis,
                     disabledEmojis = settings.disabledEmojis,
@@ -218,6 +219,7 @@ internal fun EmojiPicker(
 @Composable
 private fun EmojiTab(
     session: StickerSession,
+    otherSessions: List<AccountSession>,
     showRecents: Boolean,
     showSystemEmojis: Boolean,
     disabledEmojis: Set<String>,
@@ -236,18 +238,34 @@ private fun EmojiTab(
     val scope = rememberCoroutineScope()
     var clearRecents by remember { mutableStateOf(false) }
 
-    LaunchedEffect(session, settings.emojiPackOrders[session.accountId]) {
+    // Custom emoji of every account are shown together: a pack installed in
+    // one account must not be invisible while another account is active.
+    val otherAccountIds = otherSessions.map { source -> source.accountId }
+
+    LaunchedEffect(session, otherAccountIds, settings.emojiPackOrder) {
+        val sources = listOf(session) +
+            otherSessions.filter { source -> source.accountId != session.accountId }
+
+        val owned = sources.flatMap { source ->
+            source.loadStickerPacks(StickerPackKind.CustomEmoji)
+                .getOrDefault(emptyList())
+                .map { pack -> pack.id to (source to pack) }
+        }.distinctBy { (packId, _) -> packId }
+
         val loadedPacks = orderedStickerPacks(
-            session.loadStickerPacks(StickerPackKind.CustomEmoji)
-                .getOrDefault(emptyList()),
-            settings.emojiPackOrders[session.accountId].orEmpty()
+            owned.map { (_, entry) -> entry.second },
+            settings.emojiPackOrder
         )
+
+        val owners = owned.associate { (packId, entry) -> packId to entry.first }
 
         packs = loadedPacks
         packItems = coroutineScope {
             loadedPacks.map { pack ->
                 async {
-                    pack.id to session.loadStickerSet(pack.id)
+                    val owner = owners[pack.id] ?: session
+
+                    pack.id to owner.loadStickerSet(pack.id)
                         .getOrNull()
                         ?.stickers
                         .orEmpty()

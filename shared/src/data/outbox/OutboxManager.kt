@@ -306,7 +306,6 @@ object OutboxManager {
             // the queue. The statistics screen presents the number as approximate.
             if (entry.text.isNotEmpty()) {
                 DataUsageStore.record(
-                    accountId = entry.accountId,
                     sentBytes = entry.text.encodeToByteArray().size.toLong()
                 )
             }

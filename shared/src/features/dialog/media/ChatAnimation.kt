@@ -9,6 +9,7 @@ import com.mrboomdev.scrollix.features.dialog.MediaCornerRadius
 import com.mrboomdev.scrollix.features.home.WebmFrames
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
+import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -149,9 +150,7 @@ fun ChatAnimationPreview(
         }
 
         if (isLoading) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(24.dp)
-            )
+            MediaLoadingIndicator()
         }
     }
 }

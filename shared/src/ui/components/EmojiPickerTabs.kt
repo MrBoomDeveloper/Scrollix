@@ -26,13 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.staggeredgrid.LazyVerticalStaggeredGrid
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridCells
-import androidx.compose.foundation.lazy.staggeredgrid.StaggeredGridItemSpan
-import androidx.compose.foundation.lazy.staggeredgrid.items
-import androidx.compose.foundation.lazy.staggeredgrid.rememberLazyStaggeredGridState
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -84,7 +81,7 @@ internal fun StickerTab(
     var pendingRemoveSticker by remember(session) { mutableStateOf<MessageMedia?>(null) }
     var clearRecents by remember(session) { mutableStateOf(false) }
 
-    val gridState = rememberLazyStaggeredGridState()
+    val gridState = rememberLazyGridState()
     val scope = rememberCoroutineScope()
 
     // The other accounts register asynchronously, so their packs must be
@@ -94,7 +91,7 @@ internal fun StickerTab(
 
     LaunchedEffect(
         session,
-        settings.stickerPackOrders[session.accountId],
+        settings.stickerPackOrder,
         otherAccountIds
     ) {
         isLoading = true
@@ -104,7 +101,7 @@ internal fun StickerTab(
         val loadedPacks = orderedStickerPacks(
             session.loadStickerPacks(StickerPackKind.Sticker)
                 .getOrDefault(emptyList()),
-            settings.stickerPackOrders[session.accountId].orEmpty()
+            settings.stickerPackOrder
         )
 
         packs = loadedPacks
@@ -130,7 +127,7 @@ internal fun StickerTab(
                             val sourcePacks = orderedStickerPacks(
                                 source.loadStickerPacks(StickerPackKind.Sticker)
                                     .getOrDefault(emptyList()),
-                                settings.stickerPackOrders[source.accountId].orEmpty()
+                                settings.stickerPackOrder
                             )
 
                             sourcePacks.mapNotNull { pack ->
@@ -236,27 +233,27 @@ internal fun StickerTab(
             return@Column
         }
 
-        // A staggered grid lets each sticker keep its own aspect ratio while
-        // the columns pack tightly, instead of forcing square cells that leave
-        // empty holes under wide stickers.
-        LazyVerticalStaggeredGrid(
+        // The picker is a plain square grid: five equal columns with a 5 dp
+        // gutter, so every sticker sits in the same cell regardless of its
+        // own aspect ratio.
+        LazyVerticalGrid(
             state = gridState,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
                 .padding(horizontal = 8.dp),
-            columns = StaggeredGridCells.Adaptive(60.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-            verticalItemSpacing = 4.dp
+            columns = GridCells.Fixed(5),
+            horizontalArrangement = Arrangement.spacedBy(5.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             items(
                 count = entries.size,
                 key = { index -> entries[index].key },
                 span = { index ->
                     if (entries[index].isHeader) {
-                        StaggeredGridItemSpan.FullLine
+                        GridItemSpan(maxLineSpan)
                     } else {
-                        StaggeredGridItemSpan.SingleLane
+                        GridItemSpan(1)
                     }
                 }
             ) { index ->
@@ -276,7 +273,7 @@ internal fun StickerTab(
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(stickerAspect(entry.media))
+                                .aspectRatio(1f)
                                 .clip(RoundedCornerShape(10.dp))
                                 .onSecondaryClick(remove)
                                 .combinedClickable(
@@ -302,7 +299,7 @@ internal fun StickerTab(
                     is StickerEntry.Sticker -> Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(stickerAspect(entry.media)),
+                            .aspectRatio(1f),
                         contentAlignment = Alignment.Center
                     ) {
                         PickerSticker(
@@ -322,7 +319,7 @@ internal fun StickerTab(
                     is StickerEntry.ForeignSticker -> Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .aspectRatio(stickerAspect(entry.media)),
+                            .aspectRatio(1f),
                         contentAlignment = Alignment.Center
                     ) {
                         PickerSticker(

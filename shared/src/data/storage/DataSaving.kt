@@ -22,7 +22,7 @@ data class DataSavingSettings(
     val videoNotes: Boolean = true
 )
 
-/** Traffic counted on this device for one account. */
+/** Traffic counted on this device, for the install as a whole. */
 @Serializable
 data class LocalDataUsage(
     val sentBytes: Long = 0L,
@@ -34,14 +34,19 @@ data class LocalDataUsage(
 
 @Serializable
 private data class LocalDataUsageState(
-    val version: Int = 1,
+    val version: Int = 2,
+    val sentBytes: Long = 0L,
+    val receivedBytes: Long = 0L,
+    val sinceMillis: Long = 0L,
+    /** Only read to migrate files written when the counters were per account. */
     val accounts: Map<String, LocalDataUsage> = emptyMap()
 )
 
 /**
  * Traffic statistics kept in this device's storage instead of read from the
- * provider. Media downloads count as received bytes, text sent from this device
- * counts as sent bytes; traffic that never passes the app is not visible here.
+ * provider. The counters belong to the install, not to an account: every byte
+ * is measured locally as it passes the app, so splitting it per account would
+ * add nothing the network layer does not already know.
  */
 object DataUsageStore {
     private const val FILE_NAME = "data-usage.json"
@@ -53,53 +58,75 @@ object DataUsageStore {
     private val storage by lazy { createPlatformStorage() }
 
     private val _state = MutableStateFlow(read())
-    val state: StateFlow<Map<String, LocalDataUsage>> = _state.asStateFlow()
+    val state: StateFlow<LocalDataUsage> = _state.asStateFlow()
 
-    fun snapshot(accountId: String): LocalDataUsage =
-        _state.value[accountId] ?: LocalDataUsage()
+    fun snapshot(): LocalDataUsage = _state.value
 
-    fun record(accountId: String, sentBytes: Long = 0L, receivedBytes: Long = 0L) {
-        if (accountId.isBlank()) return
+    fun record(sentBytes: Long = 0L, receivedBytes: Long = 0L) {
         if (sentBytes <= 0 && receivedBytes <= 0) return
 
-        val now = currentTimeMillis()
+        val previous = _state.value
 
-        _state.value = _state.value.toMutableMap().apply {
-            val previous = this[accountId]
-
-            this[accountId] = LocalDataUsage(
-                sentBytes = (previous?.sentBytes ?: 0L) + sentBytes.coerceAtLeast(0L),
-                receivedBytes = (previous?.receivedBytes ?: 0L) + receivedBytes.coerceAtLeast(0L),
-                sinceMillis = previous?.sinceMillis?.takeIf { it > 0 } ?: now
-            )
-        }
+        _state.value = LocalDataUsage(
+            sentBytes = previous.sentBytes + sentBytes.coerceAtLeast(0L),
+            receivedBytes = previous.receivedBytes + receivedBytes.coerceAtLeast(0L),
+            sinceMillis = previous.sinceMillis.takeIf { it > 0 } ?: currentTimeMillis()
+        )
 
         write()
     }
 
-    fun reset(accountId: String) {
-        if (accountId !in _state.value) return
+    fun reset() {
+        if (_state.value == LocalDataUsage()) return
 
-        _state.value = _state.value - accountId
+        _state.value = LocalDataUsage()
         write()
     }
-
-    /** Drops statistics of a removed account. */
-    fun removeAccount(accountId: String) = reset(accountId)
 
     private fun write() {
         runCatching {
+            val current = _state.value
+
             storage.writeText(
                 FILE_NAME,
-                json.encodeToString(LocalDataUsageState.serializer(), LocalDataUsageState(accounts = _state.value))
+                json.encodeToString(
+                    LocalDataUsageState.serializer(),
+                    LocalDataUsageState(
+                        sentBytes = current.sentBytes,
+                        receivedBytes = current.receivedBytes,
+                        sinceMillis = current.sinceMillis
+                    )
+                )
             )
         }
     }
 
-    private fun read(): Map<String, LocalDataUsage> {
-        return runCatching {
-            val text = storage.readText(FILE_NAME) ?: return emptyMap()
-            json.decodeFromString(LocalDataUsageState.serializer(), text).accounts
-        }.getOrDefault(emptyMap())
+    private fun read(): LocalDataUsage {
+        val text = runCatching { storage.readText(FILE_NAME) }.getOrNull()
+            ?: return LocalDataUsage()
+
+        val decoded = runCatching {
+            json.decodeFromString(LocalDataUsageState.serializer(), text)
+        }.getOrNull() ?: return LocalDataUsage()
+
+        // Version 1 kept one counter set per account; the totals are what the
+        // install used, so they are summed once and the split is dropped.
+        if (decoded.version < 2) {
+            return LocalDataUsage(
+                sentBytes = decoded.accounts.values.sumOf { usage -> usage.sentBytes },
+                receivedBytes = decoded.accounts.values.sumOf { usage -> usage.receivedBytes },
+                sinceMillis = decoded.accounts.values
+                    .map { usage -> usage.sinceMillis }
+                    .filter { since -> since > 0 }
+                    .minOrNull()
+                    ?: 0L
+            )
+        }
+
+        return LocalDataUsage(
+            sentBytes = decoded.sentBytes,
+            receivedBytes = decoded.receivedBytes,
+            sinceMillis = decoded.sinceMillis
+        )
     }
 }

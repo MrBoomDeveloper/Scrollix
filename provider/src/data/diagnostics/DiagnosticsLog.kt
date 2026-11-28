@@ -196,6 +196,12 @@ object AppLog {
         throwable: Throwable? = null
     ) {
         val entry = log.record(level, tag, message, throwable) ?: return
+
+        // Mirror the in-memory log to the platform's standard output so a
+        // desktop terminal or an attached debugger sees it without the
+        // diagnostics screen. The file log stays the durable copy.
+        runCatching { println(formatLogEntry(entry)) }
+
         runCatching { sink?.onEntry(entry) }
     }
 }

@@ -34,7 +34,11 @@ import com.mrboomdev.scrollix.data.model.DataUsageSummary
 import com.mrboomdev.scrollix.data.model.DataUsagePreset
 import com.mrboomdev.scrollix.data.model.MessageLocationInfo
 import com.mrboomdev.scrollix.data.model.MessageReportResult
+import com.mrboomdev.scrollix.data.model.BlockedUser
+import com.mrboomdev.scrollix.data.model.ChatPrivacyKey
 import com.mrboomdev.scrollix.data.model.LastSeenVisibility
+import com.mrboomdev.scrollix.data.model.PrivacyValue
+import com.mrboomdev.scrollix.data.model.TwoStepVerificationState
 
 /** Sessions without a live transport are always considered connected. */
 private val AlwaysConnected = MutableStateFlow(true)
@@ -457,6 +461,75 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
             )
         )
 
+    /**
+     * Whether this provider backs the privacy matrix: profile photo, phone
+     * number, forwarded messages, group invites and read receipts. A provider
+     * that answers false keeps the last-seen rows only.
+     */
+    val supportsChatPrivacy: Boolean
+        get() = false
+
+    /** Reads one server-side privacy rule and reduces it to the base level. */
+    suspend fun loadChatPrivacy(key: ChatPrivacyKey): Result<PrivacyValue> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Privacy settings are not supported"
+        )
+    )
+
+    /**
+     * Replaces the base rule of [key] with [value]. Per-user and per-chat
+     * exceptions the user added elsewhere stay in front of it.
+     */
+    suspend fun setChatPrivacy(
+        key: ChatPrivacyKey,
+        value: PrivacyValue
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Privacy settings are not supported"
+        )
+    )
+
+    /** Whether the two-step verification rows of the account screen work here. */
+    val supportsTwoStepVerification: Boolean
+        get() = false
+
+    /**
+     * Whether the account is protected by a password, its hint and whether a
+     * recovery email is set. The password itself is never read.
+     */
+    suspend fun loadTwoStepVerification(): Result<TwoStepVerificationState> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Two-step verification is not supported"
+        )
+    )
+
+    /**
+     * Sets or changes the password. [currentPassword] is required only when a
+     * password already exists; [recoveryEmail] is written only when not null.
+     */
+    suspend fun setTwoStepPassword(
+        currentPassword: String,
+        newPassword: String,
+        hint: String,
+        recoveryEmail: String? = null
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Two-step verification is not supported"
+        )
+    )
+
+    /** Turns two-step verification off; the provider asks for the password. */
+    suspend fun removeTwoStepPassword(currentPassword: String): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Two-step verification is not supported"
+        )
+    )
+
     /** Mutes or unmutes one chat (person, group or channel) on the server. */
     suspend fun setDialogMuted(providerDialogId: String, muted: Boolean): Result<Unit> =
         Result.success(Unit)
@@ -491,6 +564,21 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     /** Blocks or unblocks a user on the server. */
     suspend fun setUserBlocked(userId: Long, blocked: Boolean): Result<Unit> =
         Result.failure(UnsupportedOperationException("Blocking users is not supported"))
+
+    /** Whether [loadBlockedUsers] returns a real server-side list. */
+    val supportsBlockedUsers: Boolean
+        get() = false
+
+    /**
+     * The account's block list. A provider that blocks but cannot list the
+     * entries leaves this unsupported, so the screen shows no empty list.
+     */
+    suspend fun loadBlockedUsers(): Result<List<BlockedUser>> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "The block list is not supported"
+        )
+    )
 
     /**
      * Adds a user to the account's contact list, or renames an existing entry.

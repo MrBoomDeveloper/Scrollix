@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.features.dialog.media.loadingBlur
 import com.mrboomdev.scrollix.features.dialog.media.mediaSpoilerBlur
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
+import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
 import com.mrboomdev.scrollix.ui.components.MediaViewer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -128,7 +129,7 @@ internal fun MessageImagePreview(
         }
 
         if (isLoading) {
-            CircularProgressIndicator(modifier = Modifier.size(24.dp))
+            MediaLoadingIndicator()
         }
     }
 }

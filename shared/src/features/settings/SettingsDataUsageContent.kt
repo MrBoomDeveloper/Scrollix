@@ -34,22 +34,13 @@ import androidx.compose.ui.unit.dp
 /**
  * Traffic counted on this device and the local data-saver policy. Neither the
  * statistics nor the auto-play switches are read from or written to the
- * provider: an install decides on its own what it loads without a tap.
+ * provider: an install decides on its own what it loads without a tap. The
+ * counters are device-wide, so there is nothing to split by account.
  */
 @Composable
-fun SettingsDataUsageContent(accountId: String? = null) {
-    val accountState by ApiManager.accountState.collectAsState()
-    val accounts = accountState.accounts.filter { account ->
-        accountId == null || account.id == accountId
-    }
+fun SettingsDataUsageContent() {
     val usage by DataUsageStore.state.collectAsState()
     val settings by AppSettingsStore.state.collectAsState()
-    var pickedAccountId by remember { mutableStateOf<String?>(null) }
-
-    val selectedAccountId = accountId
-        ?: pickedAccountId?.takeIf { id -> accounts.any { it.id == id } }
-        ?: accountState.activeAccountId?.takeIf { id -> accounts.any { it.id == id } }
-        ?: accounts.firstOrNull()?.id
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         SettingsSectionTitle(icon = data_usage_icon, title = "Traffic")
@@ -62,66 +53,37 @@ fun SettingsDataUsageContent(accountId: String? = null) {
             color = MaterialTheme.colorScheme.secondary
         )
 
-        if (accounts.isEmpty()) {
-            Text(
-                text = "Add an account to see its traffic statistics.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
-        } else {
-            if (accounts.size > 1) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    accounts.forEach { account ->
-                        if (account.id == selectedAccountId) {
-                            Button(onClick = {}) {
-                                Text(account.displayName)
-                            }
-                        } else {
-                            TextButton(onClick = { pickedAccountId = account.id }) {
-                                Text(account.displayName)
-                            }
-                        }
-                    }
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(22.dp),
+            color = MaterialTheme.colorScheme.surfaceContainer
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                UsageRow("Sent", formatDataSize(usage.sentBytes))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+                UsageRow("Received", formatDataSize(usage.receivedBytes))
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+                UsageRow("Total", formatDataSize(usage.totalBytes))
+
+                if (usage.sinceMillis > 0) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+                    UsageRow("Since", formatDataDate(usage.sinceMillis))
                 }
             }
+        }
 
-            val summary = selectedAccountId?.let { id -> usage[id] } ?: LocalDataUsage()
-
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(22.dp),
-                color = MaterialTheme.colorScheme.surfaceContainer
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.End
+        ) {
+            TextButton(
+                enabled = usage.totalBytes > 0,
+                onClick = { DataUsageStore.reset() }
             ) {
-                Column(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    UsageRow("Sent", formatDataSize(summary.sentBytes))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    UsageRow("Received", formatDataSize(summary.receivedBytes))
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    UsageRow("Total", formatDataSize(summary.totalBytes))
-
-                    if (summary.sinceMillis > 0) {
-                        HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
-                        UsageRow("Since", formatDataDate(summary.sinceMillis))
-                    }
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                TextButton(
-                    enabled = summary.totalBytes > 0,
-                    onClick = { selectedAccountId?.let { id -> DataUsageStore.reset(id) } }
-                ) {
-                    Text("Reset statistics")
-                }
+                Text("Reset statistics")
             }
         }
 

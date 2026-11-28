@@ -17,9 +17,10 @@ import com.mrboomdev.scrollix.data.max.network.MaxRpc
 import com.mrboomdev.scrollix.data.max.network.string
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.CacheStore
+import com.mrboomdev.scrollix.data.storage.EncryptedTextStore
 
 internal fun MaxSession.readStoredSession(): StoredMaxSession? {
-    val text = storage.readText(sessionPath) ?: return null
+    val text = EncryptedTextStore.read(storage, sessionPath) ?: return null
     val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull() ?: return null
     val token = root.string("token")?.takeIf(String::isNotBlank) ?: return null
     val deviceId = root.string("deviceId")?.takeIf(String::isNotBlank) ?: return null
@@ -29,7 +30,8 @@ internal fun MaxSession.readStoredSession(): StoredMaxSession? {
 
 internal fun MaxSession.persistSession(token: String) {
     runCatching {
-        storage.writeText(
+        EncryptedTextStore.write(
+            storage,
             sessionPath,
             buildJsonObject {
                 put("token", token)
@@ -41,7 +43,7 @@ internal fun MaxSession.persistSession(token: String) {
 }
 
 internal fun MaxSession.clearStoredSession() {
-    runCatching { storage.delete(sessionPath) }
+    runCatching { EncryptedTextStore.delete(storage, sessionPath) }
 }
 
 internal fun MaxSession.newDeviceId(): String {

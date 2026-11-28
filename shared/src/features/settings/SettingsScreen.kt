@@ -249,7 +249,6 @@ internal fun searchSettings(
 internal fun SettingsScreen(
     onBack: () -> Unit,
     onOpenDiagnostics: () -> Unit,
-    onOpenStorageCenter: () -> Unit,
     viewModel: SettingsScreenViewModel = viewModel { SettingsScreenViewModel() }
 ) {
     val isTwoPane = isTwoPaneLayout()
@@ -285,6 +284,7 @@ internal fun SettingsScreen(
                 modifier = Modifier
                     .width(280.dp)
                     .fillMaxHeight(),
+                onBack = onBack,
                 selected = selected,
                 query = categoryQuery,
                 onQueryChange = { viewModel.updateQuery(it) },
@@ -293,30 +293,45 @@ internal fun SettingsScreen(
 
             VerticalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-            SettingsCategoryContent(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxHeight(),
-                category = selected,
-                settings = settings,
-                highlightTitle = highlightTitle,
-                onHighlightDismiss = { viewModel.clearHighlight() },
-                onPickWallpaper = { filePicker.pickImages() },
-                onOpenDiagnostics = onOpenDiagnostics,
-                onOpenStorageCenter = onOpenStorageCenter
-            )
+            val screen = viewModel.currentScreen
+
+            if (screen != null) {
+                // A settings screen opens in the right pane and keeps the
+                // section list on the left.
+                SettingsSubScreenHost(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    screen = screen,
+                    onBack = { viewModel.closeScreen() },
+                    onPickWallpaper = { filePicker.pickImages() }
+                )
+            } else {
+                SettingsCategoryContent(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight(),
+                    category = selected,
+                    settings = settings,
+                    highlightTitle = highlightTitle,
+                    onHighlightDismiss = { viewModel.clearHighlight() },
+                    onOpenScreen = { screen -> viewModel.openScreen(screen) },
+                    onOpenDiagnostics = onOpenDiagnostics
+                )
+            }
         }
 
         return
     }
 
     val category = viewModel.openedCategory
+    val screen = viewModel.currentScreen
 
-    // System back closes the open category before it leaves Settings, the same
-    // way the in-screen arrow does. PlatformBackHandler is Android-only; on
-    // desktop Escape pops the route as before.
+    // System back closes the pushed screen, then the category, before it
+    // leaves Settings, the same way the in-screen arrow does.
+    // PlatformBackHandler is Android-only; on desktop Escape pops the route.
     PlatformBackHandler(enabled = category != null) {
-        viewModel.closeCategory()
+        if (screen != null) viewModel.closeScreen() else viewModel.closeCategory()
     }
 
     if (category == null) {
@@ -327,6 +342,12 @@ internal fun SettingsScreen(
             query = categoryQuery,
             onQueryChange = { viewModel.updateQuery(it) },
             onSelect = { category, entry -> viewModel.openCategory(category, entry) }
+        )
+    } else if (screen != null) {
+        SettingsSubScreenHost(
+            screen = screen,
+            onBack = { viewModel.closeScreen() },
+            onPickWallpaper = { filePicker.pickImages() }
         )
     } else {
         Column(Modifier.fillMaxSize()) {
@@ -354,9 +375,8 @@ internal fun SettingsScreen(
                 settings = settings,
                 highlightTitle = highlightTitle,
                 onHighlightDismiss = { viewModel.clearHighlight() },
-                onPickWallpaper = { filePicker.pickImages() },
-                onOpenDiagnostics = onOpenDiagnostics,
-                onOpenStorageCenter = onOpenStorageCenter
+                onOpenScreen = { screen -> viewModel.openScreen(screen) },
+                onOpenDiagnostics = onOpenDiagnostics
             )
         }
     }

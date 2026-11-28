@@ -70,7 +70,11 @@ import com.mrboomdev.scrollix.data.model.MessageButton
 import com.mrboomdev.scrollix.data.model.MessageDraft
 import com.mrboomdev.scrollix.data.model.MessageLinkPreview
 import com.mrboomdev.scrollix.data.model.MessageLocationInfo
+import com.mrboomdev.scrollix.data.model.BlockedUser
+import com.mrboomdev.scrollix.data.model.ChatPrivacyKey
 import com.mrboomdev.scrollix.data.model.LastSeenVisibility
+import com.mrboomdev.scrollix.data.model.PrivacyValue
+import com.mrboomdev.scrollix.data.model.TwoStepVerificationState
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.ChatTopic
@@ -805,6 +809,8 @@ class TelegramSession(
     override suspend fun addContact(userId: Long, firstName: String, lastName: String): Result<Unit> = addContactImpl(userId, firstName, lastName)
     override suspend fun removeContact(userId: Long): Result<Unit> = removeContactImpl(userId)
     override suspend fun setUserBlocked(userId: Long, blocked: Boolean): Result<Unit> = setUserBlockedImpl(userId, blocked)
+    override val supportsBlockedUsers: Boolean get() = true
+    override suspend fun loadBlockedUsers(): Result<List<BlockedUser>> = loadBlockedUsersImpl()
     override suspend fun votePoll(providerDialogId: String, messageId: Long, optionIds: List<String>): Result<Unit> = votePollImpl(providerDialogId, messageId, optionIds)
     override val supportsPollClosing: Boolean get() = true
     override val supportsMarkAllRead: Boolean get() = true
@@ -858,6 +864,15 @@ class TelegramSession(
 
     override suspend fun loadLastSeenVisibility(): Result<LastSeenVisibility> = loadLastSeenVisibilityImpl()
     override suspend fun setLastSeenVisibility(visibility: LastSeenVisibility): Result<Unit> = setLastSeenVisibilityImpl(visibility)
+
+    override val supportsChatPrivacy: Boolean get() = true
+    override suspend fun loadChatPrivacy(key: ChatPrivacyKey): Result<PrivacyValue> = loadChatPrivacyImpl(key)
+    override suspend fun setChatPrivacy(key: ChatPrivacyKey, value: PrivacyValue): Result<Unit> = setChatPrivacyImpl(key, value)
+
+    override val supportsTwoStepVerification: Boolean get() = true
+    override suspend fun loadTwoStepVerification(): Result<TwoStepVerificationState> = loadTwoStepVerificationImpl()
+    override suspend fun setTwoStepPassword(currentPassword: String, newPassword: String, hint: String, recoveryEmail: String?): Result<Unit> = setTwoStepPasswordImpl(currentPassword, newPassword, hint, recoveryEmail)
+    override suspend fun removeTwoStepPassword(currentPassword: String): Result<Unit> = removeTwoStepPasswordImpl(currentPassword)
     override suspend fun setScopeMuted(scope: NotificationScope, muted: Boolean): Result<Unit> = setScopeMutedImpl(scope, muted)
     override suspend fun setDialogMuted(providerDialogId: String, muted: Boolean): Result<Unit> = setDialogMutedImpl(providerDialogId, muted)
     override suspend fun loadNotificationExceptions(scope: NotificationScope): Result<List<NotificationException>> = loadNotificationExceptionsImpl(scope)

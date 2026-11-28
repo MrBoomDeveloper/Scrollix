@@ -404,13 +404,25 @@ fun MessageBubble(
                         }
                         
                         Column(
-                            modifier = Modifier.padding(
-                                if (isMediaOnly) {
-                                    PaddingValues(0.dp)
-                                } else {
-                                    PaddingValues(horizontal = 12.dp, vertical = 8.dp)
-                                }
-                            ).width(IntrinsicSize.Max)
+                            modifier = Modifier
+                                .padding(
+                                    if (isMediaOnly) {
+                                        PaddingValues(0.dp)
+                                    } else {
+                                        PaddingValues(horizontal = 12.dp, vertical = 8.dp)
+                                    }
+                                )
+                                // A media album asks for the bubble width while it
+                                // measures and cannot answer intrinsic queries, so
+                                // an intrinsic width here crashed the chat. Media
+                                // bubbles fill the bubble width anyway.
+                                .then(
+                                    if (mediaContent == null) {
+                                        Modifier.width(IntrinsicSize.Max)
+                                    } else {
+                                        Modifier
+                                    }
+                                )
                         ) {
                             var isSenderNameShown = false
 
@@ -745,268 +757,40 @@ fun MessageBubble(
                     )
                 }
 
-                DropdownMenu(
-                    offset = menuOffset,
+
+                MessageActionMenu(
                     expanded = menuExpanded,
-                    onDismissRequest = { menuExpanded = false },
-                    shape = RoundedCornerShape(16.dp)
-                ) {
-                    if (onReaction != null && !isSending) {
-                        ReactionPickerRow(
-                            message = message,
-                            data = customEmojiData,
-                            adaptiveEmojis = customEmojiAdaptive,
-                            session = session,
-                            isChannel = dialogKind == DialogKind.Channel,
-                            onReaction = { option ->
-                                menuExpanded = false
-                                onReaction(option)
-                            }
-                        )
-
-                        HorizontalDivider()
-                    }
-
-                    FlexBox(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        @Composable
-                        fun action(
-                            text: String, 
-                            icon: ImageVector, 
-                            onClick: () -> Unit
-                        ) {
-                            TextButton(
-                                shape = RectangleShape,
-                                
-                                modifier = Modifier.flex { 
-                                    grow(1f)
-                                },
-                                
-                                onClick = {
-                                    menuExpanded = false
-                                    onClick()
-                                }
-                            ) {
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(4.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Icon(
-                                        modifier = Modifier.size(24.dp),
-                                        imageVector = icon,
-                                        contentDescription = null
-                                    )
-
-                                    Text(
-                                        style = MaterialTheme.typography.labelMedium,
-                                        text = text
-                                    )
-                                }
-                            }
-                        }
-                        
-                        if (isSending) {
-                            if (onCancelSend != null) {
-                                action(
-                                    text = "Cancel",
-                                    icon = close_icon,
-                                    onClick = onCancelSend
-                                )
-                            }
-                        } else {
-                            if (
-                                message.sendState == MessageSendState.Failed &&
-                                onRetrySend != null
-                            ) {
-                                action(
-                                    text = "Retry",
-                                    icon = done_all_icon,
-                                    onClick = onRetrySend
-                                )
-                            }
-
-                            if(onReply != null) {
-                                action(
-                                    text = "Reply",
-                                    icon = reply_icon,
-                                    onClick = onReply
-                                )
-                            }
-
-                            if (onOpenThread != null) {
-                                action(
-                                    text = "Thread",
-                                    icon = reply_icon,
-                                    onClick = onOpenThread
-                                )
-                            }
-
-                            if(onForward != null) {
-                                action(
-                                    text = "Forward",
-                                    icon = forward_icon,
-                                    onClick = onForward
-                                )
-                            }
-
-                            if (message.text.isNotBlank() && !message.isService) {
-                                action(
-                                    text = "Copy",
-                                    icon = content_copy_icon,
-                                    onClick = {
-                                        clipboard.setText(AnnotatedString(message.text))
-                                    }
-                                )
-                            }
-
-                            if (onCopyLink != null) {
-                                action(
-                                    text = "Copy link",
-                                    icon = content_copy_icon,
-                                    onClick = onCopyLink
-                                )
-                            }
-
-                            if (onSelectText != null) {
-                                action(
-                                    text = "Select text",
-                                    icon = content_copy_icon,
-                                    onClick = onSelectText
-                                )
-                            }
-
-                            if (
-                                onTranslate != null &&
-                                message.text.isNotBlank() &&
-                                !message.isService
-                            ) {
-                                action(
-                                    text = when {
-                                        isTranslating -> "Translating…"
-                                        translatedText == null -> "Translate"
-                                        isTranslationHidden -> "Show translation"
-                                        else -> "Show original"
-                                    },
-                                    icon = translate_icon,
-                                    onClick = onTranslate
-                                )
-                            }
-
-                            if (onShowDetails != null) {
-                                action(
-                                    text = "Message details",
-                                    icon = info_icon,
-                                    onClick = onShowDetails
-                                )
-                            }
-                        }
-                    }
-                    
-                    @Composable
-                    fun action(
-                        text: String,
-                        icon: ImageVector,
-                        onClick: () -> Unit
-                    ) {
-                        DropdownMenuItem(
-                            colors = MenuDefaults.itemColors(
-                                leadingIconColor = MaterialTheme.colorScheme.primary,
-                                textColor = MaterialTheme.colorScheme.primary
-                            ),
-                            
-                            leadingIcon = {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = null
-                                )
-                            },
-                            
-                            text = {
-                                Text(
-                                    text = text
-                                )
-                            },
-                            
-                            onClick = {
-                                menuExpanded = false
-                                onClick()
-                            }
-                        )
-                    }
-
-                    if (!isSending) {
-                        if (onPin != null) {
-                            action(
-                                text = if (isPinned) "Unpin" else "Pin",
-                                icon = if(isPinned) keep_off_icon else keep_icon,
-                                onClick = onPin
-                            )
-                        }
-
-                        if (onEdit != null) {
-                            action(
-                                text = "Edit",
-                                icon = edit_icon,
-                                onClick = onEdit
-                            )
-                        }
-
-                        if (onSelect != null) {
-                            action(
-                                text = "Select",
-                                icon = select_check_box_icon,
-                                onClick = onSelect
-                            )
-                        }
-
-                        if (onDelete != null) {
-                            action(
-                                text = "Delete",
-                                icon = delete_icon,
-                                onClick = onDelete
-                            )
-                        }
-
-                        if (
-                            session?.supportsReporting == true &&
-                            !message.isService &&
-                            !isSending
-                        ) {
-                            action(
-                                text = "Report",
-                                icon = info_icon,
-                                onClick = { showReport = true }
-                            )
-                        }
-                    }
-                    
-                    // A sticker already names its own pack in the bubble, so
-                    // this block would only repeat it.
-                    val isStickerMessage = message.allMedia.any { media ->
-                        media.kind == MessageMediaKind.Sticker
-                    }
-
-                    if (
-                        usedEmojiPacks.isNotEmpty() &&
-                        onOpenStickerSet != null &&
-                        !isStickerMessage
-                    ) {
-                        EmojiPacksMenuSection(
-                            entries = usedEmojiPacks,
-                            session = session,
-                            onOpen = { setId -> onOpenStickerSet.invoke(setId) }
-                        )
-                    }
-
-                    if(readTimestamp != null) {
-                        HorizontalDivider()
-
-                        MessageMenuTimestamps(
-                            readTimestamp = readTimestamp
-                        )   
-                    }
-                }
+                    offset = menuOffset,
+                    onDismiss = { menuExpanded = false },
+                    onReport = { showReport = true },
+                    message = message,
+                    dialogKind = dialogKind,
+                    session = session,
+                    customEmojiData = customEmojiData,
+                    customEmojiAdaptive = customEmojiAdaptive,
+                    isPinned = isPinned,
+                    isSending = isSending,
+                    isTranslating = isTranslating,
+                    translatedText = translatedText,
+                    isTranslationHidden = isTranslationHidden,
+                    readTimestamp = readTimestamp,
+                    usedEmojiPacks = usedEmojiPacks,
+                    onReaction = onReaction,
+                    onCancelSend = onCancelSend,
+                    onRetrySend = onRetrySend,
+                    onReply = onReply,
+                    onOpenThread = onOpenThread,
+                    onForward = onForward,
+                    onCopyLink = onCopyLink,
+                    onSelectText = onSelectText,
+                    onTranslate = onTranslate,
+                    onShowDetails = onShowDetails,
+                    onPin = onPin,
+                    onEdit = onEdit,
+                    onSelect = onSelect,
+                    onDelete = onDelete,
+                    onOpenStickerSet = onOpenStickerSet
+                )
             }
 
             if (!message.isOutgoing) {
