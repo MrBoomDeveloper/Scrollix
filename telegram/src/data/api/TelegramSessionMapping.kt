@@ -74,9 +74,7 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
     }
     val isChannel = (_chats.value[message.chatId]?.type as? ChatTypeSupergroup)
         ?.isChannel == true
-    val (forwardedFromName, forwardedFromAvatar) = forwardOrigin(
-        message.forwardInfo?.origin
-    )
+    val forward = forwardOrigin(message.forwardInfo?.origin)
 
     return ChatMessage(
         providerId = providerId,
@@ -90,8 +88,9 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
             is MessageSenderUser -> sender.userId
             is MessageSenderChat -> sender.chatId
         },
-        forwardedFromName = forwardedFromName,
-        forwardedFromAvatar = forwardedFromAvatar,
+        forwardedFromName = forward.name,
+        forwardedFromAvatar = forward.avatar,
+        forwardedFromDialogId = forward.dialogId,
         text = messageText(
             content = message.content,
             isOutgoing = message.isOutgoing,
@@ -288,35 +287,59 @@ internal fun TelegramSession.mapReplyKeyboard(
     )
 }
 
+/**
+ * The chat or user a forwarded message originally came from. [dialogId] is
+ * the provider dialog id the forwarded header opens; a hidden user has none.
+ */
+internal data class ForwardOrigin(
+    val name: String?,
+    val avatar: Avatar?,
+    val dialogId: String? = null
+)
+
 /** Resolves the chat or user a forwarded message originally came from. */
-internal fun TelegramSession.forwardOrigin(origin: MessageOrigin?): Pair<String?, Avatar?> {
+internal fun TelegramSession.forwardOrigin(origin: MessageOrigin?): ForwardOrigin {
     return when (origin) {
+        // In TDLib a private chat is keyed by the user id itself, so the same
+        // value opens the dialog of the person the message was forwarded from.
         is MessageOriginUser -> {
             val user = _users.value[origin.senderUserId]
             if (user == null) requestUser(origin.senderUserId)
 
             val name = user?.let(::userDisplayName) ?: "Telegram user"
-            name to (user?.let(::userAvatar) ?: Avatar.fromName(name))
+            ForwardOrigin(
+                name = name,
+                avatar = user?.let(::userAvatar) ?: Avatar.fromName(name),
+                dialogId = origin.senderUserId.toString()
+            )
         }
 
         is MessageOriginHiddenUser -> {
             val name = origin.senderName.ifBlank { "Telegram user" }
-            name to Avatar.fromName(name)
+            ForwardOrigin(name = name, avatar = Avatar.fromName(name))
         }
 
         is MessageOriginChat -> {
             val entry = _chats.value[origin.senderChatId]
             val name = entry?.title?.takeIf { it.isNotBlank() } ?: "Chat"
-            name to (entry?.let { chatAvatar(it.title, it.photo) } ?: Avatar.fromName(name))
+            ForwardOrigin(
+                name = name,
+                avatar = entry?.let { chatAvatar(it.title, it.photo) } ?: Avatar.fromName(name),
+                dialogId = origin.senderChatId.toString()
+            )
         }
 
         is MessageOriginChannel -> {
             val entry = _chats.value[origin.chatId]
             val name = entry?.title?.takeIf { it.isNotBlank() } ?: "Channel"
-            name to (entry?.let { chatAvatar(it.title, it.photo) } ?: Avatar.fromName(name))
+            ForwardOrigin(
+                name = name,
+                avatar = entry?.let { chatAvatar(it.title, it.photo) } ?: Avatar.fromName(name),
+                dialogId = origin.chatId.toString()
+            )
         }
 
-        else -> null to null
+        else -> ForwardOrigin(name = null, avatar = null)
     }
 }
 

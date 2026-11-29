@@ -62,6 +62,8 @@ internal fun CustomEmojiMessageText(
     adaptiveEmojis: Set<Long> = emptySet(),
     style: TextStyle = LocalTextStyle.current,
     color: Color = LocalContentColor.current,
+    /** Tint of mentions, hashtags, phone numbers and URLs inside [text]. */
+    linkColor: Color = MaterialTheme.colorScheme.primary,
     maxLines: Int = Int.MAX_VALUE,
     overflow: TextOverflow = TextOverflow.Clip,
     trailingContent: (@Composable () -> Unit)? = null,
@@ -120,7 +122,8 @@ internal fun CustomEmojiMessageText(
                 onMentionClick,
                 onPhoneClick,
                 onHashtagClick,
-                mentionAvatars
+                mentionAvatars,
+                linkColor
             )
         } else {
             var index = 0
@@ -133,7 +136,8 @@ internal fun CustomEmojiMessageText(
                     onMentionClick,
                     onPhoneClick,
                     onHashtagClick,
-                    mentionAvatars
+                    mentionAvatars,
+                    linkColor
                 )
                 appendInlineContent(
                     alternateText = text.substring(start, end),
@@ -147,7 +151,8 @@ internal fun CustomEmojiMessageText(
                 onMentionClick,
                 onPhoneClick,
                 onHashtagClick,
-                mentionAvatars
+                mentionAvatars,
+                linkColor
             )
         }
 
@@ -182,7 +187,7 @@ internal fun CustomEmojiMessageText(
 
             addStyle(
                 style = format.spanStyle(
-                    linkColor = MaterialTheme.colorScheme.primary,
+                    linkColor = linkColor,
                     spoilerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
                     spoilerHidden = hidden,
                     blockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)

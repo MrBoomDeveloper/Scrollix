@@ -48,9 +48,11 @@ internal fun ReactionPickerRow(
     adaptiveEmojis: Set<Long> = emptySet(),
     session: AccountSession?,
     isChannel: Boolean = false,
+    /** Opens the full picker instead of the compact quick-reaction row. */
+    startExpanded: Boolean = false,
     onReaction: (MessageReactionOption) -> Unit
 ) {
-    var expanded by remember(message.messageId) { mutableStateOf(false) }
+    var expanded by remember(message.messageId) { mutableStateOf(startExpanded) }
     var reactionsLoading by remember(message.messageId) { mutableStateOf(true) }
     var available by remember(message.messageId) {
         mutableStateOf<List<MessageReactionOption>>(emptyList())

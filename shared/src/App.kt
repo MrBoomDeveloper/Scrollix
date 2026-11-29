@@ -15,6 +15,7 @@ import com.mrboomdev.scrollix.features.home.adjacentDialogEntry
 import com.mrboomdev.scrollix.features.home.firstUnreadEntry
 import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.features.settings.icon
+import com.mrboomdev.scrollix.features.share.ShareTargetOverlay
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
 import com.mrboomdev.scrollix.ui.components.ConfigureCoilImageLoader
@@ -536,9 +537,16 @@ fun App() {
         if(!layoutInfo.isTwoPane && currentRoute is Route.Dialog) {
             return@remember false
         }
-        
+
         currentRoute !is Route.Login
     }
+
+    // A profile is a nested screen with its own back button, so the compact
+    // bottom bar only added noise there. The rail stays: on a wide window it
+    // is the main navigation, not part of the screen.
+    val showBottomNavigation = showNavigation &&
+        currentRoute !is Route.Profile &&
+        currentRoute !is Route.OwnProfile
     
     val tabs = remember(currentTab) {
         listOf(
@@ -585,6 +593,8 @@ fun App() {
             background = Color.Black,
             surface = Color.Black,
             surfaceContainer = Color(0xff101010),
+            surfaceContainerHigh = Color(0xff151515),
+            surfaceContainerHighest = Color(0xff202020),
             secondaryContainer = Color(0xFF3A1E5A)
         ),
         typography = appTypography()
@@ -753,7 +763,7 @@ fun App() {
                             )
                         )
 
-                        AnimatedVisibility(showNavigation && !useRail) {
+                        AnimatedVisibility(showBottomNavigation && !useRail) {
                             ShortNavigationBar(
                                 containerColor = MaterialTheme.colorScheme.background
                             ) {
@@ -801,6 +811,8 @@ fun App() {
                 }
 
                 MediaViewerOverlay()
+
+                ShareTargetOverlay()
 
                 stickerSetOverlay?.let { (accountId, target) ->
                     ApiManager.session(accountId)?.let { stickerSession ->

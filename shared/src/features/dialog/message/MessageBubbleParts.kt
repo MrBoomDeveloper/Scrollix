@@ -419,8 +419,12 @@ internal fun LinkPreviewCard(
     val uriHandler = LocalUriHandler.current
 
     Surface(
+        // Sizing the card by its content, not by `fillMaxWidth`, keeps it
+        // inside a bubble sized by a short message. A full-width card used to
+        // paint over the time row and turn every tap on the bubble into a tap
+        // on the link.
         modifier = modifier
-            .fillMaxWidth()
+            .widthIn(min = 180.dp, max = 320.dp)
             .clip(RoundedCornerShape(12.dp))
             .clickable {
                 if (com.mrboomdev.scrollix.DeepLinkHandler.isTelegramLink(preview.url)) {

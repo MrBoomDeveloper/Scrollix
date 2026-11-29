@@ -408,6 +408,11 @@ data class ChatMessage(
     /** Title/name of the chat or user this message was forwarded from. */
     val forwardedFromName: String? = null,
     val forwardedFromAvatar: Avatar? = null,
+    /**
+     * Provider id of the chat the forward came from, when the provider knows
+     * it. The forwarded header opens that dialog; null keeps it plain text.
+     */
+    val forwardedFromDialogId: String? = null,
     val text: String,
     val timestamp: Long,
     /** When the message was last edited, in millis; 0 while it never was. */

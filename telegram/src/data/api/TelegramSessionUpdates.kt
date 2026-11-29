@@ -12,6 +12,15 @@ import com.mrboomdev.scrollix.data.model.DialogFolder
 import com.mrboomdev.scrollix.data.model.UploadProgressStore
 import com.mrboomdev.scrollix.data.model.parseFolderCustomEmojis
 
+/**
+ * TDLib reuses [UpdateDeleteMessages] for three cases: a permanent delete, a
+ * message the current account can no longer access, and an unload of messages
+ * from TDLib's memory cache after `message_unload_delay`. Only `fromCache`
+ * says nothing about the server history, so removing those ids would tombstone
+ * live messages for the rest of the process.
+ */
+internal fun UpdateDeleteMessages.affectsHistory(): Boolean = !fromCache
+
 internal suspend fun TelegramSession.handleUpdate(update: Update) {
     AppLog.protocol("telegram", "in update", update.toString())
 
@@ -277,10 +286,12 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
             messageIds = longArrayOf(update.oldMessageId)
         )
 
-        is UpdateDeleteMessages -> removeMessages(
-            chatId = update.chatId,
-            messageIds = update.messageIds
-        )
+        is UpdateDeleteMessages -> if (update.affectsHistory()) {
+            removeMessages(
+                chatId = update.chatId,
+                messageIds = update.messageIds
+            )
+        }
 
         else -> Unit
     }

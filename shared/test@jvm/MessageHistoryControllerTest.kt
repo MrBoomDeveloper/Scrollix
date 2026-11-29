@@ -282,13 +282,237 @@ class MessageHistoryControllerTest {
         assertEquals(listOf(1L, 2L, 101L), ids(controller))
     }
 
+    @Test
+    fun `pending live messages do not open a hole above the cache preview`() = runBlocking {
+        val controller = controller(
+            initialMessages = (501L..600L).map(::message)
+        ) { _, limit ->
+            // The newest page overlaps the replayed live tail but not the
+            // cache, which is the exact shape that used to leave a hole.
+            Result.success(inclusivePage(0, limit, newest = 1_000))
+        }
+
+        controller.merge(listOf(message(1_000), message(1_001), message(1_002)))
+        controller.loadLatest(limit = 50)
+
+        assertEquals((951L..1_002L).toList(), ids(controller))
+        assertFalse(controller.state.value.hasMoreNewer)
+        assertFalse(controller.state.value.hasUnloadedGap)
+    }
+
+    @Test
+    fun `a live message during the initial load is replayed after the page`() = runBlocking {
+        lateinit var history: MessageHistoryController
+        history = controller { _, limit ->
+            history.merge(listOf(message(11)))
+            Result.success(inclusivePage(0, limit, newest = 10))
+        }
+
+        history.loadLatest(limit = 10)
+
+        assertEquals((1L..11L).toList(), ids(history))
+    }
+
+    @Test
+    fun `a live message older than the window is never prepended`() = runBlocking {
+        val controller = controller { _, limit ->
+            Result.success(inclusivePage(0, limit, newest = 20))
+        }
+
+        controller.loadLatest(limit = 10)
+        controller.merge(listOf(message(5)))
+
+        assertEquals((11L..20L).toList(), ids(controller))
+
+        controller.merge(listOf(message(21)))
+
+        assertEquals((11L..21L).toList(), ids(controller))
+    }
+
+    @Test
+    fun `a jump block accepts in-range updates, drops older and buffers newer`() = runBlocking {
+        val controller = controller { fromMessageId, limit ->
+            Result.success(inclusivePage(fromMessageId, limit, newest = 1_000))
+        }
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.loadAround(500, radius = 10).getOrThrow())
+
+        controller.merge(
+            listOf(
+                message(400),
+                message(495, text = "edited"),
+                message(1_001),
+                message(1_005)
+            )
+        )
+
+        assertEquals((490L..500L).toList(), ids(controller))
+        assertEquals(
+            "edited",
+            controller.state.value.messages.first { it.messageId == 495L }.text
+        )
+        assertFalse(controller.state.value.contains(400))
+
+        // The buffered updates are replayed only once the newest page lands.
+        controller.loadLatest(limit = 10)
+
+        assertEquals((991L..1_000L).toList() + listOf(1_001L, 1_005L), ids(controller))
+    }
+
+    @Test
+    fun `load gap keeps the gap on an empty page and joins when it reaches the tail`() = runBlocking {
+        var gapPage: List<ChatMessage> = emptyList()
+
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                when {
+                    fromMessageId == 0L ->
+                        Result.success(inclusivePage(0, limit, newest = 300))
+
+                    offset < 0 && fromMessageId == 10L ->
+                        Result.success(page(gapPage))
+
+                    offset < 0 -> Result.success(forwardPage(fromMessageId, limit, newest = 300))
+
+                    else -> Result.success(inclusivePage(fromMessageId, limit, newest = 300))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.jumpToBeginning(limit = 10).getOrThrow())
+        assertEquals((1L..10L).toList(), ids(controller))
+        assertTrue(controller.state.value.showsGap)
+
+        assertFalse(controller.loadGap(limit = 10).getOrThrow())
+
+        // An empty page must not close the gap: the tail would disappear.
+        assertTrue(controller.state.value.hasUnloadedGap)
+        assertEquals((291L..300L).toList(), controller.state.value.newerMessages.map { it.messageId })
+
+        gapPage = (11L..300L).map(::message)
+
+        assertTrue(controller.loadGap(limit = 10).getOrThrow())
+        assertEquals((1L..300L).toList(), ids(controller))
+        assertFalse(controller.state.value.hasUnloadedGap)
+        assertFalse(controller.state.value.hasMoreNewer)
+    }
+
+    @Test
+    fun `jumping without a retained tail allows live merges`() = runBlocking {
+        val controller = controller(
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    Result.success(forwardPage(fromMessageId, limit, newest = 20))
+                } else {
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 20))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 50)
+        assertTrue(controller.jumpToBeginning(limit = 50).getOrThrow())
+        assertFalse(controller.state.value.hasMoreNewer)
+        assertFalse(controller.state.value.hasUnloadedGap)
+
+        controller.merge(listOf(message(21)))
+
+        assertFalse(controller.state.value.hasMoreNewer)
+        assertEquals((1L..21L).toList(), ids(controller))
+    }
+
+    @Test
+    fun `jump to the beginning only probes anchors the provider accepts`() = runBlocking {
+        // TDLib stores server ids as `serverId shl 20` and rejects any other
+        // from_message_id with "Invalid value of parameter from_message_id
+        // specified". A raw binary-search midpoint is such a rejection.
+        val mask = 0xFFFFFL
+        val newest = 30L shl 20
+        val rejected = mutableListOf<Long>()
+
+        val controller = controller(
+            align = { anchor -> anchor and mask.inv() },
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (fromMessageId != 0L && fromMessageId and mask != 0L) {
+                    rejected += fromMessageId
+                    Result.failure(
+                        IllegalArgumentException(
+                            "Invalid value of parameter from_message_id specified"
+                        )
+                    )
+                } else if (offset < 0) {
+                    val first = fromMessageId shr 20
+                    val last = minOf(newest shr 20, first + limit - 1)
+                    Result.success(page((first..last).map { id -> message(id shl 20) }))
+                } else {
+                    val start = if (fromMessageId == 0L) newest else fromMessageId
+                    val first = maxOf(1L shl 20, start - ((limit - 1) shl 20))
+                    Result.success(
+                        page(((start shr 20) downTo (first shr 20)).map { id -> message(id shl 20) })
+                    )
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.jumpToBeginning(limit = 10).getOrThrow())
+
+        assertTrue(rejected.isEmpty(), "Anchors rejected by the provider: $rejected")
+        assertEquals((1L..10L).map { id -> id shl 20 }, ids(controller))
+    }
+
+    @Test
+    fun `a late seed after an empty page is ignored`() = runBlocking {
+        val controller = controller { _, _ -> Result.success(page(emptyList())) }
+
+        controller.loadLatest(limit = 50)
+        controller.seed(listOf(message(1)))
+
+        assertTrue(controller.state.value.messages.isEmpty())
+        assertFalse(controller.state.value.hasMoreOlder)
+    }
+
+    @Test
+    fun `remove, replace and mutate keep the pending buffer in sync`() = runBlocking {
+        val controller = controller { _, _ -> Result.success(page(emptyList())) }
+
+        controller.merge(listOf(message(100), message(101), message(102)))
+        controller.remove(setOf(101L))
+        controller.replace(100, message(200, text = "sent"))
+        controller.mutate { cached ->
+            if (cached.messageId == 102L) cached.copy(text = "edited") else cached
+        }
+
+        controller.loadLatest(limit = 50)
+
+        assertEquals(listOf(102L, 200L), ids(controller))
+        assertEquals(
+            "edited",
+            controller.state.value.messages.first { it.messageId == 102L }.text
+        )
+        assertEquals(
+            "sent",
+            controller.state.value.messages.first { it.messageId == 200L }.text
+        )
+        assertFalse(controller.state.value.contains(100))
+    }
+
     private fun controller(
+        pageSize: Int = 50,
         maxJumpPages: Int = 100,
         maxRequestsPerPage: Int = 8,
         initialMessages: List<ChatMessage> = emptyList(),
-        fetch: suspend (fromMessageId: Long, limit: Int) -> Result<MessagePage>
+        align: (Long) -> Long = { anchor -> anchor },
+        fetchWithOffset: (suspend (fromMessageId: Long, limit: Int, offset: Int) -> Result<MessagePage>)? = null,
+        fetch: suspend (fromMessageId: Long, limit: Int) -> Result<MessagePage> = { fromMessageId, limit ->
+            val loader = fetchWithOffset ?: error("No page loader provided")
+            loader(fromMessageId, limit, 0)
+        }
     ): MessageHistoryController {
         return MessageHistoryController(
+            pageSize = pageSize,
             pageLoader = object : MessagePageLoader {
                 override suspend fun load(
                     fromMessageId: Long,
@@ -296,6 +520,17 @@ class MessageHistoryControllerTest {
                 ): Result<MessagePage> {
                     return fetch(fromMessageId, limit)
                 }
+
+                override suspend fun load(
+                    fromMessageId: Long,
+                    limit: Int,
+                    offset: Int
+                ): Result<MessagePage> {
+                    return fetchWithOffset?.invoke(fromMessageId, limit, offset)
+                        ?: fetch(fromMessageId, limit)
+                }
+
+                override fun alignAnchor(anchor: Long): Long = align(anchor)
             },
             maxJumpPages = maxJumpPages,
             maxRequestsPerPage = maxRequestsPerPage,
@@ -315,6 +550,16 @@ class MessageHistoryControllerTest {
         val start = if (fromMessageId == 0L) newest else fromMessageId
         val end = maxOf(1L, start - limit + 1)
         return page((start downTo end).map(::message))
+    }
+
+    /** Mirrors a negative TDLib offset: the anchor plus newer messages. */
+    private fun forwardPage(
+        fromMessageId: Long,
+        limit: Int,
+        newest: Long
+    ): MessagePage {
+        val end = minOf(newest, fromMessageId + limit - 1)
+        return page((fromMessageId..end).map(::message))
     }
 
     private fun page(messages: List<ChatMessage>) = MessagePage(messages)

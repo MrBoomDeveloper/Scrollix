@@ -163,6 +163,12 @@ fun rememberAppEntryProvider(
                     )
                 },
                 onOpenHashtag = { hashtag -> backStack += Route.Search(hashtag) },
+                onOpenDialog = { providerDialogId ->
+                    backStack += Route.Dialog(
+                        accountId = route.accountId,
+                        providerDialogId = providerDialogId
+                    )
+                },
                 onBack = {
                     if (!DialogRecordingState.isActive) {
                         backStack.removeLastOrNull()

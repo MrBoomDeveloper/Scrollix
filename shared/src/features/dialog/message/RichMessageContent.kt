@@ -214,7 +214,13 @@ private fun buildRichBlockText(
         length
     } ?: 0
 
-    appendTextWithLinks(block.text, onMentionClick, onPhoneClick, onHashtagClick)
+    appendTextWithLinks(
+        text = block.text,
+        onMentionClick = onMentionClick,
+        onPhoneClick = onPhoneClick,
+        onHashtagClick = onHashtagClick,
+        linkColor = accent
+    )
 
     // Search marks sit under the block's own styles, and the bullet prefix
     // shifts every range the same way it shifts the link spans below.

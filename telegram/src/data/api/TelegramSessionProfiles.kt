@@ -29,6 +29,13 @@ import com.mrboomdev.scrollix.data.provider.MessagePageLoader
 import com.mrboomdev.scrollix.data.provider.TelegramLinkTarget
 import com.mrboomdev.scrollix.data.storage.CacheStore
 
+/**
+ * Low 20 bits of a TDLib message id: they store local/type flags, and only a
+ * server id shifted by 20 is a plain message id. `getChatHistory` answers
+ * "Invalid value of parameter from_message_id specified" for anything else.
+ */
+private const val TdlibServerIdMask = 0xFFFFFL
+
 internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistoryController? {
     val chatId = providerDialogId.toLongOrNull() ?: return null
 
@@ -62,6 +69,10 @@ internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistor
                 } catch (exception: Exception) {
                     Result.failure(exception)
                 }
+            }
+
+            override fun alignAnchor(anchor: Long): Long {
+                return anchor and TdlibServerIdMask.inv()
             }
         }
     )

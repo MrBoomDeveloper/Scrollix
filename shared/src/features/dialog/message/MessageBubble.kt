@@ -1,7 +1,5 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.DialogKind
@@ -11,6 +9,7 @@ import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.MessageReactionInfo
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
 import com.mrboomdev.scrollix.data.model.MessageReply
+import com.mrboomdev.scrollix.data.model.MessageRichBlock
 import com.mrboomdev.scrollix.data.model.MessageSendState
 import com.mrboomdev.scrollix.data.model.StickerPack
 import com.mrboomdev.scrollix.data.provider.AccountSession
@@ -21,18 +20,6 @@ import com.mrboomdev.scrollix.features.settings.icon
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
-import com.mrboomdev.scrollix.ui.icons.close_icon
-import com.mrboomdev.scrollix.ui.icons.content_copy_icon
-import com.mrboomdev.scrollix.ui.icons.delete_icon
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
-import com.mrboomdev.scrollix.ui.icons.edit_icon
-import com.mrboomdev.scrollix.ui.icons.forward_icon
-import com.mrboomdev.scrollix.ui.icons.info_icon
-import com.mrboomdev.scrollix.ui.icons.keep_icon
-import com.mrboomdev.scrollix.ui.icons.keep_off_icon
-import com.mrboomdev.scrollix.ui.icons.reply_icon
-import com.mrboomdev.scrollix.ui.icons.select_check_box_icon
-import com.mrboomdev.scrollix.ui.icons.translate_icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -42,16 +29,11 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -60,8 +42,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
@@ -71,7 +54,6 @@ import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.DpOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrboomdev.scrollix.onSecondaryClick
@@ -81,6 +63,38 @@ enum class MessageBubbleConnection {
     BOTH,
     TOP,
     BOTTOM
+}
+
+/**
+ * True when a caption-less media message is drawn bare, without a bubble:
+ * Telegram shows a photo, a video, a GIF or a sticker on its own and puts the
+ * time into a badge over the artwork. A forward keeps its header and a reply
+ * keeps its quote, so both still need the bubble; a reply to a sticker or a
+ * video note leaves the media bare because its quote is drawn next to it.
+ */
+internal fun ChatMessage.hasFrameFreeMedia(): Boolean {
+    val media = allMedia
+    val standalone = media.isNotEmpty() && media.all { item ->
+        when (item.kind) {
+            MessageMediaKind.Photo,
+            MessageMediaKind.Video,
+            MessageMediaKind.Animation,
+            MessageMediaKind.VideoNote,
+            MessageMediaKind.Sticker -> true
+
+            else -> false
+        }
+    }
+
+    // A blank origin is a provider placeholder, not a header, so it must not
+    // bring back the frame around a bare photo.
+    if (!standalone || text.isNotBlank() || forwardedFromName?.isNotBlank() == true) {
+        return false
+    }
+
+    return replyTo == null ||
+        media.first().kind == MessageMediaKind.Sticker ||
+        media.first().kind == MessageMediaKind.VideoNote
 }
 
 @OptIn(ExperimentalFlexBoxApi::class)
@@ -109,7 +123,11 @@ fun MessageBubble(
     onDoubleTap: (() -> Unit)? = null,
     /** On compact layouts a single tap opens the message menu. */
     openMenuOnSingleTap: Boolean = false,
+    /** Opens the full-screen context overlay for this message, at its bounds. */
+    onOpenActionMenu: ((ChatMessage, Rect) -> Unit)? = null,
     onOpenSender: (() -> Unit)? = null,
+    /** Opens the chat a forwarded message came from; null leaves it plain. */
+    onOpenForwardedSource: (() -> Unit)? = null,
     onEdit: (() -> Unit)? = null,
     onToggleSelection: (() -> Unit)? = null,
     onReply: (() -> Unit)? = null,
@@ -147,12 +165,9 @@ fun MessageBubble(
     val layoutInfo = currentAdaptiveLayoutInfo()
     val clipboard = LocalClipboardManager.current
     val uriHandler = LocalUriHandler.current
-    var menuExpanded by remember(message.messageId) { mutableStateOf(false) }
-    var showReport by remember(message.messageId) { mutableStateOf(false) }
-    var readTimestamp by remember(message.messageId) { mutableStateOf<Long?>(null) }
-    var usedEmojiPacks by remember(message.messageId) {
-        mutableStateOf<List<EmojiPackEntry>>(emptyList())
-    }
+
+    /** Where this bubble sits in the window when its context overlay opens. */
+    var bubbleBounds by remember(message.messageId) { mutableStateOf(Rect.Zero) }
 
     // Mention avatars are resolved live through the session: cached message
     // avatars are bytes from the cache and would go stale.
@@ -165,62 +180,6 @@ fun MessageBubble(
             emptyMap()
         } else {
             session.loadMentionAvatars(message.text)
-        }
-    }
-
-    // The menu lists packs that actually occur in this message: sticker media
-    // sets plus the sets of every custom emoji used in the text.
-    LaunchedEffect(menuExpanded, session, message.messageId) {
-        if (!menuExpanded || session == null) return@LaunchedEffect
-
-        val customSetIds = session
-            .loadCustomEmojiSetIds(message.customEmojis.map { it.emojiId })
-            .values
-        val setIds = (
-            message.allMedia.mapNotNull { media -> media.stickerSetId } + customSetIds
-        ).distinct()
-
-        usedEmojiPacks = setIds.mapNotNull { setId ->
-            session.loadStickerSet(setId).getOrNull()?.let { set ->
-                EmojiPackEntry(
-                    pack = StickerPack(
-                        id = setId,
-                        title = set.title,
-                        isInstalled = set.isInstalled
-                    ),
-                    // The pack's featured emoji is what the menu row shows.
-                    preview = set.stickers.firstOrNull()
-                )
-            }
-        }
-    }
-
-    LaunchedEffect(
-        menuExpanded,
-        session,
-        message.messageId,
-        message.isOutgoing,
-        message.sendState
-    ) {
-        if (
-            !menuExpanded ||
-            !message.isOutgoing ||
-            message.sendState != MessageSendState.Sent ||
-            session == null
-        ) {
-            return@LaunchedEffect
-        }
-
-        readTimestamp = session
-            .loadMessageReadDate(message.providerDialogId, message.messageId)
-            .getOrNull()
-    }
-
-    // Entering selection mode closes whatever menu was already open; the menu
-    // itself cannot be opened again until the selection is cleared.
-    LaunchedEffect(isSelectionMode) {
-        if (isSelectionMode) {
-            menuExpanded = false
         }
     }
 
@@ -238,13 +197,15 @@ fun MessageBubble(
     
     val primaryMedia = message.allMedia.firstOrNull()
     val isSending = message.sendState == MessageSendState.Sending
-    val isMediaOnly = message.forwardedFromName == null &&
-        message.replyTo == null && message.text.isBlank() && (
-        primaryMedia?.kind == MessageMediaKind.Sticker ||
-            primaryMedia?.kind == MessageMediaKind.VideoNote ||
-            primaryMedia?.kind == MessageMediaKind.Animation ||
-            primaryMedia?.kind == MessageMediaKind.Photo
-    ) || (message.replyTo != null && (primaryMedia?.kind == MessageMediaKind.Sticker || primaryMedia?.kind == MessageMediaKind.VideoNote))
+    val isMediaOnly = message.hasFrameFreeMedia()
+
+    // Links are tinted in both directions; outgoing text is already colored by
+    // the bubble, so its links simply inherit `onPrimary`.
+    val linkColor = if (message.isOutgoing) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
 
     // Messages without reactions put a copy of the footer right after the text,
     // so that short messages don't waste a whole line on it.
@@ -253,23 +214,7 @@ fun MessageBubble(
         message.richBlocks.isEmpty()
 
     // The menu opens under the press instead of at the corner of the bubble.
-    var menuOffset by remember(message.messageId) { mutableStateOf(DpOffset.Zero) }
-    val density = LocalDensity.current
-
-    BoxWithConstraints(
-        modifier = modifier.pointerInput(message.messageId) {
-            awaitEachGesture {
-                val down = awaitFirstDown(requireUnconsumed = false)
-
-                menuOffset = with(density) {
-                    DpOffset(
-                        x = down.position.x.toDp(),
-                        y = down.position.y.toDp()
-                    )
-                }
-            }
-        }
-    ) {
+    BoxWithConstraints(modifier = modifier) {
         // Telegram keeps every message, media included, inside about three
         // quarters of the chat width instead of letting a photo span the list.
         val maxBubbleWidth = maxWidth * 0.75f
@@ -306,7 +251,11 @@ fun MessageBubble(
             }
 
             Box(
-                modifier = Modifier.widthIn(max = maxBubbleWidth)
+                modifier = Modifier
+                    .widthIn(max = maxBubbleWidth)
+                    .onGloballyPositioned { coordinates ->
+                        bubbleBounds = coordinates.boundsInWindow()
+                    }
             ) {
                 val connectedCornerRadius = 4.dp
                 // Media messages use the tighter media radius of Telegram;
@@ -321,14 +270,15 @@ fun MessageBubble(
                             onClick = {
                                 when {
                                     isSelectionMode -> onToggleSelection?.invoke()
-                                    openMenuOnSingleTap -> menuExpanded = true
+                                    openMenuOnSingleTap ->
+                                        onOpenActionMenu?.invoke(message, bubbleBounds)
                                 }
                             },
                             onLongClick = {
                                 if (isSelectionMode) {
                                     onToggleSelection?.invoke()
                                 } else {
-                                    menuExpanded = true
+                                    onOpenActionMenu?.invoke(message, bubbleBounds)
                                 }
                             },
                             onDoubleClick = {
@@ -339,7 +289,7 @@ fun MessageBubble(
                         )
                         .onSecondaryClick {
                             if (!isSelectionMode) {
-                                menuExpanded = true
+                                onOpenActionMenu?.invoke(message, bubbleBounds)
                             }
                         },
 
@@ -415,9 +365,16 @@ fun MessageBubble(
                                 // A media album asks for the bubble width while it
                                 // measures and cannot answer intrinsic queries, so
                                 // an intrinsic width here crashed the chat. Media
-                                // bubbles fill the bubble width anyway.
+                                // bubbles fill the bubble width anyway, and so does
+                                // a rich post that embeds attachments: an intrinsic
+                                // width shrank its photo to a thumbnail.
                                 .then(
-                                    if (mediaContent == null) {
+                                    if (
+                                        mediaContent == null &&
+                                        message.richBlocks.none { block ->
+                                            block is MessageRichBlock.Media
+                                        }
+                                    ) {
                                         Modifier.width(IntrinsicSize.Max)
                                     } else {
                                         Modifier
@@ -442,6 +399,18 @@ fun MessageBubble(
                                     }
 
                                     Row(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .then(
+                                                if (onOpenForwardedSource != null) {
+                                                    Modifier.clickable(
+                                                        onClick = onOpenForwardedSource
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
+                                            .padding(end = 4.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -617,6 +586,7 @@ fun MessageBubble(
                                         } else {
                                             emptyList()
                                         },
+                                        linkColor = linkColor,
                                         data = if (shownTranslation == null) {
                                             customEmojiData
                                         } else {
@@ -756,41 +726,6 @@ fun MessageBubble(
                             )
                     )
                 }
-
-
-                MessageActionMenu(
-                    expanded = menuExpanded,
-                    offset = menuOffset,
-                    onDismiss = { menuExpanded = false },
-                    onReport = { showReport = true },
-                    message = message,
-                    dialogKind = dialogKind,
-                    session = session,
-                    customEmojiData = customEmojiData,
-                    customEmojiAdaptive = customEmojiAdaptive,
-                    isPinned = isPinned,
-                    isSending = isSending,
-                    isTranslating = isTranslating,
-                    translatedText = translatedText,
-                    isTranslationHidden = isTranslationHidden,
-                    readTimestamp = readTimestamp,
-                    usedEmojiPacks = usedEmojiPacks,
-                    onReaction = onReaction,
-                    onCancelSend = onCancelSend,
-                    onRetrySend = onRetrySend,
-                    onReply = onReply,
-                    onOpenThread = onOpenThread,
-                    onForward = onForward,
-                    onCopyLink = onCopyLink,
-                    onSelectText = onSelectText,
-                    onTranslate = onTranslate,
-                    onShowDetails = onShowDetails,
-                    onPin = onPin,
-                    onEdit = onEdit,
-                    onSelect = onSelect,
-                    onDelete = onDelete,
-                    onOpenStickerSet = onOpenStickerSet
-                )
             }
 
             if (!message.isOutgoing) {
@@ -800,11 +735,4 @@ fun MessageBubble(
         }
     }
 
-    if (showReport && session != null) {
-        ReportMessageDialog(
-            session = session,
-            message = message,
-            onDismiss = { showReport = false }
-        )
-    }
 }

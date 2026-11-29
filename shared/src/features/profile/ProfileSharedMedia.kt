@@ -1,16 +1,19 @@
 package com.mrboomdev.scrollix.features.profile
 
+import com.mrboomdev.scrollix.DeepLinkHandler
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.SharedMediaKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.features.dialog.message.JustifiedMediaGrid
-import com.mrboomdev.scrollix.features.dialog.message.JustifiedMediaItem
-import com.mrboomdev.scrollix.features.home.key
-import com.mrboomdev.scrollix.features.settings.icon
+import com.mrboomdev.scrollix.data.storage.openFileWith
+import com.mrboomdev.scrollix.data.storage.saveFileToDevice
+import com.mrboomdev.scrollix.features.dialog.VoiceMessagePlayer
+import com.mrboomdev.scrollix.features.dialog.formatFileSize
+import com.mrboomdev.scrollix.features.dialog.message.fileTypeLabel
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
+import com.mrboomdev.scrollix.ui.components.savedMediaFileName
 import com.mrboomdev.scrollix.ui.icons.draft_icon
 import com.mrboomdev.scrollix.ui.icons.draft_icon_filled
 import com.mrboomdev.scrollix.ui.icons.gif_box_icon
@@ -25,24 +28,20 @@ import com.mrboomdev.scrollix.ui.icons.videocam_icon_filled
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.GridItemSpan
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -50,11 +49,13 @@ import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -62,13 +63,16 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
-import com.mrboomdev.scrollix.ui.icons.gif_box_icon_filled
-import com.mrboomdev.scrollix.ui.icons.microphone_icon
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -76,8 +80,8 @@ import kotlin.time.Instant
 private const val SharedMediaPageSize = 30
 
 /** Tabs of the shared media section shown on chat profiles. */
-private enum class SharedMediaTab(
-    val label: String, 
+internal enum class SharedMediaTab(
+    val label: String,
     val icon: ImageVector,
     val activeIcon: ImageVector = icon,
     val kind: SharedMediaKind
@@ -91,188 +95,289 @@ private enum class SharedMediaTab(
 }
 
 /**
- * Lists the media, voice notes, links and files of a chat with tabs and
- * pagination. Every row can jump to the message it came from.
+ * The loaded pages of every shared-media tab plus the selected one.
+ *
+ * It lives outside the composable on purpose: switching a tab must keep the
+ * pages of the other tabs, and their scroll anchors are saved by the screen
+ * against the same tabs. Every load is keyed by the tab it started for, so a
+ * slow page can never be appended to the tab the reader already switched to.
+ */
+internal class SharedMediaController(
+    private val session: AccountSession?,
+    private val providerDialogId: String
+) {
+    var selectedTab by mutableStateOf(SharedMediaTab.Photos)
+        private set
+
+    /** Failure of the selected tab, cleared as soon as another page loads. */
+    var error by mutableStateOf<String?>(null)
+        private set
+
+    private var pages by mutableStateOf<Map<SharedMediaTab, List<ChatMessage>>>(emptyMap())
+    private var moreAvailable by mutableStateOf<Map<SharedMediaTab, Boolean>>(emptyMap())
+    private var loadingTabs by mutableStateOf<Set<SharedMediaTab>>(emptySet())
+
+    fun messages(tab: SharedMediaTab = selectedTab): List<ChatMessage> = pages[tab].orEmpty()
+
+    fun hasMore(tab: SharedMediaTab = selectedTab): Boolean = moreAvailable[tab] == true
+
+    fun isLoading(tab: SharedMediaTab = selectedTab): Boolean = tab in loadingTabs
+
+    fun select(tab: SharedMediaTab) {
+        if (tab == selectedTab) return
+
+        selectedTab = tab
+        error = null
+    }
+
+    /** Loads the first page of the selected tab unless it is already loaded. */
+    suspend fun ensureLoaded() {
+        val tab = selectedTab
+        if (pages.containsKey(tab) || tab in loadingTabs) return
+
+        loadPage(tab, fromMessageId = 0, replace = true)
+    }
+
+    /** Appends the next page of the selected tab; ignored while one is loading. */
+    suspend fun loadMore() {
+        val tab = selectedTab
+        if (moreAvailable[tab] != true || tab in loadingTabs) return
+
+        val fromMessageId = pages[tab].orEmpty().lastOrNull()?.messageId ?: return
+        loadPage(tab, fromMessageId = fromMessageId, replace = false)
+    }
+
+    private suspend fun loadPage(
+        tab: SharedMediaTab,
+        fromMessageId: Long,
+        replace: Boolean
+    ) {
+        val currentSession = session ?: return
+
+        loadingTabs = loadingTabs + tab
+
+        try {
+            currentSession.loadSharedMedia(
+                providerDialogId = providerDialogId,
+                kind = tab.kind,
+                fromMessageId = fromMessageId,
+                limit = SharedMediaPageSize
+            ).onSuccess { page ->
+                val merged = if (replace) {
+                    page
+                } else {
+                    (pages[tab].orEmpty() + page).distinctBy { message -> message.messageId }
+                }
+
+                pages = pages + (tab to merged)
+                moreAvailable = moreAvailable + (tab to (page.size >= SharedMediaPageSize))
+
+                if (tab == selectedTab) error = null
+            }.onFailure { failure ->
+                if (tab == selectedTab) {
+                    error = failure.message ?: "Failed to load media"
+                }
+            }
+        } finally {
+            loadingTabs = loadingTabs - tab
+        }
+    }
+}
+
+/**
+ * The tab row of the shared media section. The profile keeps it as a sticky
+ * header, so it needs an opaque background: the rows scroll underneath it.
  */
 @Composable
-fun ProfileSharedMediaSection(
-    providerDialogId: String,
-    session: AccountSession?,
-    onOpenMessage: (Long) -> Unit
+internal fun ProfileSharedMediaTabs(
+    selected: SharedMediaTab,
+    onSelectTab: (SharedMediaTab) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    var selectedTab by remember(providerDialogId) { mutableStateOf(SharedMediaTab.Photos) }
-    var pages by remember(providerDialogId) {
-        mutableStateOf<Map<SharedMediaTab, List<ChatMessage>>>(emptyMap())
-    }
-    var hasMore by remember(providerDialogId) {
-        mutableStateOf<Map<SharedMediaTab, Boolean>>(emptyMap())
-    }
-    var isLoading by remember(providerDialogId) { mutableStateOf(false) }
-    var error by remember(providerDialogId) { mutableStateOf<String?>(null) }
-
-    val scope = rememberCoroutineScope()
-    val loaded = pages[selectedTab].orEmpty()
-
-    suspend fun loadPage(fromMessageId: Long, replace: Boolean) {
-        val currentSession = session ?: return
-        val tab = selectedTab
-
-        isLoading = true
-        error = null
-
-        currentSession.loadSharedMedia(
-            providerDialogId = providerDialogId,
-            kind = tab.kind,
-            fromMessageId = fromMessageId,
-            limit = SharedMediaPageSize
-        ).onSuccess { page ->
-            val merged = if (replace) {
-                page
-            } else {
-                (pages[tab].orEmpty() + page).distinctBy { message -> message.messageId }
-            }
-
-            pages = pages + (tab to merged)
-            hasMore = hasMore + (tab to (page.size >= SharedMediaPageSize))
-        }.onFailure { failure ->
-            error = failure.message ?: "Failed to load media"
-        }
-
-        isLoading = false
-    }
-
-    LaunchedEffect(providerDialogId, selectedTab, session) {
-        if (pages[selectedTab] == null) {
-            loadPage(fromMessageId = 0, replace = true)
-        }
-    }
-
     Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        modifier = modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.background)
     ) {
         HorizontalDivider(
-            modifier = Modifier.padding(top = 8.dp),
+            modifier = Modifier.padding(top = 12.dp),
             color = MaterialTheme.colorScheme.surfaceContainer
         )
 
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            items(SharedMediaTab.entries) { tab ->
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(top = 8.dp, bottom = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            SharedMediaTab.entries.forEach { entry ->
                 FilterChip(
-                    selected = tab == selectedTab,
-                    onClick = { selectedTab = tab },
+                    selected = entry == selected,
+                    onClick = { onSelectTab(entry) },
                     leadingIcon = {
                         Icon(
                             modifier = Modifier.size(FilterChipDefaults.IconSize),
-                            imageVector = if(tab == selectedTab) {
-                                tab.activeIcon
-                            } else tab.icon,
+                            imageVector = if (entry == selected) entry.activeIcon else entry.icon,
                             contentDescription = null
                         )
                     },
-                    label = { Text(tab.label) }
+                    label = { Text(entry.label) }
                 )
             }
         }
+    }
+}
 
-        error?.let { message ->
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.error
-            )
-        }
+/**
+ * The rows of the selected tab, emitted straight into the profile's single
+ * list. Nothing here scrolls on its own: nested vertical scroll containers
+ * are what made the profile stick and jump before.
+ */
+internal fun LazyListScope.profileSharedMediaItems(
+    controller: SharedMediaController,
+    session: AccountSession?,
+    contentWidth: Dp,
+    onOpenMessage: (Long) -> Unit
+) {
+    val tab = controller.selectedTab
+    val messages = controller.messages(tab)
 
-        when {
-            isLoading && loaded.isEmpty() -> Box(
+    when {
+        messages.isEmpty() && controller.isLoading(tab) -> item(key = "shared-media-loading:$tab") {
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(16.dp),
+                    .padding(24.dp),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(modifier = Modifier.size(24.dp))
             }
+        }
 
-            loaded.isEmpty() -> Text(
-                text = "Nothing here yet",
+        messages.isEmpty() && controller.error != null -> item(key = "shared-media-failed:$tab") {
+            val scope = rememberCoroutineScope()
+
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 12.dp),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Text(
+                    text = controller.error.orEmpty(),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+
+                TextButton(onClick = { scope.launch { controller.ensureLoaded() } }) {
+                    Text("Retry")
+                }
+            }
+        }
+
+        messages.isEmpty() -> item(key = "shared-media-empty:$tab") {
+            Text(
+                modifier = Modifier.padding(vertical = 12.dp),
+                text = when (tab) {
+                    SharedMediaTab.Photos -> "No photos yet"
+                    SharedMediaTab.Videos -> "No videos yet"
+                    SharedMediaTab.Gifs -> "No GIFs yet"
+                    SharedMediaTab.Voices -> "No voice messages yet"
+                    SharedMediaTab.Links -> "No links yet"
+                    SharedMediaTab.Files -> "No files yet"
+                },
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.secondary
             )
+        }
 
-            // Photos, videos and GIFs the way Telegram lays them out: rows of
-            // equal height whose widths follow each media's aspect ratio, so
-            // the grid has no holes between tiles.
-            selectedTab.isVisual -> {
-                val mediaByKey = remember(loaded) {
-                    loaded.associateBy { message -> message.messageId }
-                }
-                val justifiedItems = remember(loaded) {
-                    loaded.map { message ->
-                        JustifiedMediaItem(
-                            key = message.messageId,
-                            aspectRatio = message.media?.let(::mediaAspectRatio) ?: 1f
-                        )
-                    }
-                }
+        tab.isVisual -> sharedMediaGrid(
+            messages = messages,
+            tab = tab,
+            session = session,
+            contentWidth = contentWidth,
+            onOpenMessage = onOpenMessage
+        )
 
-                JustifiedMediaGrid(
-                    items = justifiedItems,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    footer = if (hasMore[selectedTab] == true) {
-                        {
-                            SharedMediaLoadMore(
-                                failure = error,
-                                effectKey = Triple(selectedTab, loaded.size, error),
-                                onLoadMore = {
-                                    loadPage(
-                                        fromMessageId = loaded.lastOrNull()?.messageId ?: 0,
-                                        replace = false
-                                    )
-                                }
-                            )
-                        }
-                    } else null
-                ) { item, tileModifier ->
-                    mediaByKey[item.key as Long]?.let { message ->
+        else -> messages.forEach { message ->
+            item(key = "shared-media:$tab:${message.messageId}") {
+                when (tab) {
+                    SharedMediaTab.Voices -> SharedVoiceRow(
+                        message = message,
+                        session = session,
+                        onOpenMessage = onOpenMessage
+                    )
+
+                    SharedMediaTab.Links -> SharedLinkRow(message = message)
+
+                    else -> SharedFileRow(
+                        message = message,
+                        session = session,
+                        onOpenMessage = onOpenMessage
+                    )
+                }
+            }
+        }
+    }
+
+    if (controller.hasMore(tab)) {
+        item(key = "shared-media-more:$tab") {
+            SharedMediaLoadMore(
+                failure = controller.error,
+                effectKey = Triple(tab, messages.size, controller.error),
+                onLoadMore = { controller.loadMore() }
+            )
+        }
+    }
+}
+
+/**
+ * A uniform square grid: every tile has the same size whatever the aspect
+ * ratio of its media, so the rows never develop holes or ragged edges. The
+ * short last row is padded with empty slots of the same size instead of
+ * stretching its tiles.
+ */
+private fun LazyListScope.sharedMediaGrid(
+    messages: List<ChatMessage>,
+    tab: SharedMediaTab,
+    session: AccountSession?,
+    contentWidth: Dp,
+    onOpenMessage: (Long) -> Unit
+) {
+    val gap = 4.dp
+    val columns = ((contentWidth + gap) / (96.dp + gap))
+        .toInt()
+        .coerceIn(2, 6)
+
+    messages.chunked(columns).forEach { row ->
+        item(key = "shared-grid:$tab:${row.first().messageId}") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = gap),
+                horizontalArrangement = Arrangement.spacedBy(gap)
+            ) {
+                row.forEach { message ->
+                    key(message.messageId) {
                         SharedMediaTile(
-                            modifier = tileModifier,
+                            modifier = Modifier
+                                .weight(1f)
+                                .aspectRatio(1f),
                             message = message,
-                            tab = selectedTab,
+                            tab = tab,
                             session = session,
                             onOpenMessage = onOpenMessage
                         )
                     }
                 }
-            }
 
-            else -> LazyColumn(
-                modifier = Modifier.heightIn(max = 360.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                itemsIndexed(loaded) { _, message ->
-                    SharedMediaRow(
-                        message = message,
-                        tab = selectedTab,
-                        session = session,
-                        onOpenMessage = onOpenMessage
+                repeat(columns - row.size) {
+                    Spacer(
+                        modifier = Modifier
+                            .weight(1f)
+                            .aspectRatio(1f)
                     )
-                }
-
-                if (hasMore[selectedTab] == true) {
-                    item(key = "shared-media-sentinel") {
-                        SharedMediaLoadMore(
-                            failure = error,
-                            effectKey = Triple(selectedTab, loaded.size, error),
-                            onLoadMore = {
-                                loadPage(
-                                    fromMessageId = loaded.lastOrNull()?.messageId ?: 0,
-                                    replace = false
-                                )
-                            }
-                        )
-                    }
                 }
             }
         }
@@ -280,8 +385,8 @@ fun ProfileSharedMediaSection(
 }
 
 /**
- * The end-of-page marker shared by the grid and the list. Composing it means
- * the next page is near, so it loads without a button; a failure shows a retry.
+ * The end-of-page marker. Composing it means the next page is near, so it
+ * loads without a button; a failure shows the message and a retry.
  */
 @Composable
 private fun SharedMediaLoadMore(
@@ -313,9 +418,7 @@ private fun SharedMediaLoadMore(
         }
 
         LaunchedEffect(effectKey) {
-            if (failure == null) {
-                onLoadMore()
-            }
+            if (failure == null) onLoadMore()
         }
     }
 }
@@ -328,10 +431,11 @@ private fun SharedMediaTile(
     onOpenMessage: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val media = message.media
+    val media = message.media ?: message.allMedia.firstOrNull()
 
     Box(
         modifier = modifier
+            .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
             .clickable { onOpenMessage(message.messageId) }
     ) {
@@ -343,82 +447,53 @@ private fun SharedMediaTile(
             )
         }
 
-        val badge = when (tab) {
-            SharedMediaTab.Videos -> "▶"
-            SharedMediaTab.Gifs -> "GIF"
-            else -> null
-        }
-
-        if (badge != null) {
+        mediaBadge(tab, media)?.let { badge ->
             Text(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
-                    .padding(6.dp)
+                    .padding(4.dp)
                     .clip(RoundedCornerShape(50))
-                    .background(MaterialTheme.colorScheme.surface.copy(alpha = 0.72f))
+                    .background(Color.Black.copy(alpha = 0.55f))
                     .padding(horizontal = 6.dp, vertical = 2.dp),
                 text = badge,
-                style = MaterialTheme.typography.labelSmall
-            )
-        }
-    }
-}
-
-@Composable
-private fun SharedMediaRow(
-    message: ChatMessage,
-    tab: SharedMediaTab,
-    session: AccountSession?,
-    onOpenMessage: (Long) -> Unit
-) {
-    val media = message.media
-
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
-            .clickable { onOpenMessage(message.messageId) }
-            .padding(8.dp),
-        horizontalArrangement = Arrangement.spacedBy(10.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        if (tab.isVisual && media != null) {
-            SharedMediaThumbnail(media = media, session = session)
-        }
-
-        Column(modifier = Modifier.weight(1f)) {
-            Text(
-                text = sharedMediaTitle(message, tab),
-                style = MaterialTheme.typography.bodyMedium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-
-            Text(
-                text = sharedMediaDate(message.timestamp),
                 style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.secondary
+                color = Color.White,
+                maxLines = 1
             )
         }
-
-        Text(
-            text = "Open",
-            style = MaterialTheme.typography.labelMedium,
-            color = MaterialTheme.colorScheme.primary
-        )
     }
 }
 
+private fun mediaBadge(tab: SharedMediaTab, media: MessageMedia?): String? {
+    return when (tab) {
+        SharedMediaTab.Videos -> media?.durationSeconds
+            ?.takeIf { seconds -> seconds > 0 }
+            ?.let { seconds -> "▶ ${formatMediaDuration(seconds)}" }
+            ?: "▶"
+
+        SharedMediaTab.Gifs -> "GIF"
+        else -> null
+    }
+}
+
+/**
+ * The thumbnail of a tile or a row. Videos, GIFs and voice notes show their
+ * preview only: fetching the full file here would download (and decode) a
+ * whole animation for a 100 dp square.
+ */
 @Composable
 private fun SharedMediaThumbnail(
     media: MessageMedia,
     session: AccountSession?,
-    modifier: Modifier = Modifier.size(44.dp)
+    modifier: Modifier = Modifier
 ) {
+    val fileId = media.previewFileId
+        ?: media.fileId.takeIf { media.kind == MessageMediaKind.Photo }
+    val uniqueId = media.previewUniqueId
+        ?: media.fileUniqueId.takeIf { media.kind == MessageMediaKind.Photo }
+
     Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(8.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+        modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center
     ) {
         Text(
@@ -441,9 +516,6 @@ private fun SharedMediaThumbnail(
             )
         }
 
-        val fileId = media.previewFileId ?: media.fileId
-        val uniqueId = media.previewUniqueId ?: media.fileUniqueId
-
         if (fileId != null || uniqueId != null) {
             MediaImage(
                 session = session,
@@ -457,11 +529,261 @@ private fun SharedMediaThumbnail(
     }
 }
 
-/** Width / height of a media item, used to justify its grid row. */
-private fun mediaAspectRatio(media: MessageMedia): Float {
-    if (media.width <= 0 || media.height <= 0) return 1f
+/** A voice note with its play button, waveform, seek bar and duration. */
+@Composable
+private fun SharedVoiceRow(
+    message: ChatMessage,
+    session: AccountSession?,
+    onOpenMessage: (Long) -> Unit
+) {
+    val media = message.media ?: message.allMedia.firstOrNull()
 
-    return media.width.toFloat() / media.height.toFloat()
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(start = 10.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = sanitizeMediaText(message.text)
+                        .ifBlank { if (media?.kind == MessageMediaKind.Audio) "Audio" else "Voice message" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                TextButton(
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    onClick = { onOpenMessage(message.messageId) }
+                ) {
+                    Text("Open", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+
+            Text(
+                text = sharedMediaDate(message.timestamp),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+
+            if (media != null) {
+                VoiceMessagePlayer(
+                    media = media,
+                    session = session,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        }
+    }
+}
+
+/**
+ * A link as a compact card: the domain, the preview title and description.
+ * The raw URL is never printed whole, so a long maps link cannot overflow the
+ * row or leave broken glyphs behind.
+ */
+@Composable
+private fun SharedLinkRow(message: ChatMessage) {
+    val preview = message.linkPreview
+    val rawUrl = preview?.url ?: ProfileUrlPattern
+        .find(message.text)
+        ?.value
+        ?.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '}')
+        ?: return
+
+    if (rawUrl.isBlank()) return
+
+    val uriHandler = LocalUriHandler.current
+    val target = if (rawUrl.startsWith("http", ignoreCase = true)) {
+        rawUrl
+    } else {
+        "https://$rawUrl"
+    }
+    val site = preview?.siteName?.takeIf { it.isNotBlank() } ?: linkHost(target)
+    val title = preview?.title?.takeIf { it.isNotBlank() }
+    val description = preview?.description?.takeIf { it.isNotBlank() }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp),
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        onClick = {
+            if (DeepLinkHandler.isTelegramLink(target)) {
+                DeepLinkHandler.publish(target)
+            } else {
+                runCatching { uriHandler.openUri(target) }
+            }
+        }
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = site,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                Text(
+                    modifier = Modifier.padding(start = 8.dp),
+                    text = sharedMediaDate(message.timestamp),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
+
+            Text(
+                text = title ?: sanitizeMediaText(message.text)
+                    .ifBlank { preview?.displayUrl?.takeIf { it.isNotBlank() } ?: linkHost(target) },
+                style = MaterialTheme.typography.bodyMedium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            description?.let { text ->
+                Text(
+                    text = sanitizeMediaText(text),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+    }
+}
+
+/** A file with its type, name, size, date and a one-tap download-and-open. */
+@Composable
+private fun SharedFileRow(
+    message: ChatMessage,
+    session: AccountSession?,
+    onOpenMessage: (Long) -> Unit
+) {
+    val media = message.media ?: return
+    val scope = rememberCoroutineScope()
+    var isDownloading by remember(media.fileId) { mutableStateOf(false) }
+    var failed by remember(media.fileId) { mutableStateOf(false) }
+
+    val size = formatFileSize(media.size).takeIf { it.isNotBlank() }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(bottom = 6.dp)
+            .clickable { onOpenMessage(message.messageId) },
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = media.fileTypeLabel(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        maxLines = 1
+                    )
+                }
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = sanitizeMediaText(media.fileName.orEmpty())
+                            .ifBlank { "File" },
+                        style = MaterialTheme.typography.bodyMedium,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = listOfNotNull(size, sharedMediaDate(message.timestamp))
+                            .joinToString(" · "),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
+
+                if (isDownloading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(20.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    TextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        onClick = {
+                            val fileId = media.fileId ?: return@TextButton
+
+                            scope.launch {
+                                isDownloading = true
+                                failed = false
+
+                                try {
+                                    val bytes = session?.loadMediaBytes(
+                                        fileId = fileId,
+                                        uniqueId = media.fileUniqueId
+                                    )
+
+                                    if (bytes == null) {
+                                        failed = true
+                                        return@launch
+                                    }
+
+                                    val path = withContext(Dispatchers.IO) {
+                                        saveFileToDevice(savedMediaFileName(media), bytes)
+                                    }
+
+                                    if (path == null || !openFileWith(path, media.mimeType)) {
+                                        failed = true
+                                    }
+                                } finally {
+                                    isDownloading = false
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            text = if (failed) "Retry" else "Download",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
+
+            if (failed) {
+                Text(
+                    modifier = Modifier.padding(start = 10.dp, end = 10.dp, bottom = 8.dp),
+                    text = "Couldn't open the file on this device",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
+        }
+    }
 }
 
 private val SharedMediaTab.isVisual: Boolean
@@ -469,18 +791,33 @@ private val SharedMediaTab.isVisual: Boolean
         this == SharedMediaTab.Videos ||
         this == SharedMediaTab.Gifs
 
-private fun sharedMediaTitle(message: ChatMessage, tab: SharedMediaTab): String {
-    return when (tab) {
-        SharedMediaTab.Photos -> message.text.ifBlank { "Photo" }
-        SharedMediaTab.Videos -> message.text.ifBlank { "Video" }
-        SharedMediaTab.Gifs -> message.text.ifBlank { "GIF" }
-        SharedMediaTab.Voices -> message.text.ifBlank { "Voice message" }
-        SharedMediaTab.Links -> message.linkPreview?.url
-            ?: message.text.ifBlank { "Link" }
+/** Strips control characters so provider text can never break the row layout. */
+private fun sanitizeMediaText(text: String): String {
+    return text
+        .filterNot { character -> character.isISOControl() && character != '\n' }
+        .replace('\n', ' ')
+        .trim()
+}
 
-        SharedMediaTab.Files -> message.text.ifBlank {
-            message.media?.fileName?.takeIf { it.isNotBlank() } ?: "File"
-        }
+internal fun linkHost(url: String): String {
+    val withoutScheme = url.substringAfter("://", url)
+    val host = withoutScheme
+        .substringBefore('/')
+        .substringBefore('?')
+        .substringBefore('#')
+
+    return host.removePrefix("www.").takeIf { it.isNotBlank() } ?: url
+}
+
+private fun formatMediaDuration(seconds: Int): String {
+    val safe = seconds.coerceAtLeast(0)
+    val minutes = safe / 60
+    val remaining = safe % 60
+
+    return if (minutes > 0) {
+        "$minutes:${remaining.toString().padStart(2, '0')}"
+    } else {
+        "0:${remaining.toString().padStart(2, '0')}"
     }
 }
 

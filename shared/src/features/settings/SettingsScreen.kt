@@ -23,6 +23,7 @@ import com.mrboomdev.scrollix.ui.icons.storage_icon
 import com.mrboomdev.scrollix.ui.icons.touch_app_icon
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -39,8 +40,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItemDefaults.verticalAlignment
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SearchBar
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -48,6 +51,7 @@ import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -57,6 +61,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mrboomdev.scrollix.ui.icons.palette_icon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -71,10 +76,10 @@ internal enum class SettingsCategory(
     val keywords: List<String>
 ) {
     ChatList(
-        "Chat list",
-        "Folders, filters and chat sorting",
+        "Appearance",
+        "How app feels",
         listOf(
-            "wallpaper", "folders", "filters", "tabs", "merge duplicate chats",
+            "wallpaper", "filters", "tabs", "merge duplicate chats",
             "sticker packs", "emoji packs", "recent emoji", "system emoji",
             "quick reactions"
         )
@@ -487,7 +492,9 @@ internal fun SettingsNavRow(
     onClick: () -> Unit
 ) {
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp),
         shape = MaterialTheme.shapes.large,
         
         color = if (selected) {
@@ -497,7 +504,7 @@ internal fun SettingsNavRow(
         onClick = onClick
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+            modifier = Modifier.padding(horizontal = 6.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -546,7 +553,7 @@ internal fun SettingsNavRow(
 
 internal val SettingsCategory.icon: ImageVector
     get() = when (this) {
-        SettingsCategory.ChatList -> chat_bubble_icon
+        SettingsCategory.ChatList -> palette_icon
         SettingsCategory.Accessibility -> touch_app_icon
         SettingsCategory.Backup -> backup_icon
         SettingsCategory.Data -> data_usage_icon
@@ -592,46 +599,57 @@ internal fun SettingsSwitch(
     onCheckedChange: (Boolean) -> Unit,
     icon: ImageVector? = null
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .settingsAnchor(title),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    val interactionSource = remember { MutableInteractionSource() }
+    
+    Surface(
+        modifier = Modifier.padding(horizontal = 8.dp),
+        shape = MaterialTheme.shapes.large,
+        onClick = { onCheckedChange(!checked) },
+        interactionSource = interactionSource
     ) {
-        if (icon != null) {
-            Box(
-                modifier = Modifier
-                    .size(36.dp)
-                    .clip(MaterialTheme.shapes.medium)
-                    .background(MaterialTheme.colorScheme.surfaceContainer),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    modifier = Modifier.size(20.dp),
-                    imageVector = icon,
-                    tint = MaterialTheme.colorScheme.primary,
-                    contentDescription = null
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .settingsAnchor(title)
+                .padding(horizontal = 6.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            if (icon != null) {
+                Box(
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(MaterialTheme.shapes.medium)
+                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        modifier = Modifier.size(22.dp),
+                        imageVector = icon,
+                        tint = MaterialTheme.colorScheme.primary,
+                        contentDescription = null
+                    )
+                }
+            }
+
+            Column(Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.bodyLarge
+                )
+
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
                 )
             }
-        }
 
-        Column(Modifier.weight(1f)) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.bodyLarge
-            )
-
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.secondary
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                interactionSource = interactionSource
             )
         }
-
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange
-        )
     }
 }

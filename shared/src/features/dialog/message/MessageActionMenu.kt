@@ -1,352 +1,923 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
 import com.mrboomdev.scrollix.data.model.ChatMessage
+import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.DialogKind
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
 import com.mrboomdev.scrollix.data.model.MessageSendState
-import com.mrboomdev.scrollix.data.model.MessageMediaKind
+import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
+import com.mrboomdev.scrollix.data.storage.currentTimeMillis
+import com.mrboomdev.scrollix.data.storage.AppSettings
+import com.mrboomdev.scrollix.data.storage.DefaultReactionBar
+import com.mrboomdev.scrollix.features.dialog.canBeEdited
+import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
+import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
+import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
+import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelPendingMessage
+import com.mrboomdev.scrollix.features.dialog.viewmodel.messageLink
+import com.mrboomdev.scrollix.features.dialog.viewmodel.pinMessage
+import com.mrboomdev.scrollix.features.dialog.viewmodel.requestDelete
+import com.mrboomdev.scrollix.features.dialog.viewmodel.startEditing
+import com.mrboomdev.scrollix.features.dialog.viewmodel.toggleTranslation
+import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.close_icon
 import com.mrboomdev.scrollix.ui.icons.content_copy_icon
 import com.mrboomdev.scrollix.ui.icons.delete_icon
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.forward_icon
 import com.mrboomdev.scrollix.ui.icons.info_icon
-import com.mrboomdev.scrollix.ui.icons.keep_icon
-import com.mrboomdev.scrollix.ui.icons.keep_off_icon
+import com.mrboomdev.scrollix.ui.icons.link_icon
+import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
+import com.mrboomdev.scrollix.ui.icons.push_pin_icon
 import com.mrboomdev.scrollix.ui.icons.reply_icon
 import com.mrboomdev.scrollix.ui.icons.select_check_box_icon
 import com.mrboomdev.scrollix.ui.icons.translate_icon
 
-import androidx.compose.foundation.layout.*
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.MenuDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.boundsInWindow
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.unit.DpOffset
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
+import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.launch
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import kotlin.math.roundToInt
+import kotlin.time.Instant
 
 /**
- * The message action menu. It lives apart from the bubble so the bubble file
- * only lays a message out; every action is a callback the caller supplies, and
- * an action the client cannot perform is simply absent.
+ * Full-screen context menu for one message.
+ *
+ * The chat is blurred by [DialogScreen][com.mrboomdev.scrollix.features.dialog.DialogScreen]
+ * while this host is visible. Everything this overlay draws is sharp: the
+ * selected bubble, the quick-reaction capsule above it and the metadata plus
+ * action card below it. Tapping the dimmed background dismisses the menu.
+ *
+ * The host keeps the last message and anchor while [AnimatedVisibility] plays
+ * its exit animation, so a dismissal does not blank the overlay mid-fade.
  */
-@OptIn(ExperimentalFlexBoxApi::class)
 @Composable
-internal fun MessageActionMenu(
-    expanded: Boolean,
-    offset: DpOffset,
-    onDismiss: () -> Unit,
-    onReport: () -> Unit,
-    message: ChatMessage,
-    dialogKind: DialogKind,
+internal fun MessageActionOverlayHost(
+    ui: DialogScreenViewModel,
+    message: ChatMessage?,
+    anchor: Rect?,
+    dialog: Dialog?,
     session: AccountSession?,
-    customEmojiData: Map<Long, ByteArray>,
-    customEmojiAdaptive: Set<Long>,
-    isPinned: Boolean,
-    isSending: Boolean,
-    isTranslating: Boolean,
-    translatedText: String?,
-    isTranslationHidden: Boolean,
-    readTimestamp: Long?,
-    usedEmojiPacks: List<EmojiPackEntry>,
-    onReaction: ((MessageReactionOption) -> Unit)?,
-    onCancelSend: (() -> Unit)?,
-    onRetrySend: (() -> Unit)?,
-    onReply: (() -> Unit)?,
-    onOpenThread: (() -> Unit)?,
-    onForward: (() -> Unit)?,
-    onCopyLink: (() -> Unit)?,
-    onSelectText: (() -> Unit)?,
-    onTranslate: (() -> Unit)?,
-    onShowDetails: (() -> Unit)?,
-    onPin: (() -> Unit)?,
-    onEdit: (() -> Unit)?,
-    onSelect: (() -> Unit)?,
-    onDelete: (() -> Unit)?,
-    onOpenStickerSet: ((Long) -> Unit)?
+    settings: AppSettings
 ) {
-    val clipboard = LocalClipboardManager.current
+    var lastMessage by remember { mutableStateOf<ChatMessage?>(null) }
+    var lastAnchor by remember { mutableStateOf(Rect.Zero) }
 
-    DropdownMenu(
-        offset = offset,
-        expanded = expanded,
-        onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(16.dp)
+    LaunchedEffect(message, anchor) {
+        if (message != null) {
+            lastMessage = message
+            if (anchor != null) lastAnchor = anchor
+        }
+    }
+
+    val shown = message ?: lastMessage
+    val shownAnchor = if (message != null) anchor ?: lastAnchor else lastAnchor
+
+    AnimatedVisibility(
+        visible = message != null,
+        enter = fadeIn(tween(180)) + scaleIn(initialScale = 0.97f, animationSpec = tween(180)),
+        exit = fadeOut(tween(140)) + scaleOut(targetScale = 0.97f, animationSpec = tween(140))
     ) {
-        if (onReaction != null && !isSending) {
-            ReactionPickerRow(
-                message = message,
-                data = customEmojiData,
-                adaptiveEmojis = customEmojiAdaptive,
+        if (shown != null) {
+            MessageActionOverlay(
+                ui = ui,
+                message = shown,
+                anchor = shownAnchor,
+                dialog = dialog,
                 session = session,
-                isChannel = dialogKind == DialogKind.Channel,
-                onReaction = { option ->
-                    onDismiss()
-                    onReaction(option)
+                settings = settings,
+                onDismiss = { ui.actionMenuMessage = null }
+            )
+        }
+    }
+}
+
+@Composable
+private fun MessageActionOverlay(
+    ui: DialogScreenViewModel,
+    message: ChatMessage,
+    anchor: Rect,
+    dialog: Dialog?,
+    session: AccountSession?,
+    settings: AppSettings,
+    onDismiss: () -> Unit
+) {
+    val density = LocalDensity.current
+    val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
+
+    var bubbleSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
+    var reactionsSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
+    var bottomSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
+    var showAllReactions by remember(message.messageId) { mutableStateOf(false) }
+    var showMoreActions by remember(message.messageId) { mutableStateOf(false) }
+
+    // Bubble bounds arrive in window coordinates, but this overlay may itself
+    // sit in a pane (two-pane layout). Subtract the pane origin once measured.
+    var overlayOrigin by remember { mutableStateOf(Offset.Zero) }
+
+    // Driving one value keeps the three layers entering together: the bubble
+    // rises and scales, reactions drop in from above, the card rises from
+    // below and all of them fade with the scrim.
+    val appear = remember { Animatable(0f) }
+    LaunchedEffect(Unit) { appear.animateTo(1f, tween(220)) }
+
+    val dialogKind = dialog?.kind ?: DialogKind.Direct
+    val isChannel = dialogKind == DialogKind.Channel
+    val isSending = message.sendState == MessageSendState.Sending
+    val isFailed = message.sendState == MessageSendState.Failed
+    val isPinned = dialog?.pinnedMessageId?.let { id -> id in message.allMessageIds } == true
+    val canEdit = message.canBeEdited(
+        supportsCaptionEditing = session?.supportsCaptionEditing == true
+    )
+
+    // The user's own bar, in their order. Custom reactions are rendered by
+    // ReactionPickerButton itself, which loads the sticker when needed.
+    val quickReactions = remember(settings.reactionBar) {
+        settings.reactionBar
+            .mapNotNull { preference ->
+                when {
+                    preference.customEmojiId != null -> MessageReactionOption(
+                        emoji = preference.emoji,
+                        customEmojiId = preference.customEmojiId
+                    )
+
+                    preference.emoji.isNotBlank() -> MessageReactionOption(preference.emoji)
+                    else -> null
+                }
+            }
+            .takeIf { options -> options.isNotEmpty() }
+            ?: DefaultReactionBar.map { preference ->
+                MessageReactionOption(preference.emoji)
+            }
+    }.take(5)
+
+    fun isChosen(option: MessageReactionOption): Boolean {
+        return message.reactions.any { reaction ->
+            reaction.isChosen && if (option.customEmojiId != null) {
+                reaction.customEmojiId == option.customEmojiId
+            } else {
+                reaction.customEmojiId == null && reaction.emoji == option.emoji
+            }
+        }
+    }
+
+    fun dismissThen(action: () -> Unit) {
+        onDismiss()
+        action()
+    }
+
+    fun applyReaction(option: MessageReactionOption) {
+        dismissThen { ui.applyMessageReaction(message, option) }
+    }
+
+    // The same media slot the chat draws: a sticker keeps its proportions and
+    // a photo keeps its frame instead of degrading into a text label.
+    val focusedMedia = rememberMessageMediaContent(
+        message = message,
+        session = session,
+        scope = scope,
+        customEmojiData = ui.customEmojiData,
+        customEmojiAdaptive = ui.customEmojiAdaptive,
+        onOpenStickerSet = {},
+        onAddChecklistTasks = {},
+        onError = { text -> ui.error = text }
+    )
+
+    val actions = buildList {
+        if (isSending) {
+            add(
+                OverlayAction(
+                    label = "Cancel",
+                    icon = close_icon,
+                    destructive = true,
+                    onClick = { dismissThen { ui.cancelPendingMessage(message.messageId) } }
+                )
+            )
+        } else {
+            if (isFailed && message.messageId < 0) {
+                add(
+                    OverlayAction(
+                        label = "Retry",
+                        icon = forward_icon,
+                        onClick = {
+                            dismissThen {
+                                OutboxManager.retryByLocalMessageId(message.messageId)
+                            }
+                        }
+                    )
+                )
+            }
+
+            if (dialog?.canSendMessages != false) {
+                add(
+                    OverlayAction("Reply", reply_icon) {
+                        dismissThen {
+                            ui.replyQuote = null
+                            ui.replyingTo = message
+                        }
+                    }
+                )
+            }
+
+            if (message.canBeForwarded) {
+                add(
+                    OverlayAction("Forward", forward_icon) {
+                        dismissThen {
+                            ui.forwardingMessageIds = message.allMessageIds.toLongArray()
+                        }
+                    }
+                )
+            }
+
+            if (message.text.isNotBlank() && !message.isService) {
+                add(
+                    OverlayAction("Copy", content_copy_icon) {
+                        clipboard.setText(AnnotatedString(message.text))
+                        onDismiss()
+                    }
+                )
+            }
+
+            if (dialog?.canPinMessages != false && !message.isService) {
+                add(
+                    OverlayAction(
+                        label = if (isPinned) "Unpin" else "Pin",
+                        icon = push_pin_icon,
+                        onClick = { dismissThen { ui.pinMessage(message, !isPinned) } }
+                    )
+                )
+            }
+
+            if (canEdit) {
+                add(
+                    OverlayAction("Edit", edit_icon) {
+                        dismissThen { ui.startEditing(message) }
+                    }
+                )
+            }
+
+            if (
+                message.messageId < 0 ||
+                message.canBeDeleted ||
+                dialog?.canDeleteMessages == true
+            ) {
+                add(
+                    OverlayAction(
+                        label = "Delete",
+                        icon = delete_icon,
+                        destructive = true,
+                        onClick = {
+                            dismissThen {
+                                if (message.messageId < 0) {
+                                    ui.cancelPendingMessage(message.messageId)
+                                } else {
+                                    ui.requestDelete(message.allMessageIds.toLongArray())
+                                }
+                            }
+                        }
+                    )
+                )
+            }
+
+            // Everything below is a rare action: it stays behind "More" so
+            // the card opens with the six actions a message is used for.
+            if (showMoreActions) {
+                add(
+                    OverlayAction("Select", select_check_box_icon) {
+                        dismissThen {
+                            ui.selectedMessageIds = message.allMessageIds.toSet()
+                        }
+                    }
+                )
+
+            if (
+                session?.supportsTranslation == true &&
+                message.text.isNotBlank() &&
+                !message.isService
+            ) {
+                add(
+                    OverlayAction("Translate", translate_icon) {
+                        dismissThen { ui.toggleTranslation(message) }
+                    }
+                )
+            }
+
+            add(
+                OverlayAction("Message details", info_icon) {
+                    dismissThen { ui.detailsMessage = message }
                 }
             )
 
-            HorizontalDivider()
+            if (session?.supportsMessageLinks == true && message.messageId > 0) {
+                add(
+                    OverlayAction("Copy link", link_icon) {
+                        dismissThen {
+                            scope.launch {
+                                val link = ui.messageLink(message.messageId)
+
+                                if (link != null) {
+                                    clipboard.setText(AnnotatedString(link))
+                                } else {
+                                    ui.error = "This message has no link"
+                                }
+                            }
+                        }
+                    }
+                )
+            }
+
+            if (message.canOpenComments || message.replyCount > 0) {
+                add(
+                    OverlayAction("Thread", reply_icon) {
+                        dismissThen { ui.threadRoot = message }
+                    }
+                )
+            }
+
+                if (session?.supportsReporting == true && !message.isService) {
+                    add(
+                        OverlayAction("Report", info_icon) {
+                            dismissThen { ui.reportMessage = message }
+                        }
+                    )
+                }
+            }
+
+            add(
+                OverlayAction(
+                    label = if (showMoreActions) "Less" else "More",
+                    icon = more_vertical_icon,
+                    onClick = { showMoreActions = !showMoreActions }
+                )
+            )
+        }
+    }
+
+    BoxWithConstraints(
+        modifier = Modifier
+            .fillMaxSize()
+            .onGloballyPositioned { coordinates ->
+                overlayOrigin = coordinates.boundsInWindow().topLeft
+            }
+    ) {
+        val localAnchor = anchor.translate(-overlayOrigin.x, -overlayOrigin.y)
+        val safePadding = WindowInsets.safeDrawing.asPaddingValues()
+        val screenWidthPx = constraints.maxWidth.toFloat()
+        val screenHeightPx = constraints.maxHeight.toFloat()
+        val marginPx = with(density) { 12.dp.toPx() }
+        val gapPx = with(density) { 8.dp.toPx() }
+        val topLimitPx = with(density) { safePadding.calculateTopPadding().toPx() } + marginPx
+        val bottomLimitPx =
+            screenHeightPx - with(density) { safePadding.calculateBottomPadding().toPx() } - marginPx
+
+        // Measurements arrive one frame after the overlay is composed. The
+        // fallbacks keep the first frame sensible instead of placing the bubble
+        // at the screen origin.
+        val bubbleWidthPx = bubbleSize.width.takeIf { it > 0 }?.toFloat()
+            ?: (screenWidthPx * 0.6f)
+        val bubbleHeightPx = bubbleSize.height.takeIf { it > 0 }?.toFloat()
+            ?: with(density) { 64.dp.toPx() }
+        val reactionHeightPx = reactionsSize.height.takeIf { it > 0 }?.toFloat()
+            ?: with(density) { 48.dp.toPx() }
+        val reactionWidthPx = reactionsSize.width.takeIf { it > 0 }?.toFloat()
+            ?: with(density) { 220.dp.toPx() }
+        val bottomHeightPx = bottomSize.height.takeIf { it > 0 }?.toFloat()
+            ?: with(density) { 300.dp.toPx() }
+
+        val bubbleMaxWidth = maxWidth * 0.82f
+        val panelWidth = (maxWidth - 24.dp).coerceAtMost(320.dp).coerceAtLeast(180.dp)
+        val panelWidthPx = with(density) { panelWidth.toPx() }
+
+        // Every layer is clamped to the safe width: a narrow window or a
+        // capsule wider than the bubble must not push anything past the
+        // margin, and short messages must not pull the blocks apart.
+        fun clampX(x: Float, widthPx: Float): Float {
+            val maxX = (screenWidthPx - marginPx - widthPx).coerceAtLeast(marginPx)
+            return x.coerceIn(marginPx, maxX)
         }
 
-        FlexBox(
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                @Composable
-                fun action(
-                    text: String, 
-                    icon: ImageVector, 
-                    onClick: () -> Unit
-                ) {
-                    TextButton(
-                        shape = RectangleShape,
+        val bubbleX = clampX(
+            if (message.isOutgoing) screenWidthPx - marginPx - bubbleWidthPx else marginPx,
+            bubbleWidthPx
+        )
+        val panelX = clampX(
+            if (message.isOutgoing) screenWidthPx - marginPx - panelWidthPx else marginPx,
+            panelWidthPx
+        )
+        val reactionX = clampX(
+            if (message.isOutgoing) bubbleX + bubbleWidthPx - reactionWidthPx else bubbleX,
+            reactionWidthPx
+        )
 
-                        modifier = Modifier.flex { 
-                            grow(1f)
-                        },
+        // The bubble is the middle row of one block: reactions above it and
+        // metadata + actions below. Clamping the block keeps the reaction
+        // capsule below the safe area and the card above the navigation bar.
+        val minBubbleTop = topLimitPx + reactionHeightPx + gapPx
+        val maxBubbleTop = (bottomLimitPx - bottomHeightPx - gapPx - bubbleHeightPx)
+            .coerceAtLeast(minBubbleTop)
+        val desiredBubbleTop = if (localAnchor == Rect.Zero) {
+            (screenHeightPx - bubbleHeightPx) / 2f
+        } else {
+            localAnchor.top
+        }
+        val bubbleY = desiredBubbleTop.coerceIn(minBubbleTop, maxBubbleTop)
+        val reactionY = bubbleY - gapPx - reactionHeightPx
+        val bottomY = bubbleY + bubbleHeightPx + gapPx
 
-                        onClick = {
-                            onDismiss()
-                            onClick()
-                        }
-                    ) {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(4.dp),
-                            horizontalAlignment = Alignment.CenterHorizontally
-                        ) {
-                            Icon(
-                                modifier = Modifier.size(24.dp),
-                                imageVector = icon,
-                                contentDescription = null
-                            )
-
-                            Text(
-                                style = MaterialTheme.typography.labelMedium,
-                                text = text
-                            )
-                        }
-                    }
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.55f))
+                .pointerInput(message.messageId) {
+                    detectTapGestures { onDismiss() }
                 }
+        )
 
-                if (isSending) {
-                    if (onCancelSend != null) {
-                        action(
-                            text = "Cancel",
-                            icon = close_icon,
-                            onClick = onCancelSend
-                        )
-                    }
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(reactionX.roundToInt(), reactionY.roundToInt()) }
+                .graphicsLayer {
+                    alpha = appear.value
+                    translationY = (1f - appear.value) * -8.dp.toPx()
+                }
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) {
+            QuickReactionCapsule(
+                modifier = Modifier.onSizeChanged { size -> reactionsSize = size },
+                // Channels can restrict reactions; the full picker below
+                // shows only the set the server actually allows there.
+                quickReactions = if (isChannel) emptyList() else quickReactions,
+                message = message,
+                isChosen = ::isChosen,
+                data = ui.customEmojiData,
+                adaptiveEmojis = ui.customEmojiAdaptive,
+                session = session,
+                onReaction = ::applyReaction,
+                onExpand = { showAllReactions = true }
+            )
+        }
+
+        Box(
+            modifier = Modifier
+                .offset { IntOffset(bubbleX.roundToInt(), bubbleY.roundToInt()) }
+                .graphicsLayer {
+                    alpha = appear.value
+                    translationY = (1f - appear.value) * 10.dp.toPx()
+                    val scale = 0.98f + 0.02f * appear.value
+                    scaleX = scale
+                    scaleY = scale
+                }
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) {
+            FocusedMessageBubble(
+                modifier = Modifier
+                    .widthIn(max = bubbleMaxWidth)
+                    .onSizeChanged { size -> bubbleSize = size },
+                message = message,
+                dialogKind = dialogKind,
+                customEmojiData = ui.customEmojiData,
+                customEmojiAdaptive = ui.customEmojiAdaptive,
+                mediaContent = focusedMedia
+            )
+        }
+
+        Column(
+            modifier = Modifier
+                .offset { IntOffset(panelX.roundToInt(), bottomY.roundToInt()) }
+                .graphicsLayer {
+                    alpha = appear.value
+                    translationY = (1f - appear.value) * 12.dp.toPx()
+                }
+                .width(panelWidth)
+                .pointerInput(Unit) { detectTapGestures { } }
+                .onSizeChanged { size -> bottomSize = size }
+        ) {
+            if (message.editDate > 0) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = if (message.isOutgoing) {
+                        Arrangement.End
+                    } else {
+                        Arrangement.Start
+                    },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 4.dp, vertical = 2.dp)
+                ) {
+                    Icon(
+                        modifier = Modifier.size(14.dp),
+                        imageVector = edit_icon,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+                    )
+
+                    Spacer(Modifier.width(6.dp))
+
+                    Text(
+                        text = formatEditedLabel(message.editDate),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+                    )
+                }
+            }
+
+            ActionCard(actions = actions)
+        }
+
+        if (showAllReactions) {
+            ReactionPickerOverlay(
+                message = message,
+                data = ui.customEmojiData,
+                adaptiveEmojis = ui.customEmojiAdaptive,
+                session = session,
+                isChannel = isChannel,
+                onReaction = ::applyReaction,
+                onDismiss = { showAllReactions = false }
+            )
+        }
+    }
+}
+
+/** One row of the action card. Null callbacks are simply absent from the card. */
+private data class OverlayAction(
+    val label: String,
+    val icon: ImageVector,
+    val destructive: Boolean = false,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun QuickReactionCapsule(
+    modifier: Modifier = Modifier,
+    quickReactions: List<MessageReactionOption>,
+    message: ChatMessage,
+    isChosen: (MessageReactionOption) -> Boolean,
+    data: Map<Long, ByteArray>,
+    adaptiveEmojis: Set<Long>,
+    session: AccountSession?,
+    onReaction: (MessageReactionOption) -> Unit,
+    onExpand: () -> Unit
+) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(28.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f),
+        shadowElevation = 10.dp
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            quickReactions.forEach { option ->
+                ReactionPickerButton(
+                    option = option,
+                    chosen = isChosen(option),
+                    data = data,
+                    adaptiveEmojis = adaptiveEmojis,
+                    session = session,
+                    onClick = { onReaction(option) }
+                )
+            }
+
+            // A down chevron without adding another glyph: the back arrow
+            // rotated a quarter turn reads as "expand".
+            IconButton(
+                modifier = Modifier.size(36.dp),
+                onClick = onExpand
+            ) {
+                Icon(
+                    modifier = Modifier
+                        .size(20.dp)
+                        .graphicsLayer { rotationZ = -90f },
+                    imageVector = arrow_back_icon,
+                    contentDescription = "All reactions",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusedMessageBubble(
+    modifier: Modifier = Modifier,
+    message: ChatMessage,
+    dialogKind: DialogKind,
+    customEmojiData: Map<Long, ByteArray>,
+    customEmojiAdaptive: Set<Long>,
+    mediaContent: (@Composable () -> Unit)? = null
+) {
+    val isOutgoing = message.isOutgoing
+    val isChannel = dialogKind == DialogKind.Channel
+
+    // Media without a caption is drawn on its own, exactly like in the chat:
+    // no second bubble around a sticker or a photo, and the time plus ticks
+    // sit in a small badge in the bottom corner of the artwork.
+    if (mediaContent != null && message.text.isBlank()) {
+        Box(modifier = modifier) {
+            mediaContent()
+
+            // The focused copy is a preview: its own buttons must not act
+            // while the menu is open, and a tap must not reach the backdrop.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .pointerInput(Unit) { detectTapGestures { } }
+            )
+
+            MessageStatusRow(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(4.dp),
+                message = message,
+                onMedia = true,
+                isChannel = isChannel
+            )
+        }
+        return
+    }
+
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(if (message.allMedia.isEmpty()) 24.dp else 16.dp),
+        color = if (isOutgoing) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.surfaceContainer
+        },
+        shadowElevation = 16.dp
+    ) {
+        Column {
+            mediaContent?.let { content ->
+                Box {
+                    content()
+
+                    Box(
+                        modifier = Modifier
+                            .matchParentSize()
+                            .pointerInput(Unit) { detectTapGestures { } }
+                    )
+                }
+            }
+
+            Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
+                if (message.text.isNotBlank()) {
+                    // The time and ticks trail the last line exactly like in
+                    // the chat, so the focused copy never grows an extra row.
+                    CustomEmojiMessageText(
+                        text = message.text,
+                        lineHeight = 20.sp,
+                        emojis = message.customEmojis,
+                        formatting = message.formatting,
+                        linkColor = if (isOutgoing) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.primary
+                        },
+                        data = customEmojiData,
+                        adaptiveEmojis = customEmojiAdaptive,
+                        maxLines = 14,
+                        overflow = TextOverflow.Ellipsis,
+                        trailingContent = {
+                            MessageStatusRow(
+                                modifier = Modifier.padding(start = 6.dp),
+                                message = message,
+                                isChannel = isChannel
+                            )
+                        }
+                    )
                 } else {
-                    if (
-                        message.sendState == MessageSendState.Failed &&
-                        onRetrySend != null
-                    ) {
-                        action(
-                            text = "Retry",
-                            icon = done_all_icon,
-                            onClick = onRetrySend
-                        )
-                    }
-
-                    if(onReply != null) {
-                        action(
-                            text = "Reply",
-                            icon = reply_icon,
-                            onClick = onReply
-                        )
-                    }
-
-                    if (onOpenThread != null) {
-                        action(
-                            text = "Thread",
-                            icon = reply_icon,
-                            onClick = onOpenThread
-                        )
-                    }
-
-                    if(onForward != null) {
-                        action(
-                            text = "Forward",
-                            icon = forward_icon,
-                            onClick = onForward
-                        )
-                    }
-
-                    if (message.text.isNotBlank() && !message.isService) {
-                        action(
-                            text = "Copy",
-                            icon = content_copy_icon,
-                            onClick = {
-                                clipboard.setText(AnnotatedString(message.text))
+                    if (message.allMedia.isNotEmpty()) {
+                        Text(
+                            text = mediaOnlyLabel(message),
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isOutgoing) {
+                                MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
+                            } else {
+                                MaterialTheme.colorScheme.secondary
                             }
                         )
                     }
 
-                    if (onCopyLink != null) {
-                        action(
-                            text = "Copy link",
-                            icon = content_copy_icon,
-                            onClick = onCopyLink
-                        )
-                    }
+                    Spacer(Modifier.height(2.dp))
 
-                    if (onSelectText != null) {
-                        action(
-                            text = "Select text",
-                            icon = content_copy_icon,
-                            onClick = onSelectText
-                        )
-                    }
-
-                    if (
-                        onTranslate != null &&
-                        message.text.isNotBlank() &&
-                        !message.isService
-                    ) {
-                        action(
-                            text = when {
-                                isTranslating -> "Translating…"
-                                translatedText == null -> "Translate"
-                                isTranslationHidden -> "Show translation"
-                                else -> "Show original"
-                            },
-                            icon = translate_icon,
-                            onClick = onTranslate
-                        )
-                    }
-
-                    if (onShowDetails != null) {
-                        action(
-                            text = "Message details",
-                            icon = info_icon,
-                            onClick = onShowDetails
-                        )
-                    }
+                    MessageStatusRow(
+                        modifier = Modifier.align(Alignment.End),
+                        message = message,
+                        isChannel = isChannel
+                    )
                 }
             }
+        }
+    }
+}
 
-            @Composable
-            fun action(
-                text: String,
-                icon: ImageVector,
-                onClick: () -> Unit
-            ) {
-                DropdownMenuItem(
-                    colors = MenuDefaults.itemColors(
-                        leadingIconColor = MaterialTheme.colorScheme.primary,
-                        textColor = MaterialTheme.colorScheme.primary
-                    ),
-
-                    leadingIcon = {
-                        Icon(
-                            imageVector = icon,
-                            contentDescription = null
-                        )
-                    },
-
-                    text = {
-                        Text(
-                            text = text
-                        )
-                    },
-
-                    onClick = {
-                        onDismiss()
-                        onClick()
-                    }
-                )
-            }
-
-            if (!isSending) {
-                if (onPin != null) {
-                    action(
-                        text = if (isPinned) "Unpin" else "Pin",
-                        icon = if(isPinned) keep_off_icon else keep_icon,
-                        onClick = onPin
-                    )
-                }
-
-                if (onEdit != null) {
-                    action(
-                        text = "Edit",
-                        icon = edit_icon,
-                        onClick = onEdit
-                    )
-                }
-
-                if (onSelect != null) {
-                    action(
-                        text = "Select",
-                        icon = select_check_box_icon,
-                        onClick = onSelect
-                    )
-                }
-
-                if (onDelete != null) {
-                    action(
-                        text = "Delete",
-                        icon = delete_icon,
-                        onClick = onDelete
-                    )
-                }
-
-                if (
-                    session?.supportsReporting == true &&
-                    !message.isService &&
-                    !isSending
+@Composable
+private fun ActionCard(actions: List<OverlayAction>) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 12.dp
+    ) {
+        Column(modifier = Modifier.padding(vertical = 6.dp)) {
+            actions.forEach { action ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = action.onClick)
+                        .padding(horizontal = 16.dp, vertical = 11.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    action(
-                        text = "Report",
-                        icon = info_icon,
-                        onClick = { onReport() }
+                    Icon(
+                        modifier = Modifier.size(21.dp),
+                        imageVector = action.icon,
+                        contentDescription = null,
+                        tint = if (action.destructive) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurfaceVariant
+                        }
+                    )
+
+                    Spacer(Modifier.width(14.dp))
+
+                    Text(
+                        text = action.label,
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = if (action.destructive) {
+                            MaterialTheme.colorScheme.error
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        }
                     )
                 }
             }
+        }
+    }
+}
 
-            // A sticker already names its own pack in the bubble, so
-            // this block would only repeat it.
-            val isStickerMessage = message.allMedia.any { media ->
-                media.kind == MessageMediaKind.Sticker
-            }
+/** The full reaction picker, opened by the chevron on the quick capsule. */
+@Composable
+private fun ReactionPickerOverlay(
+    message: ChatMessage,
+    data: Map<Long, ByteArray>,
+    adaptiveEmojis: Set<Long>,
+    session: AccountSession?,
+    isChannel: Boolean,
+    onReaction: (MessageReactionOption) -> Unit,
+    onDismiss: () -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.35f))
+            .pointerInput(Unit) { detectTapGestures { onDismiss() } },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            modifier = Modifier
+                .widthIn(max = 380.dp)
+                .heightIn(max = 520.dp)
+                .pointerInput(Unit) { detectTapGestures { } },
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surfaceContainerHigh,
+            shadowElevation = 16.dp
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, top = 8.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        modifier = Modifier.weight(1f),
+                        text = "Reactions",
+                        style = MaterialTheme.typography.titleMedium
+                    )
 
-            if (
-                usedEmojiPacks.isNotEmpty() &&
-                onOpenStickerSet != null &&
-                !isStickerMessage
-            ) {
-                EmojiPacksMenuSection(
-                    entries = usedEmojiPacks,
+                    IconButton(onClick = onDismiss) {
+                        Icon(
+                            imageVector = close_icon,
+                            contentDescription = "Close reactions"
+                        )
+                    }
+                }
+
+                ReactionPickerRow(
+                    message = message,
+                    data = data,
+                    adaptiveEmojis = adaptiveEmojis,
                     session = session,
-                    onOpen = { setId -> onOpenStickerSet.invoke(setId) }
+                    isChannel = isChannel,
+                    startExpanded = true,
+                    onReaction = onReaction
                 )
             }
+        }
+    }
+}
 
-            if(readTimestamp != null) {
-                HorizontalDivider()
+/**
+ * "edited today at 23:55" / "edited yesterday at 23:55", falling back to the
+ * full date for anything older. Dates are purely local; the message carries a
+ * UTC instant and the device time zone decides which day it falls on.
+ */
+private fun formatEditedLabel(timestamp: Long): String {
+    val zone = TimeZone.currentSystemDefault()
+    val edited = Instant.fromEpochMilliseconds(timestamp).toLocalDateTime(zone)
+    val now = Instant.fromEpochMilliseconds(currentTimeMillis()).toLocalDateTime(zone)
+    val days = now.date.toEpochDays() - edited.date.toEpochDays()
+    val clock = edited.hour.toString().padStart(2, '0') +
+        ":" + edited.minute.toString().padStart(2, '0')
 
-                MessageMenuTimestamps(
-                    readTimestamp = readTimestamp
-                )   
-            }
+    return when (days) {
+        0L -> "edited today at $clock"
+        1L -> "edited yesterday at $clock"
+        else -> {
+            val date = edited.dayOfMonth.toString().padStart(2, '0') +
+                "." + edited.monthNumber.toString().padStart(2, '0') +
+                "." + edited.year
+            "edited $date at $clock"
+        }
+    }
+}
+
+private fun mediaOnlyLabel(message: ChatMessage): String {
+    val kinds = message.allMedia.map { media -> media.kind }.distinct()
+
+    return when {
+        message.allMedia.size > 1 -> "${message.allMedia.size} attachments"
+        kinds.singleOrNull() == MessageMediaKind.Photo -> "Photo"
+        kinds.singleOrNull() == MessageMediaKind.Video -> "Video"
+        kinds.singleOrNull() == MessageMediaKind.Animation -> "GIF"
+        kinds.singleOrNull() == MessageMediaKind.VoiceNote -> "Voice message"
+        kinds.singleOrNull() == MessageMediaKind.VideoNote -> "Video message"
+        kinds.singleOrNull() == MessageMediaKind.Sticker -> "Sticker"
+        kinds.singleOrNull() == MessageMediaKind.Audio -> "Audio"
+        kinds.singleOrNull() == MessageMediaKind.File -> "File"
+        else -> "Message"
     }
 }

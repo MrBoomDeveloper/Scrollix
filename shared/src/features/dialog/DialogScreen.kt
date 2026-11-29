@@ -29,7 +29,9 @@ import com.mrboomdev.scrollix.features.dialog.viewmodel.stopLiveLocation
 import com.mrboomdev.scrollix.features.dialog.viewmodel.stopRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.takeScrollRequest
 import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
+import com.mrboomdev.scrollix.features.dialog.message.MessageActionOverlayHost
 import com.mrboomdev.scrollix.isTwoPaneLayout
+import com.mrboomdev.scrollix.screenBlur
 import com.mrboomdev.scrollix.openDialer
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.platform.files.rememberFilePicker
@@ -48,6 +50,8 @@ import com.mrboomdev.scrollix.ui.icons.search_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -117,6 +121,8 @@ internal fun DialogScreen(
     onOpenProfile: () -> Unit = {},
     onOpenUserProfile: (Long) -> Unit = {},
     onOpenHashtag: (String) -> Unit = {},
+    /** Opens another chat of this account, e.g. the source of a forward. */
+    onOpenDialog: (String) -> Unit = {},
     onBack: () -> Unit,
     viewModel: DialogScreenViewModel = viewModel(key = "$accountId:$providerDialogId") {
         DialogScreenViewModel(accountId = accountId, providerDialogId = providerDialogId)
@@ -155,6 +161,11 @@ internal fun DialogScreen(
     // Navigation is frozen for the whole recording.
     PlatformBackHandler(enabled = viewModel.isRecording) {
         // Consume back while a note is being recorded.
+    }
+
+    // The message context overlay owns back while it is open.
+    PlatformBackHandler(enabled = viewModel.actionMenuMessage != null) {
+        viewModel.actionMenuMessage = null
     }
 
     // Starting is deferred by a frame (and a short pause for video) so the
@@ -241,9 +252,19 @@ internal fun DialogScreen(
     }
 
     with(viewModel) {
+        // The chat falls out of focus while the overlay is open. The overlay is
+        // a sibling of this column, so the selected bubble stays sharp.
+        val actionBlur by animateDpAsState(
+            targetValue = if (actionMenuMessage != null) 24.dp else 0.dp,
+            animationSpec = tween(220),
+            label = "messageActionBlur"
+        )
+
+        Box(modifier = Modifier.fillMaxSize()) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .screenBlur(actionBlur)
                 .windowInsetsPadding(
                     WindowInsets.safeDrawing.only(
                         WindowInsetsSides.Top + WindowInsetsSides.Horizontal
@@ -382,6 +403,7 @@ internal fun DialogScreen(
                         providerDialogId = providerDialogId,
                         onOpenUserProfile = onOpenUserProfile,
                         onOpenHashtag = onOpenHashtag,
+                        onOpenDialog = onOpenDialog,
                         session = session,
                         history = history,
                         messages = messages,
@@ -402,6 +424,10 @@ internal fun DialogScreen(
                         onPinMessage = viewModel::pinMessage,
                         onApplyReaction = viewModel::applyMessageReaction,
                         onCancelPendingMessage = viewModel::cancelPendingMessage,
+                        onOpenActionMenu = { message, bounds ->
+                            actionMenuMessage = message
+                            actionMenuAnchor = bounds
+                        },
                         composer = {
                             DialogComposer(
                                 ui = viewModel,
@@ -427,6 +453,16 @@ internal fun DialogScreen(
                     )
                 }
             }
+        }
+
+            MessageActionOverlayHost(
+                ui = viewModel,
+                message = actionMenuMessage,
+                anchor = actionMenuAnchor,
+                dialog = dialog,
+                session = session,
+                settings = settings
+            )
         }
 
         DialogChatOverlays(

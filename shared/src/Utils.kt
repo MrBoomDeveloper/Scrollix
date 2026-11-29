@@ -40,6 +40,15 @@ fun PaddingValues.add(
 
 expect fun Modifier.onSecondaryClick(action: () -> Unit): Modifier
 
+/**
+ * Blurs everything drawn under this modifier. A radius of 0 disables it.
+ *
+ * The message context menu blurs the whole chat behind its scrim. Platforms
+ * that cannot blur (Android below 12) return the modifier unchanged; the
+ * scrim drawn by the overlay is the readable fallback there.
+ */
+expect fun Modifier.screenBlur(radius: Dp): Modifier
+
 fun Modifier.clickableNoIndication(
     onClick: () -> Unit
 ) = clickable(

@@ -18,6 +18,7 @@ import com.mrboomdev.scrollix.features.dialog.composer.ScheduledMessagesDialog
 import com.mrboomdev.scrollix.features.dialog.composer.VideoTrimSheet
 import com.mrboomdev.scrollix.features.dialog.media.LocationPickerDialog
 import com.mrboomdev.scrollix.features.dialog.message.MessageDetailsDialog
+import com.mrboomdev.scrollix.features.dialog.message.ReportMessageDialog
 import com.mrboomdev.scrollix.features.dialog.message.MessageTextSelectionDialog
 import com.mrboomdev.scrollix.features.dialog.message.ReactionListDialog
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
@@ -139,6 +140,19 @@ internal fun DialogChatOverlays(
             session = session,
             onDismiss = { detailsMessage = null }
         )
+    }
+
+    reportMessage?.let { message ->
+        val currentSession = session
+
+        if (currentSession != null) {
+            ReportMessageDialog(
+                // The report dialog keeps up with edits that land while it is open.
+                message = messagesById[message.messageId] ?: message,
+                session = currentSession,
+                onDismiss = { reportMessage = null }
+            )
+        }
     }
 
     reactionListMessage?.let { message ->

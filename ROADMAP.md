@@ -63,14 +63,6 @@ sending gifts. Gifts, balances and premium status are shown, never sold.
   actions.
 - Finish the keyboard shortcut set and tray actions.
 
-**Android**
-
-- Share-sheet target for text, images and files.
-- Notification actions (reply, mark read) and avatars.
-- App shortcuts for recent chats.
-- Battery/Doze policy for long-poll and WebSocket providers.
-- Foreground-service policy for long uploads if background limits require it.
-
 ## Engineering
 
 **Testing**

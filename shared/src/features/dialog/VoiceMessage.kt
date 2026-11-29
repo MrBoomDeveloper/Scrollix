@@ -43,7 +43,9 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun VoiceMessagePlayer(
     media: MessageMedia,
-    session: AccountSession?
+    session: AccountSession?,
+    /** Width of the player; the chat uses the default, lists fill their row. */
+    modifier: Modifier = Modifier.width(280.dp)
 ) {
     var isPlaying by remember(media.fileId) { mutableStateOf(false) }
     var isLoading by remember(media.fileId) { mutableStateOf(false) }
@@ -72,9 +74,7 @@ internal fun VoiceMessagePlayer(
     }
 
     Row(
-        modifier = Modifier
-            .width(280.dp)
-            .padding(vertical = 2.dp),
+        modifier = modifier.padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(8.dp)
     ) {

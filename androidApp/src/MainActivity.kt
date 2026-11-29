@@ -109,6 +109,12 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        // A share payload is imported into the cache on a background thread and
+        // then opens the chat picker, so this does not block the first frame.
+        if (ShareIntentHandler.isShareIntent(intent)) {
+            ShareIntentHandler.publish(intent)
+        }
+
         DeepLinkHandler.publish(intent?.data?.toString())
         ChatOpenHandler.publish(
             accountId = intent?.getStringExtra(NotificationExtras.AccountId),

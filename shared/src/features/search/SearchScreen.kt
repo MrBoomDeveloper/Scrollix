@@ -333,6 +333,9 @@ internal fun SearchScreen(
                                 viewModel.selectTab(SearchTab.Posts)
                                 selected = null
                             },
+                            onOpenDialog = { providerDialogId ->
+                                onSelectDialog?.invoke(target.accountId, providerDialogId, null)
+                            },
                             onBack = { selected = null }
                         )
                     }

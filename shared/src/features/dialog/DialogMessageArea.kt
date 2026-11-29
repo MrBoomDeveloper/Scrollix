@@ -67,6 +67,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.text.TextRange
@@ -85,6 +86,8 @@ internal fun ColumnScope.DialogMessageArea(
     providerDialogId: String,
     onOpenUserProfile: (Long) -> Unit,
     onOpenHashtag: (String) -> Unit,
+    /** Opens another chat of the same account, e.g. a forward's source. */
+    onOpenDialog: (String) -> Unit,
     session: AccountSession?,
     history: MessageHistory,
     messages: List<ChatMessage>,
@@ -105,6 +108,8 @@ internal fun ColumnScope.DialogMessageArea(
     onPinMessage: (ChatMessage, Boolean) -> Unit,
     onApplyReaction: (ChatMessage, MessageReactionOption) -> Unit,
     onCancelPendingMessage: (Long) -> Unit,
+    /** Opens the full-screen context overlay at the bubble's window bounds. */
+    onOpenActionMenu: (ChatMessage, Rect) -> Unit,
     composer: @Composable BoxScope.() -> Unit = {},
 ) = with(ui) {
     val clipboard = LocalClipboardManager.current
@@ -353,6 +358,7 @@ internal fun ColumnScope.DialogMessageArea(
                                                 paymentMessage = message
                                             },
                                             openMenuOnSingleTap = isMobileLayout,
+                                            onOpenActionMenu = onOpenActionMenu,
                                             onDoubleTap = if (
                                                 doubleTapReaction != null
                                             ) {
@@ -457,6 +463,19 @@ internal fun ColumnScope.DialogMessageArea(
                                             } else {
                                                 null
                                             },
+
+                                            // Only a chat this account already
+                                            // knows can be opened; an unknown
+                                            // id would land on a blank screen.
+                                            onOpenForwardedSource = message
+                                                .forwardedFromDialogId
+                                                ?.takeIf { id ->
+                                                    id != providerDialogId &&
+                                                        dialogs.any { entry ->
+                                                            entry.providerDialogId == id
+                                                        }
+                                                }
+                                                ?.let { id -> { onOpenDialog(id) } },
 
                                             onEdit = if (
                                                 message.canBeEdited(

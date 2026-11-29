@@ -26,10 +26,13 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3ExpressiveApi
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.LargeFlexibleTopAppBar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -42,7 +45,9 @@ import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import kotlin.time.Duration.Companion.milliseconds
 
+@OptIn(ExperimentalMaterial3ExpressiveApi::class)
 @Composable
 internal fun SettingsCategoryContent(
     modifier: Modifier = Modifier,
@@ -73,7 +78,7 @@ internal fun SettingsCategoryContent(
             scrollState.animateScrollTo((offset - 24).coerceAtLeast(0))
         }
 
-        delay(2_500L)
+        delay(2_500L.milliseconds)
         onHighlightDismiss()
     }
 
@@ -82,30 +87,16 @@ internal fun SettingsCategoryContent(
         LocalSettingsRowOffsets provides rowOffsets
     ) {
     Column(
-        modifier = modifier
-            .padding(16.dp)
-            .verticalScroll(scrollState),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = modifier.verticalScroll(scrollState)
     ) {
-        Text(
-            text = category.title,
-            style = MaterialTheme.typography.titleLarge
+        LargeFlexibleTopAppBar(
+            title = {
+                Text(category.title)
+            }
         )
 
         when (category) {
             SettingsCategory.ChatList -> {
-                SettingsSectionTitle(icon = image_icon, title = "Chat wallpaper")
-
-                Text(
-                    text = if (settings.hasCustomWallpaper) {
-                        "A custom wallpaper is used in chats without their own."
-                    } else {
-                        "The default wallpaper is used in chats without their own."
-                    },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-
                 // The preview and the change/reset actions live on their own
                 // screen, which keeps this section a plain list.
                 SettingsNavRow(
