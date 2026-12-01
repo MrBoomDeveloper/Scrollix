@@ -12,6 +12,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ProcessLifecycleOwner
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.platform.PlatformTextSelectionToolbar
 import kotlinx.coroutines.CompletableDeferred
@@ -26,6 +29,16 @@ class MainActivity : ComponentActivity() {
     // Raised by the location picker through `requestLocationPermission`; the
     // answer is handed back to the suspend call that asked for it.
     private var pendingLocationPermission: CompletableDeferred<Boolean>? = null
+
+    private val processLifecycleObserver = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            setAppNotificationsForeground(true)
+        }
+
+        override fun onStop(owner: LifecycleOwner) {
+            setAppNotificationsForeground(false)
+        }
+    }
 
     private val locationPermission = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -48,6 +61,9 @@ class MainActivity : ComponentActivity() {
         requestLocationPermission = { askForLocationPermission() }
         requestNotificationPermission()
         handleIntent(intent)
+
+        ProcessLifecycleOwner.get().lifecycle.addObserver(processLifecycleObserver)
+
         setContent {
             // Our own selection menu replaces the OEM floating toolbar, which
             // hides Cut and Select all behind its overflow.
@@ -63,20 +79,8 @@ class MainActivity : ComponentActivity() {
         handleIntent(intent)
     }
 
-    override fun onStart() {
-        super.onStart()
-        setAppNotificationsForeground(true)
-        // The screen shows the progress while it is visible.
-        UploadService.stopIfRunning(this)
-    }
-
-    override fun onStop() {
-        setAppNotificationsForeground(false)
-        UploadService.startIfNeeded(this)
-        super.onStop()
-    }
-
     override fun onDestroy() {
+        ProcessLifecycleOwner.get().lifecycle.removeObserver(processLifecycleObserver)
         requestLocationPermission = null
         super.onDestroy()
     }

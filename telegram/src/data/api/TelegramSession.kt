@@ -21,6 +21,7 @@ import dev.g000sha256.tdl.TdlClient
 import dev.g000sha256.tdl.TdlResult
 import dev.g000sha256.tdl.dto.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -215,6 +216,15 @@ class TelegramSession(
     internal val typingJobs = mutableMapOf<Long, Job>()
 
     internal val stateMutex = Mutex()
+    /**
+     * A file send is only removed from the outbox once TDLib reports the
+     * message as sent, so this maps the local message id to the coroutine
+     * waiting for that update.
+     */
+    internal val pendingSendWaiters = mutableMapOf<Long, CompletableDeferred<Result<Unit>>>()
+    /** Local paths of a file send, so Pause can delete its pending messages. */
+    internal val pendingUploadMessages = mutableMapOf<String, MutableSet<PendingUploadMessage>>()
+    internal val pendingUploadMutex = Mutex()
     internal val folderChatsMutex = Mutex()
     internal val loadedFolderChats = mutableSetOf<Int>()
     internal val loadingFolderChats = mutableSetOf<Int>()
@@ -773,6 +783,7 @@ class TelegramSession(
     // Pausing cancels the in-flight send; TDLib keeps the parts it already
     // received, so resuming re-sends the same local path and continues.
     override val supportsUploadPause: Boolean get() = true
+    override suspend fun pauseUpload(path: String): Result<Unit> = pauseUploadImpl(path)
 
     override suspend fun sendFiles(providerDialogId: String, attachments: List<OutgoingAttachment>, caption: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean): Result<Unit> = sendFilesImpl(providerDialogId, attachments, caption, replyToMessageId, customEmojis, formatting, scheduling, sendSilently)
 

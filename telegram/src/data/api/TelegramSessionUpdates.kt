@@ -11,6 +11,7 @@ import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.DialogFolder
 import com.mrboomdev.scrollix.data.model.UploadProgressStore
 import com.mrboomdev.scrollix.data.model.parseFolderCustomEmojis
+import com.mrboomdev.scrollix.data.model.sessionExceptionFrom
 
 /**
  * TDLib reuses [UpdateDeleteMessages] for three cases: a permanent delete, a
@@ -275,16 +276,25 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
             content = update.newContent
         )
 
-        is UpdateMessageSendSucceeded -> replaceMessage(
-            chatId = update.message.chatId,
-            oldMessageId = update.oldMessageId,
-            message = update.message
-        )
+        is UpdateMessageSendSucceeded -> {
+            replaceMessage(
+                chatId = update.message.chatId,
+                oldMessageId = update.oldMessageId,
+                message = update.message
+            )
+            completePendingSend(oldMessageId = update.oldMessageId, result = Result.success(Unit))
+        }
 
-        is UpdateMessageSendFailed -> removeMessages(
-            chatId = update.message.chatId,
-            messageIds = longArrayOf(update.oldMessageId)
-        )
+        is UpdateMessageSendFailed -> {
+            removeMessages(
+                chatId = update.message.chatId,
+                messageIds = longArrayOf(update.oldMessageId)
+            )
+            completePendingSend(
+                oldMessageId = update.oldMessageId,
+                result = Result.failure(sessionExceptionFrom("Message send failed"))
+            )
+        }
 
         is UpdateDeleteMessages -> if (update.affectsHistory()) {
             removeMessages(

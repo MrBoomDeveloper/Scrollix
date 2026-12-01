@@ -273,6 +273,8 @@ internal fun SettingsCategoryContent(
 
             SettingsCategory.Data -> SettingsDataUsageContent()
 
+            SettingsCategory.Notifications -> SettingsBackgroundContent()
+
             SettingsCategory.Storage -> SettingsStorageContent()
 
             SettingsCategory.Diagnostics -> {

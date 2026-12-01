@@ -151,6 +151,16 @@ data class AppSettings(
      */
     val keepMediaDialogIds: Set<String> = emptySet(),
     /**
+     * Whether the existing desktop process should be started at login. Defaults
+     * to on so a freshly installed build keeps receiving notifications; the
+     * Notifications settings section can turn it off. Ignored on Android.
+     */
+    val startAtLogin: Boolean = true,
+    /**
+     * Whether the user was prompted for battery optimization exemption on Android.
+     */
+    val batteryOptimizationPrompted: Boolean = false,
+    /**
      * The first-run screen was shown and dismissed. Existing installs never see
      * it: they already have accounts, so the screen is skipped regardless.
      */

@@ -39,11 +39,53 @@ expect fun showDesktopNotification(
     title: String,
     body: String,
     accountId: String? = null,
-    providerDialogId: String? = null
+    providerDialogId: String? = null,
+    onOpen: (() -> Unit)? = null
 )
+
+/**
+ * Brings the application window to the front. Android notifications use a
+ * `PendingIntent` instead, so the Android implementation is a no-op.
+ */
+expect fun showAppWindow()
+
+/**
+ * Writes or removes the desktop login autostart entry. Android has no such
+ * entry, so the Android implementation is a no-op.
+ */
+expect fun setStartAtLoginEnabled(enabled: Boolean)
+
+/** Opens the system screen where this app's notification settings live. */
+expect fun openNotificationSettings()
+
+/** What the settings screen can say about the background process. */
+data class BackgroundStatus(
+    /** The provider sessions are being kept alive by a background process. */
+    val serviceRunning: Boolean,
+    /** The OS will actually display posted notifications. */
+    val notificationsAllowed: Boolean,
+    /** The app is exempt from battery optimization, where that applies. */
+    val batteryOptimizationIgnored: Boolean,
+    /** This platform supports starting the app at login. */
+    val startAtLoginSupported: Boolean,
+    /** A tray icon is available to reopen a hidden desktop window. */
+    val traySupported: Boolean
+)
+
+expect fun backgroundStatus(): BackgroundStatus
 
 /** Whether a visible application surface is in front of the user. */
 expect fun isAppInForeground(): Boolean
+
+/**
+ * Checks if battery optimization exemption is granted (Android only, true elsewhere).
+ */
+expect fun isIgnoringBatteryOptimizations(): Boolean
+
+/**
+ * Prompts the user to exempt the app from battery optimizations (Android only, no-op elsewhere).
+ */
+expect fun requestIgnoreBatteryOptimizations()
 
 /** Result of a one-shot location lookup for the location picker. */
 sealed interface LocationFix {

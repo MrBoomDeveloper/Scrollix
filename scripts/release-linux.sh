@@ -33,6 +33,8 @@ cat >"$stage/scrollix.sh" <<'LAUNCHER'
 # Starts Scrollix from the JAR sitting next to this script.
 set -e
 dir=$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)
+# The app writes this path into the XDG autostart entry.
+export SCROLLIX_LAUNCHER="$dir/scrollix.sh"
 exec java -Dfile.encoding=UTF-8 -jar "$dir/scrollix.jar" "$@"
 LAUNCHER
 chmod +x "$stage/scrollix.sh"

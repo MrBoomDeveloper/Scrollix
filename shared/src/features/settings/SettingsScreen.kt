@@ -94,6 +94,11 @@ internal enum class SettingsCategory(
         "Traffic on this device and data saver",
         listOf("data saver", "traffic", "auto-play", "compression", "network")
     ),
+    Notifications(
+        "Notifications",
+        "Background alerts and startup",
+        listOf("background", "notifications", "autostart", "battery", "service")
+    ),
     Storage(
         "Storage",
         "Cached data and disk usage",
@@ -175,6 +180,44 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
         SettingsCategory.Data,
         "Compress photos",
         listOf("compression", "quality", "size")
+    ),
+
+    // Notifications. These are local background-process switches, not the
+    // server-side account settings under Accounts → Manage.
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Background notifications",
+        listOf("background", "notifications", "connection", "service")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Background service",
+        listOf("foreground", "service", "always on", "connection")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Notification permission",
+        listOf("permission", "post notifications", "system", "notify-send", "daemon")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Battery optimization",
+        listOf("battery", "doze", "exemption", "autostart", "oem")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Start at login",
+        listOf("autostart", "login", "startup", "linux", "desktop")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Tray icon",
+        listOf("tray", "appindicator", "gnome", "window")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Background troubleshooting",
+        listOf("force stop", "oem", "tray", "gnome", "limitations")
     ),
 
     // Storage
@@ -557,6 +600,7 @@ internal val SettingsCategory.icon: ImageVector
         SettingsCategory.Accessibility -> touch_app_icon
         SettingsCategory.Backup -> backup_icon
         SettingsCategory.Data -> data_usage_icon
+        SettingsCategory.Notifications -> notifications_icon
         SettingsCategory.Storage -> storage_icon
         SettingsCategory.Diagnostics -> bug_report_icon
         SettingsCategory.About -> info_icon

@@ -9,6 +9,8 @@ dependencies:
   - $compose.preview
   - $compose.uiTooling
   - androidx.core:core-splashscreen:1.2.0
+  - $libs.androidx.lifecycle.process
+  - $libs.androidx.work.runtime
 
 settings:
   compose: enabled

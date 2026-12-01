@@ -21,12 +21,34 @@ object UploadProgressStore {
 
         val value = fraction.coerceIn(0f, 1f)
 
-        _progress.update { current -> current + (path to value) }
+        _progress.update { current ->
+            current + uploadPathAliases(path).associateWith { value }
+        }
     }
 
     fun clear(path: String) {
         if (path.isBlank()) return
 
-        _progress.update { current -> current - path }
+        _progress.update { current -> current - uploadPathAliases(path).toSet() }
     }
+}
+
+/**
+ * Android exposes the same app directory as `/data/user/0/...` and
+ * `/data/data/...`. TDLib reports one spelling while the outbox kept the
+ * other, which used to leave the notification stuck at 0%. Keep both keys so
+ * either side finds the fraction.
+ */
+internal fun uploadPathAliases(path: String): List<String> {
+    val aliases = mutableListOf(path)
+
+    when {
+        path.startsWith("/data/user/0/") -> aliases += "/data/data/" +
+            path.removePrefix("/data/user/0/")
+
+        path.startsWith("/data/data/") -> aliases += "/data/user/0/" +
+            path.removePrefix("/data/data/")
+    }
+
+    return aliases
 }

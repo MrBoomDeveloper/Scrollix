@@ -15,6 +15,7 @@ import com.mrboomdev.scrollix.data.model.PostSearchPage
 import com.mrboomdev.scrollix.data.model.PostSearchQuota
 import com.mrboomdev.scrollix.data.model.PublicChatSearchKind
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
+import com.mrboomdev.scrollix.data.notifications.NotificationCoordinator
 import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.provider.DialogAggregator
@@ -139,7 +140,7 @@ object ApiManager {
     private val _foldersByAccount = MutableStateFlow<Map<String, List<DialogFolder>>>(emptyMap())
     private val _downloadsByAccount = MutableStateFlow<Map<String, List<DownloadedFile>>>(emptyMap())
 
-    private var appScope = newScope()
+    internal var appScope = newScope()
     private var platformStorage: PlatformStorage? = null
     private var accountStore: AccountStore? = null
     private var initialized = false
@@ -173,6 +174,11 @@ object ApiManager {
         // Resume text messages queued before the last shutdown, and retry
         // messages queued while offline.
         OutboxManager.start()
+
+        // Notifications must not depend on Compose being mounted: the
+        // Android foreground service and the desktop tray process both keep
+        // this scope alive while the window is gone.
+        NotificationCoordinator.start(appScope)
 
         // While an account stays disconnected, retry its queue every ten
         // seconds instead of waiting out the outbox backoff.
@@ -303,6 +309,7 @@ object ApiManager {
 
         _sessions.update { it - accountId }
         _sessionStates.update { it - accountId }
+        NotificationCoordinator.forgetAccount(accountId)
         _dialogsLoading.update { it - accountId }
         _dialogsByAccount.update { it - accountId }
         _foldersByAccount.update { it - accountId }
@@ -602,6 +609,7 @@ object ApiManager {
     }
 
     suspend fun shutdown() {
+        NotificationCoordinator.stop()
         OutboxManager.stop()
 
         val sessions = _sessions.value.values.toList()

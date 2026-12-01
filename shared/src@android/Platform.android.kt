@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix
 
+import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
 import com.mrboomdev.scrollix.data.storage.AndroidAppContext
 
 import android.Manifest
@@ -47,6 +48,42 @@ actual fun tdlibSystemVersion(): String = "SDK ${Build.VERSION.SDK_INT}"
  * prompt. Null while no activity is attached.
  */
 var requestLocationPermission: (suspend () -> Boolean)? = null
+
+/** Tracks whether the persistent notification service is alive right now. */
+@Volatile
+private var backgroundServiceRunning = false
+
+fun setBackgroundServiceRunning(running: Boolean) {
+    backgroundServiceRunning = running
+}
+
+actual fun backgroundStatus(): BackgroundStatus {
+    val context = AndroidAppContext.context
+
+    val notificationsAllowed = Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
+
+    return BackgroundStatus(
+        serviceRunning = backgroundServiceRunning,
+        notificationsAllowed = notificationsAllowed,
+        batteryOptimizationIgnored = isIgnoringBatteryOptimizations(),
+        startAtLoginSupported = false,
+        traySupported = false
+    )
+}
+
+actual fun showAppWindow() = Unit
+
+actual fun setStartAtLoginEnabled(enabled: Boolean) = Unit
+
+actual fun openNotificationSettings() {
+    val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+        .putExtra(Settings.EXTRA_APP_PACKAGE, AndroidAppContext.context.packageName)
+        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    runCatching { AndroidAppContext.context.startActivity(intent) }
+}
 
 private fun hasLocationPermission(): Boolean {
     val context = AndroidAppContext.context
@@ -264,6 +301,7 @@ private var appInForeground = false
 
 fun setAppNotificationsForeground(foreground: Boolean) {
     appInForeground = foreground
+    VisibleChatTracker.setWindowVisible(foreground)
 
     // Tapping a chat dismisses its own notification, which can leave a
     // summary describing a stack that is no longer there.
@@ -364,12 +402,12 @@ actual fun showDesktopNotification(
     title: String,
     body: String,
     accountId: String?,
-    providerDialogId: String?
+    providerDialogId: String?,
+    onOpen: (() -> Unit)?
 ) {
-    // The user is already looking at the app; the chat list itself is the
-    // notification in that case.
-    if (appInForeground) return
-
+    // The shared coordinator already suppresses the chat that is actually
+    // visible. Do not drop every notification just because the app is open:
+    // another chat still deserves an alert.
     val context = AndroidAppContext.context
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
@@ -441,6 +479,21 @@ actual fun showDesktopNotification(
 }
 
 actual fun isAppInForeground(): Boolean = appInForeground
+
+actual fun isIgnoringBatteryOptimizations(): Boolean {
+    val context = AndroidAppContext.context
+    val pm = context.getSystemService(android.os.PowerManager::class.java) ?: return true
+    return pm.isIgnoringBatteryOptimizations(context.packageName)
+}
+
+actual fun requestIgnoreBatteryOptimizations() {
+    val context = AndroidAppContext.context
+    val intent = android.content.Intent(android.provider.Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+        data = android.net.Uri.parse("package:${context.packageName}")
+        addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+    }
+    context.startActivity(intent)
+}
 
 actual suspend fun fetchUrlBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {
     runCatching {

@@ -547,7 +547,11 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
             )) {
                 is TdlResult.Success -> {
                     upsertMessage(result.result)
-                    Result.success(Unit)
+                    awaitFileSend(
+                        messages = listOf(result.result),
+                        attachments = attachments,
+                        scheduling = scheduling
+                    )
                 }
 
                 is TdlResult.Failure -> Result.failure(result.toSessionException())
@@ -560,8 +564,13 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
                 inputMessageContents = contents.toTypedArray()
             )) {
                 is TdlResult.Success -> {
-                    result.result.messages.filterNotNull().forEach(::upsertMessage)
-                    Result.success(Unit)
+                    val messages = result.result.messages.filterNotNull()
+                    messages.forEach(::upsertMessage)
+                    awaitFileSend(
+                        messages = messages,
+                        attachments = attachments,
+                        scheduling = scheduling
+                    )
                 }
 
                 is TdlResult.Failure -> Result.failure(result.toSessionException())

@@ -16,7 +16,9 @@ import com.mrboomdev.scrollix.data.storage.StorageIntegrity
 import com.mrboomdev.scrollix.data.storage.createPlatformStorage
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.features.home.key
+import com.mrboomdev.scrollix.backgroundStatus
 import com.mrboomdev.scrollix.getPlatform
+import com.mrboomdev.scrollix.isDesktopPlatform
 import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
@@ -164,6 +166,8 @@ internal fun DiagnosticsScreen(
                 NetworkCard()
 
                 StorageHealthCard()
+
+                BackgroundNotificationsCard()
 
                 nonFatalReport?.let { report ->
                     NonFatalReportCard(
@@ -435,6 +439,75 @@ private fun NetworkCard() {
                 TextButton(onClick = { OutboxManager.retryAll() }) {
                     Text("Retry all")
                 }
+            }
+        }
+    }
+}
+
+/**
+ * Explains the platform limits that no code can remove: force-stop and OEM
+ * battery managers on Android, and a missing tray or notification daemon on
+ * Linux. The same status lives in Settings -> Notifications; this copy is next
+ * to the other diagnostics so a bug report can include it.
+ */
+@Composable
+private fun BackgroundNotificationsCard() {
+    val status = backgroundStatus()
+    val desktop = isDesktopPlatform()
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        color = MaterialTheme.colorScheme.surfaceContainer
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Text(
+                text = "Background notifications",
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary
+            )
+
+            Text(
+                text = if (status.serviceRunning) {
+                    "The background process is running."
+                } else {
+                    "The background process is not running right now."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+
+            Text(
+                text = if (desktop) {
+                    "Closing the window hides it; the process stays in the tray. " +
+                        "Without a tray host, launch Scrollix again to reopen the " +
+                        "window, or run it with --quit to stop the process. Alerts " +
+                        "need notify-send and a notification daemon."
+                } else {
+                    "Force-stopping Scrollix removes it from the background " +
+                        "until the app is opened again. Xiaomi, Huawei and " +
+                        "Samsung may also stop it unless autostart and " +
+                        "unrestricted battery use are allowed. On Android 13+ the " +
+                        "ongoing notification can be dismissed while the service " +
+                        "keeps running."
+                },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
+            )
+
+            if (!status.notificationsAllowed) {
+                Text(
+                    text = if (desktop) {
+                        "notify-send is missing, so desktop alerts cannot be shown."
+                    } else {
+                        "Notification permission is denied; allow it in the system settings."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
             }
         }
     }

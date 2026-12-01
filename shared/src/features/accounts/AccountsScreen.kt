@@ -20,6 +20,7 @@ import com.mrboomdev.scrollix.ui.icons.send_icon
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -421,7 +422,8 @@ private fun OutgoingQueueCard(
 ) {
     val sending = entries.count { entry -> entry.state == OutboxEntryState.Sending }
     val failed = entries.count { entry -> entry.state == OutboxEntryState.Failed }
-    val waiting = entries.size - sending - failed
+    val paused = entries.count { entry -> entry.paused }
+    val waiting = entries.size - sending - failed - paused
 
     Surface(
         modifier = Modifier
@@ -474,6 +476,12 @@ private fun OutgoingQueueCard(
                             append(" failed")
                         }
 
+                        if (paused > 0) {
+                            append(", ")
+                            append(paused)
+                            append(" paused")
+                        }
+
                         append('.')
                     }
                 },
@@ -499,27 +507,45 @@ private fun OutgoingQueueCard(
                         )
 
                         Text(
-                            text = entry.state.label,
+                            text = if (entry.paused) "Paused" else entry.state.label,
                             style = MaterialTheme.typography.labelMedium,
-                            color = if (entry.state == OutboxEntryState.Failed) {
-                                MaterialTheme.colorScheme.error
-                            } else {
-                                MaterialTheme.colorScheme.secondary
+                            color = when {
+                                entry.state == OutboxEntryState.Failed ->
+                                    MaterialTheme.colorScheme.error
+
+                                entry.paused -> MaterialTheme.colorScheme.tertiary
+                                else -> MaterialTheme.colorScheme.secondary
                             }
                         )
                     }
 
-                    Text(
-                        text = buildString {
-                            append(accountNames[entry.accountId] ?: entry.accountId)
-                            append(" · ")
-                            append(entry.kind.queueLabel)
-                        },
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.secondary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            modifier = Modifier.weight(1f),
+                            text = buildString {
+                                append(accountNames[entry.accountId] ?: entry.accountId)
+                                append(" · ")
+                                append(entry.kind.queueLabel)
+                            },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.secondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+
+                        if (entry.paused) {
+                            TextButton(
+                                onClick = { OutboxManager.resumeEntry(entry.id) },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text("Resume")
+                            }
+                        }
+                    }
 
                     entry.lastError?.let { reason ->
                         Text(

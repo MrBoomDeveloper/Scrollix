@@ -72,4 +72,12 @@ class SettingsMigrationTest {
         assertEquals(DefaultReactionBar, migrated.reactionBar)
         assertEquals(CurrentSettingsVersion, migrated.settingsVersion)
     }
+
+    @Test
+    fun `an old file starts the desktop process at login`() {
+        val legacy = Json { ignoreUnknownKeys = true }
+            .decodeFromString<AppSettings>("""{"defaultHomeTab":"direct"}""")
+
+        assertTrue(legacy.startAtLogin)
+    }
 }

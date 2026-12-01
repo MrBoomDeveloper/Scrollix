@@ -14,6 +14,13 @@ import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
 import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.outbox.OutboxManager
+import com.mrboomdev.scrollix.setBackgroundServiceRunning
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 
 private const val ServiceChannelId = "background_connection"
 private const val ServiceChannelName = "Background connection"
@@ -21,15 +28,35 @@ private const val ServiceNotificationId = 0x5C001
 private const val RestartAction = "com.mrboomdev.scrollix.notifications.RESTART_SERVICE"
 
 /**
- * Keeps the signed in sessions and their notification listeners alive while the
- * UI is not on screen. Android may still stop the process under memory
- * pressure, so the service is sticky and boot/reboot receivers start it again.
+ * Keeps the signed-in sessions, their notification listeners and the outgoing
+ * file queue alive while the UI is not on screen. Android may still stop the
+ * process under memory pressure, so the service is sticky and boot/reboot
+ * receivers start it again.
+ *
+ * The upload progress is a second, short-lived notification on the uploads
+ * channel. The service itself never stops when the queue drains: it is the
+ * persistent connection notification, not an upload anchor.
  */
 class ScrollixNotificationService : Service() {
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private var uploadNotificationVisible = false
+
     override fun onCreate() {
         super.onCreate()
         promoteToForeground()
+        setBackgroundServiceRunning(true)
         ApiManager.init()
+        createUploadChannel(this)
+
+        scope.launch {
+            OutboxManager.uploadSummary.collect { summary ->
+                updateUploadNotification(
+                    files = summary.files,
+                    fraction = summary.progress,
+                    active = summary.active
+                )
+            }
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -41,6 +68,13 @@ class ScrollixNotificationService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         scheduleRestart(this)
         super.onTaskRemoved(rootIntent)
+    }
+
+    override fun onDestroy() {
+        setBackgroundServiceRunning(false)
+        cancelUploadNotification()
+        scope.cancel()
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
@@ -58,6 +92,32 @@ class ScrollixNotificationService : Service() {
         } else {
             startForeground(ServiceNotificationId, notification)
         }
+    }
+
+    private fun updateUploadNotification(files: Int, fraction: Float?, active: Boolean) {
+        val manager = getSystemService(NotificationManager::class.java) ?: return
+
+        if (!active) {
+            cancelUploadNotification()
+            return
+        }
+
+        uploadNotificationVisible = true
+        manager.notify(
+            UploadNotificationId,
+            uploadProgressNotification(
+                context = this,
+                files = files,
+                fraction = fraction
+            )
+        )
+    }
+
+    private fun cancelUploadNotification() {
+        if (!uploadNotificationVisible) return
+        uploadNotificationVisible = false
+        getSystemService(NotificationManager::class.java)
+            ?.cancel(UploadNotificationId)
     }
 
     private fun buildNotification(): Notification {
