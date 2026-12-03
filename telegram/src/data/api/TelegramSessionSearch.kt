@@ -32,8 +32,7 @@ internal suspend fun TelegramSession.searchMessagesImpl(providerDialogId: String
             filter = SearchMessagesFilterEmpty()
         )) {
             is TdlResult.Success -> Result.success(
-                result.result.messages
-                    .map(::mapMessage)
+                mapMessages(result.result.messages)
                     .sortedByDescending { it.messageId }
             )
 
@@ -84,9 +83,7 @@ internal suspend fun TelegramSession.searchGlobalMessagesImpl(
 
             if (page.messages.isEmpty()) break
 
-            found += page.messages
-                .filterNotNull()
-                .map(::mapMessage)
+            found += mapMessages(page.messages.filterNotNull())
 
             val nextOffset = page.nextOffset
             if (nextOffset.isEmpty() || nextOffset == offset) break
@@ -228,7 +225,7 @@ internal suspend fun TelegramSession.searchPublicPostsImpl(query: String, offset
             is TdlResult.Failure -> return Result.failure(result.toSessionException())
         }
 
-        val messages = page.messages.map(::mapMessage)
+        val messages = mapMessages(page.messages)
         val chatIds = messages.map { message -> message.providerDialogId.toLong() }.distinct()
 
         chatIds.forEach { chatId ->

@@ -17,11 +17,26 @@ import com.mrboomdev.scrollix.data.AppMode
 
 private class JvmPlatformStorage : PlatformStorage {
     // A test-server build stores everything in .scrollix-test next to the
-    // regular profile instead of sharing it.
-    override val rootDirectory: String = File(
-        System.getProperty("user.home"),
-        ".${AppMode.storageProfileName}"
-    ).absolutePath
+    // regular profile instead of sharing it. Tests (and tools that drive the
+    // provider against a captured session) can point the storage at the
+    // project's .test_session through a property or an environment variable.
+    override val rootDirectory: String = storageRoot()
+
+    private fun storageRoot(): String {
+        val override = System.getProperty("scrollix.storageDir")
+            ?.takeIf { path -> path.isNotBlank() }
+            ?: System.getenv("SCROLLIX_STORAGE_DIR")
+                ?.takeIf { path -> path.isNotBlank() }
+
+        if (override != null) {
+            return File(override).absolutePath
+        }
+
+        return File(
+            System.getProperty("user.home"),
+            ".${AppMode.storageProfileName}"
+        ).absolutePath
+    }
 
     private fun file(relativePath: String): File = File(rootDirectory, relativePath)
 

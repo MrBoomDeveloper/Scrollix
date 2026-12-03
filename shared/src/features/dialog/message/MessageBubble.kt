@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.data.model.MessageRichBlock
 import com.mrboomdev.scrollix.data.model.MessageSendState
 import com.mrboomdev.scrollix.data.model.StickerPack
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.features.dialog.MediaBubbleMaxSize
 import com.mrboomdev.scrollix.features.dialog.media.LocationMessageCard
 import com.mrboomdev.scrollix.features.dialog.messageTranslationToShow
 import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
@@ -42,7 +43,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.Modifier
@@ -56,6 +61,7 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.withTimeoutOrNull
 import com.mrboomdev.scrollix.onSecondaryClick
 
 enum class MessageBubbleConnection {
@@ -68,9 +74,11 @@ enum class MessageBubbleConnection {
 /**
  * True when a caption-less media message is drawn bare, without a bubble:
  * Telegram shows a photo, a video, a GIF or a sticker on its own and puts the
- * time into a badge over the artwork. A forward keeps its header and a reply
- * keeps its quote, so both still need the bubble; a reply to a sticker or a
- * video note leaves the media bare because its quote is drawn next to it.
+ * time into a badge over the artwork. A document keeps its bubble - Telegram's
+ * file message is a bubble with a document row inside it - so it is not part
+ * of this set. A forward keeps its header and a reply keeps its quote, so both
+ * still need the bubble; a reply to a sticker or a video note leaves the media
+ * bare because its quote is drawn next to it.
  */
 internal fun ChatMessage.hasFrameFreeMedia(): Boolean {
     val media = allMedia
@@ -87,8 +95,10 @@ internal fun ChatMessage.hasFrameFreeMedia(): Boolean {
     }
 
     // A blank origin is a provider placeholder, not a header, so it must not
-    // bring back the frame around a bare photo.
-    if (!standalone || text.isNotBlank() || forwardedFromName?.isNotBlank() == true) {
+    // bring back the frame around a bare photo. A real forward keeps its
+    // header, but the artwork itself is still drawn without a card: the
+    // header floats above it on the wallpaper, like Telegram's forwarded media.
+    if (!standalone || text.isNotBlank()) {
         return false
     }
 
@@ -102,6 +112,8 @@ internal fun ChatMessage.hasFrameFreeMedia(): Boolean {
 fun MessageBubble(
     modifier: Modifier = Modifier,
     dialogKind: DialogKind,
+    /** Saved Messages shows the author's avatar on every incoming row. */
+    isSavedMessages: Boolean = false,
     connection: MessageBubbleConnection,
     message: ChatMessage,
     mediaContent: (@Composable () -> Unit)? = null,
@@ -207,11 +219,6 @@ fun MessageBubble(
         MaterialTheme.colorScheme.primary
     }
 
-    // Messages without reactions put a copy of the footer right after the text,
-    // so that short messages don't waste a whole line on it.
-    val isFooterInline = message.reactions.isEmpty() &&
-        message.text.isNotBlank() &&
-        message.richBlocks.isEmpty()
 
     // The menu opens under the press instead of at the corner of the bubble.
     BoxWithConstraints(modifier = modifier) {
@@ -219,9 +226,26 @@ fun MessageBubble(
         // quarters of the chat width instead of letting a photo span the list.
         val maxBubbleWidth = maxWidth * 0.75f
 
+        // A media bubble may not grow past the media itself: the caption then
+        // wraps inside the picture's width instead of widening the bubble and
+        // leaving the artwork with an empty strip on one side. 24dp is the
+        // bubble's horizontal padding.
+        val bubbleMaxWidth = if (mediaContent != null) {
+            minOf(maxBubbleWidth, MediaBubbleMaxSize + 24.dp)
+        } else {
+            maxBubbleWidth
+        }
+
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            // The alignment of the row itself places an outgoing bubble. A
+            // weighted spacer used to do it, and whenever the row was measured
+            // with a loose width that spacer collapsed and an outgoing sticker
+            // or photo slid left, as if it had been sent by the other side.
+            horizontalArrangement = Arrangement.spacedBy(
+                8.dp,
+                if (message.isOutgoing) Alignment.End else Alignment.Start
+            ),
             verticalAlignment = Alignment.Bottom
         ) {
             if (isSelectionMode) {
@@ -231,9 +255,10 @@ fun MessageBubble(
                 )
             }
 
-            if (message.isOutgoing) {
-                Spacer(Modifier.weight(1f))
-            } else if (!dialogKind.isPeer) {
+            if (
+                !message.isOutgoing &&
+                (!dialogKind.isPeer || isSavedMessages)
+            ) {
                 AvatarImage(
                     modifier = Modifier
                         .align(Alignment.Bottom)
@@ -244,15 +269,28 @@ fun MessageBubble(
                                 Modifier
                             }
                         ),
-                    avatar = message.senderAvatar
-                        ?: Avatar.fromName(message.senderName ?: "Group member"),
+                    // In Saved Messages the sender is the owner, so the row
+                    // still belongs to the forward source: the avatar must be
+                    // the author's, never the reader's own picture.
+                    avatar = run {
+                        val savedAuthor = message.forwardedFromName
+                            ?.takeIf { isSavedMessages && it.isNotBlank() }
+
+                        when {
+                            savedAuthor != null -> message.forwardedFromAvatar
+                                ?: Avatar.fromName(savedAuthor)
+
+                            else -> message.senderAvatar
+                                ?: Avatar.fromName(message.senderName ?: "Group member")
+                        }
+                    },
                     size = 40.dp
                 )
             }
 
             Box(
                 modifier = Modifier
-                    .widthIn(max = maxBubbleWidth)
+                    .widthIn(max = bubbleMaxWidth)
                     .onGloballyPositioned { coordinates ->
                         bubbleBounds = coordinates.boundsInWindow()
                     }
@@ -352,7 +390,6 @@ fun MessageBubble(
                                 }
                             }
                         }
-                        
                         Column(
                             modifier = Modifier
                                 .padding(
@@ -387,12 +424,18 @@ fun MessageBubble(
                                 ?.takeIf { it.isNotBlank() }
                                 ?.let { name ->
                                     isSenderNameShown = true
-                                    val labelColor = if (message.isOutgoing) {
+
+                                    // Bare media has a transparent bubble, so
+                                    // the plate keeps a surface of its own:
+                                    // plain text on the wallpaper is
+                                    // unreadable and looks like an artifact.
+                                    val onArtwork = isMediaOnly
+                                    val labelColor = if (message.isOutgoing && !onArtwork) {
                                         MaterialTheme.colorScheme.onPrimary
                                     } else {
                                         MaterialTheme.colorScheme.secondary
                                     }
-                                    val nameColor = if (message.isOutgoing) {
+                                    val nameColor = if (message.isOutgoing && !onArtwork) {
                                         MaterialTheme.colorScheme.onPrimary
                                     } else {
                                         MaterialTheme.colorScheme.primary
@@ -400,7 +443,29 @@ fun MessageBubble(
 
                                     Row(
                                         modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
+                                            // The plate spans the bubble
+                                            // above the artwork and hugs the
+                                            // side the message is aligned
+                                            // to, instead of squeezing the
+                                            // picture beside it.
+                                            .align(
+                                                if (message.isOutgoing) {
+                                                    Alignment.End
+                                                } else {
+                                                    Alignment.Start
+                                                }
+                                            )
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .then(
+                                                if (onArtwork) {
+                                                    Modifier.background(
+                                                        MaterialTheme.colorScheme.surfaceContainer
+                                                            .copy(alpha = 0.78f)
+                                                    )
+                                                } else {
+                                                    Modifier
+                                                }
+                                            )
                                             .then(
                                                 if (onOpenForwardedSource != null) {
                                                     Modifier.clickable(
@@ -410,7 +475,14 @@ fun MessageBubble(
                                                     Modifier
                                                 }
                                             )
-                                            .padding(end = 4.dp),
+                                            .padding(
+                                                horizontal = if (onArtwork) 6.dp else 0.dp,
+                                                vertical = if (onArtwork) 4.dp else 0.dp
+                                            )
+                                            .padding(
+                                                end = 4.dp,
+                                                top = if (onArtwork) 6.dp else 0.dp
+                                            ),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
@@ -489,13 +561,62 @@ fun MessageBubble(
                             }
 
                             if (isMediaOnly && mediaContent != null) {
-                                Box {
-                                    mediaContent()
+                                // Reactions never sit on top of the artwork: as
+                                // soon as the message has any, the whole footer
+                                // (chips and time) moves under it, so nothing
+                                // covers the picture and an incoming message
+                                // keeps its chips on the leading edge.
+                                val footerBelowArtwork = message.reactions.isNotEmpty()
 
-                                    if(message.reactions.isEmpty()) {
+                                Column(
+                                    // The bubble shrinks to the artwork; a
+                                    // stretched bubble used to pull the footer
+                                    // and the reactions away from a sticker.
+                                    horizontalAlignment = if (message.isOutgoing) {
+                                        Alignment.End
+                                    } else {
+                                        Alignment.Start
+                                    }
+                                ) {
+                                    Box(
+                                        modifier = Modifier.mediaActionMenu(
+                                            onOpenActionMenu?.let { open ->
+                                                { open(message, bubbleBounds) }
+                                            }
+                                        )
+                                    ) {
+                                        mediaContent()
+
+                                        // Telegram draws the time on the
+                                        // artwork itself, stickers included,
+                                        // so the badge carries only the time.
+                                        if (!footerBelowArtwork) {
+                                            MessageFooter(
+                                                message = message,
+                                                onMedia = true,
+                                                showReactions = false,
+                                                isChannel = dialogKind == DialogKind.Channel,
+                                                customEmojiData = customEmojiData,
+                                                customEmojiAdaptive = customEmojiAdaptive,
+                                                session = session,
+                                                onReaction = onReaction,
+                                                onShowReactions = onShowReactions,
+                                                onRetrySend = onRetrySend,
+                                                modifier = Modifier
+                                                    .align(Alignment.BottomEnd)
+                                                    .padding(4.dp)
+                                            )
+                                        }
+                                    }
+
+                                    if (footerBelowArtwork) {
+                                        // Chips first, then the time, flush
+                                        // with the artwork's leading edge for
+                                        // an incoming message.
                                         MessageFooter(
                                             message = message,
                                             onMedia = true,
+                                            showReactions = true,
                                             isChannel = dialogKind == DialogKind.Channel,
                                             customEmojiData = customEmojiData,
                                             customEmojiAdaptive = customEmojiAdaptive,
@@ -503,15 +624,7 @@ fun MessageBubble(
                                             onReaction = onReaction,
                                             onShowReactions = onShowReactions,
                                             onRetrySend = onRetrySend,
-                                            modifier = Modifier
-                                                .align(Alignment.BottomEnd)
-                                                .then(
-                                                    if (message.reactions.isNotEmpty()) {
-                                                        Modifier.fillMaxWidth()
-                                                    } else {
-                                                        Modifier
-                                                    }
-                                                ).padding(4.dp)
+                                            modifier = Modifier.padding(top = 4.dp)
                                         )
                                     }
                                 }
@@ -520,7 +633,21 @@ fun MessageBubble(
                                     Spacer(Modifier.height(4.dp))
                                 }
 
-                                Box(Modifier.align(if(message.isOutgoing) Alignment.End else Alignment.Start)) {
+                                Box(
+                                    modifier = Modifier
+                                        .align(
+                                            if (message.isOutgoing) {
+                                                Alignment.End
+                                            } else {
+                                                Alignment.Start
+                                            }
+                                        )
+                                        .mediaActionMenu(
+                                            onOpenActionMenu?.let { open ->
+                                                { open(message, bubbleBounds) }
+                                            }
+                                        )
+                                ) {
                                     mediaContent?.invoke()
                                 }
 
@@ -548,7 +675,8 @@ fun MessageBubble(
                             message.linkPreview?.takeIf { it.showAboveText }?.let { preview ->
                                 LinkPreviewCard(
                                     preview = preview,
-                                    modifier = Modifier.padding(bottom = 4.dp)
+                                    modifier = Modifier.padding(bottom = 4.dp),
+                                    isOutgoing = message.isOutgoing
                                 )
                             }
 
@@ -606,18 +734,12 @@ fun MessageBubble(
                                         } else {
                                             null
                                         },
-                                        trailingContent = if (isFooterInline) {
-                                            {
-                                                MessageStatusRow(
-                                                    modifier = Modifier.padding(start = 6.dp),
-                                                    message = message,
-                                                    isChannel = dialogKind == DialogKind.Channel,
-                                                    onRetrySend = onRetrySend
-                                                )
-                                            }
-                                        } else {
-                                            null
-                                        }
+                                        // The time never rides along inside
+                                        // the text: a wrapped line left it in
+                                        // the middle of the bubble. It is drawn
+                                        // below the content, against the right
+                                        // edge of the message.
+                                        trailingContent = null
                                     )
                                 }
                             }
@@ -625,7 +747,8 @@ fun MessageBubble(
                             message.linkPreview?.takeIf { !it.showAboveText }?.let { preview ->
                                 LinkPreviewCard(
                                     preview = preview,
-                                    modifier = Modifier.padding(top = 4.dp)
+                                    modifier = Modifier.padding(top = 4.dp),
+                                    isOutgoing = message.isOutgoing
                                 )
                             }
 
@@ -639,7 +762,7 @@ fun MessageBubble(
                                 onOpenInvoice = onOpenInvoice
                             )
 
-                            if (!isMediaOnly && !isFooterInline) {
+                            if (!isMediaOnly) {
                                 MessageFooter(
                                     message = message,
                                     isChannel = dialogKind == DialogKind.Channel,
@@ -650,32 +773,33 @@ fun MessageBubble(
                                     onShowReactions = onShowReactions,
                                     onRetrySend = onRetrySend,
                                     modifier = Modifier
-                                        .align(Alignment.End)
-                                        .then(
-                                            if (message.reactions.isNotEmpty()) {
-                                                Modifier.fillMaxWidth()
+                                        .align(
+                                            // Chips of an incoming message with
+                                            // reactions hug its leading edge
+                                            // instead of the trailing one.
+                                            if (
+                                                message.reactions.isNotEmpty() &&
+                                                mediaContent != null &&
+                                                !message.isOutgoing
+                                            ) {
+                                                Alignment.Start
                                             } else {
-                                                Modifier
+                                                Alignment.End
                                             }
                                         )
-                                )
-                            }
-                            
-                            if(isMediaOnly && message.reactions.isNotEmpty()) {
-                                MessageFooter(
-                                    message = message,
-                                    onMedia = true,
-                                    isChannel = dialogKind == DialogKind.Channel,
-                                    customEmojiData = customEmojiData,
-                                    customEmojiAdaptive = customEmojiAdaptive,
-                                    session = session,
-                                    onReaction = onReaction,
-                                    onShowReactions = onShowReactions,
-                                    onRetrySend = onRetrySend,
-                                    modifier = Modifier
-                                        .align(Alignment.End)
                                         .then(
-                                            if (message.reactions.isNotEmpty()) {
+                                            // A text footer with reactions spans
+                                            // the bubble in both directions: the
+                                            // reactions sit on the left and the
+                                            // time on the right, never glued
+                                            // together. A media bubble already
+                                            // has its width from the artwork, and
+                                            // stretching the footer would leave a
+                                            // strip beside the picture.
+                                            if (
+                                                message.reactions.isNotEmpty() &&
+                                                mediaContent == null
+                                            ) {
                                                 Modifier.fillMaxWidth()
                                             } else {
                                                 Modifier
@@ -735,4 +859,69 @@ fun MessageBubble(
         }
     }
 
+}
+
+/**
+ * Opens the message actions from a long press on the artwork. A tap still
+ * opens the viewer and a drag still seeks the waveform: the detector only
+ * reads the initial pass, so it never takes those gestures away. Without it a
+ * photo, an album, a sticker or a video had no way to be replied to, reacted
+ * to, forwarded or deleted - the artwork swallowed every press.
+ */
+private fun Modifier.mediaActionMenu(onOpen: (() -> Unit)?): Modifier {
+    if (onOpen == null) return this
+
+    return pointerInput(onOpen) {
+        awaitEachGesture {
+            val down = awaitFirstDown(
+                requireUnconsumed = false,
+                pass = PointerEventPass.Initial
+            )
+
+            // The press is a long one only if the timer runs out while the
+            // finger is still down and has not moved - a drag or a swipe
+            // therefore cancels it.
+            val releasedEarly = withTimeoutOrNull(
+                viewConfiguration.longPressTimeoutMillis
+            ) {
+                var change = awaitPointerEvent(PointerEventPass.Initial)
+                    .changes
+                    .firstOrNull { it.id == down.id }
+
+                while (change != null && change.pressed) {
+                    if (
+                        (change.position - down.position).getDistance() >
+                        viewConfiguration.touchSlop
+                    ) {
+                        return@withTimeoutOrNull true
+                    }
+
+                    change = awaitPointerEvent(PointerEventPass.Initial)
+                        .changes
+                        .firstOrNull { it.id == down.id }
+                }
+
+                true
+            }
+
+            if (releasedEarly != null) return@awaitEachGesture
+
+            onOpen()
+
+            // The release after the long press is consumed, so the artwork
+            // does not open behind the menu that just appeared.
+            var change = awaitPointerEvent(PointerEventPass.Initial)
+                .changes
+                .firstOrNull { it.id == down.id }
+
+            while (change != null && change.pressed) {
+                change.consume()
+                change = awaitPointerEvent(PointerEventPass.Initial)
+                    .changes
+                    .firstOrNull { it.id == down.id }
+            }
+
+            change?.consume()
+        }
+    }
 }

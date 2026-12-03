@@ -24,13 +24,14 @@ import com.mrboomdev.scrollix.features.dialog.message.MessageFileCard
 import com.mrboomdev.scrollix.features.dialog.message.ReplyMediaThumbnail
 import com.mrboomdev.scrollix.features.dialog.message.messageDate
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadNewerMessages
+import com.mrboomdev.scrollix.features.dialog.viewmodel.loadGapPages
 import com.mrboomdev.scrollix.features.dialog.viewmodel.messageLink
+import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
 import com.mrboomdev.scrollix.features.dialog.viewmodel.startEditing
 import com.mrboomdev.scrollix.features.dialog.viewmodel.toggleTranslation
 import com.mrboomdev.scrollix.features.home.key
+import com.mrboomdev.scrollix.systemReduceMotion
 import com.mrboomdev.scrollix.ui.components.EmptyState
-import com.mrboomdev.scrollix.ui.components.LoadingContent
 import com.mrboomdev.scrollix.ui.components.MediaViewer
 import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
@@ -58,10 +59,12 @@ import androidx.compose.foundation.text.input.clearText
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
@@ -112,6 +115,12 @@ internal fun ColumnScope.DialogMessageArea(
     onOpenActionMenu: (ChatMessage, Rect) -> Unit,
     composer: @Composable BoxScope.() -> Unit = {},
 ) = with(ui) {
+    // The cached window stays readable without a connection; the banner
+    // disappears on its own once the session reports it is back online.
+    if (!isConnected && messages.isNotEmpty()) {
+        OfflineMessagesBanner()
+    }
+
     val clipboard = LocalClipboardManager.current
 
     // Search results and the history share the bubbles; the query is only
@@ -124,58 +133,159 @@ internal fun ColumnScope.DialogMessageArea(
                         .fillMaxWidth()
                         .weight(1f)
                 ) {
-                    // The undiscovered row loads the next page of the gap as
-                    // soon as it becomes visible, so scrolling into it pages
-                    // the middle lazily instead of fetching the whole chat.
+                    // The gap fills itself before it becomes visible: within
+                    // roughly one screen of the boundary the next pages load
+                    // by themselves, so the user never taps a row or waits.
+                    var gapError by remember(providerDialogId) {
+                        mutableStateOf<String?>(null)
+                    }
+
+                    val requestGap: suspend () -> Unit = {
+                        if (!isLoadingGap) {
+                            isLoadingGap = true
+                            gapError = null
+
+                            try {
+                                loadGapPages(providerDialogId)
+                                    .exceptionOrNull()
+                                    ?.let { error ->
+                                        gapError = error.message ?: "Failed to load messages"
+                                    }
+                            } finally {
+                                isLoadingGap = false
+                            }
+                        }
+                    }
+
                     LaunchedEffect(
                         providerDialogId,
                         history.hasUnloadedGap,
-                        history.messages.size,
-                        history.newerMessages.size,
+                        visibleMessages.size,
                         messageListState.isReady,
                         gapRowId
                     ) {
-                        val gapId = gapRowId ?: return@LaunchedEffect
-                        if (!history.hasUnloadedGap || !messageListState.isReady) {
+                        val gapIndex = visibleMessages.lastIndex
+                        if (
+                            !history.hasUnloadedGap ||
+                            !messageListState.isReady ||
+                            gapIndex < 0 ||
+                            // Search results are a different list; paging the
+                            // history behind them would be wasted requests.
+                            searchQuery.text.isNotBlank()
+                        ) {
                             return@LaunchedEffect
                         }
 
                         snapshotFlow {
-                            messageListState.listState.layoutInfo.visibleItemsInfo.any { info ->
-                                info.key == gapId
-                            }
+                            val lastVisible = listState.layoutInfo.visibleItemsInfo
+                                .lastOrNull()
+                                ?.index
+                                ?: return@snapshotFlow false
+
+                            DialogViewportRules.shouldPrefetchGap(lastVisible, gapIndex)
                         }
                             .distinctUntilChanged()
-                            .collect { visible ->
-                                if (!visible || isLoadingGap) return@collect
-
-                                isLoadingGap = true
-
-                                try {
-                                    session?.loadNewerMessages(providerDialogId)
-                                } finally {
-                                    isLoadingGap = false
-                                }
+                            .collect { near ->
+                                if (near) requestGap()
                             }
                     }
 
-                    // The composer grows after its first measurement (a reply
-                    // banner, the emoji picker, the keyboard inset). Re-anchor
-                    // to the newest row so the chat does not end above the
-                    // bottom when that happens.
-                    LaunchedEffect(composerInset, messageListState.isReady) {
+                    // The composer reports its height on its first layout, and
+                    // that height is the list's bottom padding. Revealing the
+                    // history before the inset is known lays it out against the
+                    // window edge and then snaps every message up once the real
+                    // padding arrives; the skeleton covers that one frame.
+                    var isComposerMeasured by remember(providerDialogId) {
+                        mutableStateOf(composerInset > 0.dp)
+                    }
+
+                    LaunchedEffect(composerInset) {
+                        if (composerInset > 0.dp) isComposerMeasured = true
+                    }
+
+                    // The rows are revealed one frame after the list has landed
+                    // on its restored row. Composing the list first, scrolling it
+                    // on the next pass, and decoding its media afterwards is
+                    // what showed messages flying across the screen for the
+                    // first half second of a newly opened dialog.
+                    var isListRevealed by remember(providerDialogId) {
+                        mutableStateOf(false)
+                    }
+
+                    LaunchedEffect(
+                        providerDialogId,
+                        messageListState.isReady,
+                        isComposerMeasured,
+                        history.isLoadingInitial
+                    ) {
                         if (!messageListState.isReady) return@LaunchedEffect
-                        if (!messageListState.isAtBottom) return@LaunchedEffect
+                        if (!isComposerMeasured || history.isLoadingInitial) {
+                            return@LaunchedEffect
+                        }
 
                         withFrameNanos { }
+                        withFrameNanos { }
+                        isListRevealed = true
 
-                        val last = listState.layoutInfo.totalItemsCount - 1
-                        if (last >= 0) listState.scrollToItem(last, Int.MAX_VALUE)
+                        // Only now is the anchor on screen for real. Every
+                        // saved position before this frame was a guess of the
+                        // landing, which reopened the chat elsewhere.
+                        messageListState.enablePositionTracking()
+                    }
+
+                    // Rows that belong at the bottom are pinned there before
+                    // layout, never after it. A scroll applied a frame later is
+                    // what made a freshly opened chat jump, and an index-only
+                    // scroll left the newest message alone at the top of the
+                    // viewport after a jump to the newest one.
+                    var handledPinRequest by remember(providerDialogId) { mutableStateOf(0) }
+
+                    // Read in composition so a queued landing always triggers
+                    // a pass, even when nothing else changed.
+                    val pinRequest = messageListState.bottomPinRequest
+
+                    SideEffect {
+                        // The search list is a different list with different
+                        // rows; the history's bottom says nothing about it.
+                        if (searchQuery.text.isNotBlank()) return@SideEffect
+
+                        // While the list is still landing on its restored
+                        // anchor, pinning it to the bottom would move the
+                        // viewport and save that wrong anchor instead.
+                        if (!messageListState.isReady || !isListRevealed) {
+                            return@SideEffect
+                        }
+
+                        // Only a landing that was actually requested may
+                        // move the viewport; rows appearing under a reader
+                        // who scrolled up must not pull them back down.
+                        if (!DialogViewportRules.shouldPinNewest(
+                                requested = pinRequest != handledPinRequest,
+                                hasRows = visibleMessages.isNotEmpty()
+                            )
+                        ) {
+                            return@SideEffect
+                        }
+
+                        handledPinRequest = pinRequest
+
+                        listState.requestScrollToItem(
+                            visibleMessages.lastIndex,
+                            Int.MAX_VALUE
+                        )
                     }
 
                     Box(modifier = Modifier.fillMaxSize()) {
                     when {
-                        history.isLoadingInitial -> SkeletonList(
+                        // The list is revealed only after it has been scrolled
+                        // to its restored anchor, so it never flashes the wrong
+                        // part of the history while switching dialogs. An empty
+                        // history must not announce "No messages yet" before
+                        // the first page has even arrived.
+                        history.isLoadingInitial ||
+                            !messageListState.isReady ||
+                            !isComposerMeasured ||
+                            !isListRevealed -> SkeletonList(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .align(Alignment.TopCenter)
@@ -198,16 +308,6 @@ internal fun ColumnScope.DialogMessageArea(
                             icon = chat_bubble_icon
                         )
 
-                        // The list is revealed only after it has been scrolled
-                        // to its restored anchor, so it never flashes the wrong
-                        // part of the history while switching dialogs.
-                        !messageListState.isReady -> {
-                            LoadingContent(
-                                modifier = Modifier.align(Alignment.Center),
-                                text = "Restoring position..."
-                            )
-                        }
-
                         else -> {
                             LazyColumn(
                                 modifier = Modifier.fillMaxSize(),
@@ -220,29 +320,38 @@ internal fun ColumnScope.DialogMessageArea(
                                     // it from touching the floating composer.
                                     bottom = composerInset + 8.dp
                                 ),
-                                verticalArrangement = Arrangement.spacedBy(2.dp)
+                                // A chat with one or two messages sits on the
+                                // composer instead of hanging in the empty
+                                // space above it, like every Telegram client.
+                                // `spacedBy` carries the row spacing, which the
+                                // list needs for the scroll math; a hand-rolled
+                                // arrangement without it lost the gaps and made
+                                // the list claim it could not scroll.
+                                verticalArrangement = Arrangement.spacedBy(
+                                    MessageRowSpacing,
+                                    Alignment.Bottom
+                                )
                             ) {
                                 itemsIndexed(
                                     items = visibleMessages,
-                                    key = { _, it -> it.rowId }
+                                    key = { _, it -> it.rowId },
+                                    // Rows of one kind reuse their composition
+                                    // slots instead of being compared with the
+                                    // other kinds when the window shifts.
+                                    contentType = { _, message ->
+                                        when {
+                                            message.messageId == UndiscoveredMessagesMessageId -> "gap"
+                                            message.media != null -> "media"
+                                            else -> "text"
+                                        }
+                                    }
                                 ) { index, message ->
                                     if (message.messageId == UndiscoveredMessagesMessageId) {
-                                        UndiscoveredMessagesRow(
+                                        GapLoadingRow(
                                             isLoading = isLoadingGap,
-                                            onClick = {
-                                                if (!isLoadingGap) {
-                                                    scope.launch {
-                                                        isLoadingGap = true
-
-                                                        try {
-                                                            session?.loadNewerMessages(
-                                                                providerDialogId
-                                                            )
-                                                        } finally {
-                                                            isLoadingGap = false
-                                                        }
-                                                    }
-                                                }
+                                            error = gapError,
+                                            onRetry = {
+                                                scope.launch { requestGap() }
                                             }
                                         )
                                         return@itemsIndexed
@@ -270,7 +379,7 @@ internal fun ColumnScope.DialogMessageArea(
                                         messageDate(it.timestamp)
                                     }
                                     val shouldAnimate =
-                                        !settings.reduceMotion &&
+                                        !systemReduceMotion() &&
                                             message.messageId in locallySentMessageIds &&
                                             message.messageId == visibleMessages.lastOrNull()?.messageId &&
                                             message.messageId !in animatedMessageIds
@@ -320,6 +429,7 @@ internal fun ColumnScope.DialogMessageArea(
                                         val bubbleContent: @Composable () -> Unit = {
                                         MessageBubble(
                                             dialogKind = dialog?.kind ?: DialogKind.Direct,
+                                            isSavedMessages = dialog?.isSavedMessages == true,
                                             message = message,
                                             mediaContent = mediaContent,
                                             richMedia = { richBlockMedia ->
@@ -395,8 +505,9 @@ internal fun ColumnScope.DialogMessageArea(
                                             },
                                             onForward = if (message.canBeForwarded) {
                                                 {
-                                                    forwardingMessageIds =
+                                                    ui.openForwardPicker(
                                                         message.allMessageIds.toLongArray()
+                                                    )
                                                 }
                                             } else {
                                                 null
@@ -633,11 +744,18 @@ internal fun ColumnScope.DialogMessageArea(
                         !messageListState.hasNewMessages &&
                         !isUnreadAnchorVisible
 
+                    if (messageListState.isJumpingToFirst) {
+                        FirstMessageJumpOverlay(
+                            onCancel = { messageListState.cancelFirstMessageJump() }
+                        )
+                    }
+
                     MessageListOverlays(
                         isLoadingMore = history.isLoadingOlder,
                         showNewMessages = messageListState.hasNewMessages,
                         showUnreadJump = showUnreadJump,
                         isAtBottom = messageListState.isAtBottom,
+                        isListReady = messageListState.isReady && isListRevealed,
                         bottomInset = composerInset,
                         onScrollToUnread = {
                             unreadJumpDismissed = true
@@ -668,3 +786,6 @@ internal fun ColumnScope.DialogMessageArea(
                 }
         }
 }
+
+/** Space between two message rows, including the date pills. */
+private val MessageRowSpacing = 2.dp

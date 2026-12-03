@@ -71,16 +71,26 @@ internal fun MessageFooter(
     onReaction: ((MessageReactionOption) -> Unit)? = null,
     /** Opens the list of accounts behind a reaction; long-press on a chip. */
     onShowReactions: ((MessageReactionInfo) -> Unit)? = null,
-    onRetrySend: (() -> Unit)? = null
+    onRetrySend: (() -> Unit)? = null,
+    /** False when the reactions are drawn separately, under the artwork. */
+    showReactions: Boolean = true
 ) {
+    val hasReactions = showReactions && message.reactions.isNotEmpty()
+
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(2.dp, if (message.reactions.isNotEmpty()) {
-            Alignment.Start
-        } else Alignment.End),
+        // `SpaceBetween` spreads the reactions and the time only when the
+        // caller gives the footer the bubble width. A weight spacer here made
+        // every media bubble as wide as the chat, which pushed the time away
+        // from the artwork.
+        horizontalArrangement = if (hasReactions) {
+            Arrangement.SpaceBetween
+        } else {
+            Arrangement.spacedBy(2.dp, Alignment.End)
+        },
         verticalAlignment = Alignment.Bottom
     ) {
-        if (message.reactions.isNotEmpty()) {
+        if (hasReactions) {
             MessageReactionsRow(
                 modifier = Modifier.padding(top = 4.dp),
                 reactions = message.reactions,
@@ -95,13 +105,15 @@ internal fun MessageFooter(
             )
         }
         
-        Spacer(Modifier.weight(1f))
-
         MessageStatusRow(
             message = message,
             onMedia = onMedia,
             isChannel = isChannel,
-            onRetrySend = onRetrySend
+            onRetrySend = onRetrySend,
+            // The chips have a filled background of their own, so a tight
+            // footer (under an artwork) needs a gap before the time instead
+            // of gluing the two together.
+            modifier = if (hasReactions) Modifier.padding(start = 6.dp) else Modifier
         )
     }
 }
@@ -414,9 +426,20 @@ internal fun MessageStatusRow(
 @Composable
 internal fun LinkPreviewCard(
     preview: MessageLinkPreview,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isOutgoing: Boolean = false
 ) {
     val uriHandler = LocalUriHandler.current
+    val contentColor = if (isOutgoing) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+    val secondaryColor = if (isOutgoing) {
+        MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.72f)
+    } else {
+        MaterialTheme.colorScheme.secondary
+    }
 
     Surface(
         // Sizing the card by its content, not by `fillMaxWidth`, keeps it
@@ -434,7 +457,13 @@ internal fun LinkPreviewCard(
                 }
             },
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        // The card sits inside the bubble, so it is a tint of that bubble
+        // rather than a separate high-contrast panel.
+        color = if (isOutgoing) {
+            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.10f)
+        } else {
+            MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
+        }
     ) {
         Column(modifier = Modifier.padding(10.dp)) {
             val source = preview.siteName.ifBlank { preview.displayUrl }
@@ -443,7 +472,7 @@ internal fun LinkPreviewCard(
                 Text(
                     text = source,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = contentColor,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -454,6 +483,7 @@ internal fun LinkPreviewCard(
                     modifier = Modifier.padding(top = 2.dp),
                     text = preview.title,
                     style = MaterialTheme.typography.titleSmall,
+                    color = contentColor,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -464,7 +494,7 @@ internal fun LinkPreviewCard(
                     modifier = Modifier.padding(top = 2.dp),
                     text = preview.description,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.secondary,
+                    color = secondaryColor,
                     maxLines = 3,
                     overflow = TextOverflow.Ellipsis
                 )

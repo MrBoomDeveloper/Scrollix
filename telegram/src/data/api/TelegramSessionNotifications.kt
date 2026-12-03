@@ -289,7 +289,7 @@ internal suspend fun TelegramSession.loadTopicMessagesImpl(providerDialogId: Str
 
         // TDLib returns newest first; the chat UI renders oldest first.
         Result.success(
-            result.messages.filterNotNull().map(::mapMessage).asReversed()
+            mapMessages(result.messages.filterNotNull()).asReversed()
         )
     } catch (exception: CancellationException) {
         throw exception

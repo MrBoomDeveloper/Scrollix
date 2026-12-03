@@ -14,13 +14,16 @@ import com.mrboomdev.scrollix.data.outbox.OutboxEntryKind
 import com.mrboomdev.scrollix.data.outbox.OutboxEntryState
 import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.features.dialog.ScrollRequest
 import com.mrboomdev.scrollix.features.dialog.WallpaperImageCache
+import com.mrboomdev.scrollix.features.dialog.bots.loadBotCommands
 import com.mrboomdev.scrollix.features.dialog.search.SearchPageSize
 import com.mrboomdev.scrollix.features.dialog.search.filteredSearchResults
 import com.mrboomdev.scrollix.features.dialog.translateNewMessages
 import com.mrboomdev.scrollix.ui.components.decodeImageBitmap
+import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.graphics.ImageBitmap
@@ -30,6 +33,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.time.Duration.Companion.milliseconds
 
 /**
@@ -69,6 +73,25 @@ internal fun DialogScreenViewModel.observe() {
         currentSession.isConnected.collect { connected ->
             isConnected = connected
             refreshHeaderStatus()
+
+            // TDLib rejects every call until it has its parameters. A chat
+            // opened right after a restart used to ask for the pin too early,
+            // the request failed with "Initialization parameters are
+            // needed" and the banner stayed empty forever.
+            if (connected) {
+                viewModelScope.launch {
+                    currentSession.loadPinnedMessageId(providerDialogId)
+                    resolvePinnedMessage()
+                }
+
+                loadBotCommands()
+                markNewestRead()
+            }
+
+            // A first page requested while the session was still connecting
+            // can fail for good. The first successful connection is the
+            // moment to ask again instead of leaving the chat empty.
+            if (connected && initialLoadFailed) reloadInitialMessages()
         }
     }
 
@@ -115,28 +138,88 @@ internal fun DialogScreenViewModel.observe() {
 
 /** Loads the chat once the screen is on stage. */
 internal fun DialogScreenViewModel.begin() {
+    // The screen calls this on every entry: a return from a profile, a jump
+    // back from search, a recomposition after an overlay. Reloading the
+    // window each time replaced the pages that were already loaded around the
+    // reader's position and looked like the dialog reset itself.
+    if (hasBegun) return
+    hasBegun = true
+
     val currentSession = session
 
     if (currentSession == null) {
         error = "Account session not found"
         history = history.copy(isLoadingInitial = false)
         draftRestored = true
+        NoticeCenter.error("Account session not found")
         return
     }
 
     error = null
 
-    viewModelScope.launch {
-        currentSession.loadMessages(providerDialogId)
-            .onFailure { error = it.message ?: "Failed to load messages" }
-    }
+    reloadInitialMessages()
 
-    viewModelScope.launch {
-        currentSession.loadPinnedMessageId(providerDialogId)
+    // The pin is read once the session is connected; asking for it here
+    // failed with "Initialization parameters are needed" after a restart.
+    if (currentSession.isConnected.value) {
+        viewModelScope.launch {
+            currentSession.loadPinnedMessageId(providerDialogId)
+        }
     }
 
     restoreDraft()
     resolvePinnedMessage()
+}
+
+/**
+ * Loads the page the chat opens on: the saved anchor for a chat that was left
+ * in the middle, the newest page otherwise. It also serves as the retry of a
+ * failed first load, so a chat can never sit on a skeleton with no way to ask
+ * again.
+ */
+internal fun DialogScreenViewModel.reloadInitialMessages() {
+    val currentSession = session ?: return
+
+    initialLoadJob?.cancel()
+
+    // A chat that was left in the middle has to sync the same range: the
+    // cached page is already on screen and the server replaces it in place.
+    val savedPosition = DialogScrollPositionStore.get(accountId, providerDialogId)
+
+    initialLoadJob = viewModelScope.launch {
+        initialLoadFailed = false
+
+        val result: Result<Boolean> = withTimeoutOrNull(InitialLoadTimeoutMillis) {
+            if (savedPosition != null && !savedPosition.atBottom) {
+                currentSession.loadMessagesAround(
+                    providerDialogId,
+                    savedPosition.anchorMessageId
+                )
+            } else {
+                currentSession.loadMessages(providerDialogId).map { true }
+            }
+        } ?: Result.failure(IllegalStateException("Loading messages took too long"))
+
+        val failure = result.exceptionOrNull() ?: return@launch
+
+        // A request that failed or never answered must not leave the screen
+        // behind a skeleton forever, and the retry has to be one tap away.
+        initialLoadFailed = true
+        history = history.copy(isLoadingInitial = false)
+        error = failure.message ?: "Failed to load messages"
+
+        NoticeCenter.error(
+            message = failure.message ?: "Failed to load messages",
+            retry = { reloadInitialMessages() }
+        )
+    }
+}
+
+/** Surfaces a message-list failure to the user; it used to be swallowed. */
+internal fun DialogScreenViewModel.reportError(throwable: Throwable) {
+    val message = throwable.message ?: "Failed to load messages"
+    error = message
+    NoticeCenter.error(message)
 }
 
 internal fun DialogScreenViewModel.applyHistory(loaded: MessageHistory) {
@@ -183,10 +266,14 @@ internal fun DialogScreenViewModel.recomputeDerived() {
     // While the middle is undiscovered the far end is not rendered at all, so a
     // scroll can never jump over the unloaded range into loaded messages.
     // Filling the gap lazily merges the tail back in order.
+    // A page boundary or an optimistic send can contribute the same row twice;
+    // LazyColumn rejects duplicate keys, so the displayed list is deduplicated
+    // by its stable identity.
     displayMessages = if (gap != null) {
-        head + gap
+        (head + gap).distinctBy { message -> message.rowId }
     } else {
-        head + (currentHistory.newerMessages + pendingMessages).groupMessageAlbums()
+        (head + (currentHistory.newerMessages + pendingMessages).groupMessageAlbums())
+            .distinctBy { message -> message.rowId }
     }
 
     threadRailItems = (currentHistory.messages + currentHistory.newerMessages)
@@ -321,6 +408,11 @@ internal fun DialogScreenViewModel.resolvePinnedMessage() {
 
 internal fun DialogScreenViewModel.markNewestRead() {
     if (messages.isEmpty()) return
+
+    // A chat seeded from the cache opens before TDLib has its parameters,
+    // and the read request then failed with "Initialization parameters are
+    // needed". It is sent once the session reports a connection instead.
+    if (!isConnected) return
 
     val newest = messages.lastOrNull()?.messageId ?: return
     if (newest == lastMarkedReadId) return
@@ -578,6 +670,34 @@ internal suspend fun DialogScreenViewModel.loadLatest(): Result<Unit> {
 
 internal suspend fun DialogScreenViewModel.loadNewerMessages(): Result<Boolean>? {
     return session?.loadNewerMessages(providerDialogId)
+}
+
+/**
+ * How long the first page may take. TDLib queues a request while it is still
+ * connecting, so without a bound a chat can wait on a skeleton forever.
+ */
+private const val InitialLoadTimeoutMillis = 20_000L
+
+/**
+ * Fills the undiscovered range before the list reaches it. The loop stops as
+ * soon as the gap closes, a page makes no progress or [maxPages] were fetched,
+ * so a huge chat cannot turn one scroll into hundreds of requests.
+ */
+internal suspend fun DialogScreenViewModel.loadGapPages(
+    providerDialogId: String,
+    maxPages: Int = 5
+): Result<Unit> {
+    repeat(maxPages) {
+        if (!history.hasUnloadedGap) return Result.success(Unit)
+
+        val result = session?.loadNewerMessages(providerDialogId)
+            ?: return Result.failure(IllegalStateException("Account session not found"))
+
+        result.exceptionOrNull()?.let { throwable -> return Result.failure(throwable) }
+        if (result.getOrNull() != true) return Result.success(Unit)
+    }
+
+    return Result.success(Unit)
 }
 
 /** Hands the queued scroll intent to the screen, which owns the list. */

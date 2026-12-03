@@ -16,7 +16,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -70,6 +73,9 @@ internal fun LoginScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
+            // Login is the one route without the app's navigation bars, so it
+            // takes the full safe area and the keyboard inset itself.
+            .windowInsetsPadding(WindowInsets.safeDrawing)
             .padding(8.dp)
     ) {
         IconButton(

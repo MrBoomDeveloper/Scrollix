@@ -37,6 +37,24 @@ class AndroidPlatform : Platform {
 
 actual fun getPlatform(): Platform = AndroidPlatform()
 
+actual fun systemReduceMotion(): Boolean {
+    return runCatching {
+        val resolver = AndroidAppContext.context.contentResolver
+        val animator = Settings.Global.getFloat(
+            resolver,
+            Settings.Global.ANIMATOR_DURATION_SCALE,
+            1f
+        )
+        val transition = Settings.Global.getFloat(
+            resolver,
+            Settings.Global.TRANSITION_ANIMATION_SCALE,
+            1f
+        )
+
+        animator == 0f || transition == 0f
+    }.getOrDefault(false)
+}
+
 actual fun isDesktopPlatform(): Boolean = false
 
 actual fun tdlibDeviceModel(): String = Build.MODEL ?: "Android"

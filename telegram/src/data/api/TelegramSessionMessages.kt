@@ -1,6 +1,7 @@
 package com.mrboomdev.scrollix.data.api
 
 import dev.g000sha256.tdl.dto.FormattedText
+import com.mrboomdev.scrollix.data.storage.readFileBytes
 import dev.g000sha256.tdl.dto.InputFileLocal
 import dev.g000sha256.tdl.dto.InputMessagePoll
 import dev.g000sha256.tdl.dto.InputMessageVideoNote
@@ -118,8 +119,7 @@ internal suspend fun TelegramSession.loadMessageThreadImpl(providerDialogId: Str
                     com.mrboomdev.scrollix.data.model.ChatMessageThread(
                         chatId = info.chatId.toString(),
                         messageThreadId = info.messageThreadId,
-                        messages = info.messages
-                            .map(::mapMessage)
+                        messages = mapMessages(info.messages)
                             .sortedBy { message -> message.messageId },
                         replyCount = info.replyInfo?.replyCount ?: 0,
                         unreadCount = info.unreadMessageCount
@@ -511,14 +511,15 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
         }
 
         if (attachment.asPhoto) {
+            val dimensions = imageDimensions(attachment.path)
             InputMessagePhoto(
                 photo = InputPhoto(
                     photo = InputFileLocal(attachment.path),
                     thumbnail = null,
                     video = null,
                     addedStickerFileIds = intArrayOf(),
-                    width = 0,
-                    height = 0
+                    width = dimensions?.first ?: 0,
+                    height = dimensions?.second ?: 0
                 ),
                 caption = fileCaption,
                 showCaptionAboveMedia = false,
@@ -559,6 +560,7 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
         } else {
             when (val result = client.sendMessageAlbum(
                 chatId = chatId,
+                topicId = null,
                 replyTo = replyTo,
                 options = scheduling.sendOptions(silent = silent),
                 inputMessageContents = contents.toTypedArray()
@@ -602,7 +604,9 @@ internal suspend fun TelegramSession.forwardMessagesImpl(
         when (val result = client.forwardMessages(
             chatId = targetChatId,
             // Forum topic id 0 is the General topic; non-forum chats ignore it.
-            topicId = MessageTopicForum((targetTopicId ?: 0L).toInt()),
+            // TDLib takes null when the message lands in the chat itself;
+            // only a forum topic needs a concrete one.
+            topicId = targetTopicId?.let { topicId -> MessageTopicForum(topicId.toInt()) },
             fromChatId = fromChatId,
             messageIds = messageIds.sortedArray(),
             // TDLib copies the content instead of referencing the original
@@ -812,8 +816,21 @@ internal suspend fun TelegramSession.votePollImpl(providerDialogId: String, mess
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
     return try {
+        // TDLib answers a poll with option indices, while the message model
+        // carries opaque option ids: resolve every id to its position instead
+        // of parsing the id as a number.
+        val pollOptions = (client.getMessage(chatId, messageId) as? TdlResult.Success)
+            ?.result
+            ?.content
+            ?.let { content -> mapPoll(content) }
+            ?.options
+            .orEmpty()
+
         val numericOptionIds = IntArray(optionIds.size) { index ->
-            optionIds[index].toIntOrNull()
+            val optionId = optionIds[index]
+            pollOptions.indexOfFirst { option -> option.id == optionId }
+                .takeIf { position -> position >= 0 }
+                ?: optionId.toIntOrNull()
                 ?: return Result.failure(
                     IllegalArgumentException("Unsupported poll option id")
                 )
@@ -890,6 +907,10 @@ internal suspend fun TelegramSession.markMessagesReadImpl(providerDialogId: Stri
         client.viewMessages(
             chatId = chatId,
             messageIds = messageIds,
+            // Only the open dialog calls this, and it may run before the
+            // openChat of a freshly created window lands. With forceRead off,
+            // TDLib would ignore the call for a chat it still considers
+            // closed and the unread badge would survive the read.
             forceRead = true
         )
     } catch (exception: CancellationException) {

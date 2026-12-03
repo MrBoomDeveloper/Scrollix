@@ -27,7 +27,15 @@ data class MessageHistory(
      */
     val newerMessages: List<ChatMessage> = emptyList(),
     /** True while the middle between the two blocks is undiscovered. */
-    val hasUnloadedGap: Boolean = false
+    val hasUnloadedGap: Boolean = false,
+    /**
+     * Monotonic id of the loaded window. It grows every time the window is
+     * replaced (a jump, a jump to the beginning, a refresh that leaves a
+     * different range) and stays while pages and updates only extend it. A
+     * page that lands after the window was replaced carries a stale id and is
+     * dropped instead of being spliced into the new range.
+     */
+    val windowId: Long = 0
 ) {
     /** True when the UI should render the undiscovered-range placeholder. */
     val showsGap: Boolean

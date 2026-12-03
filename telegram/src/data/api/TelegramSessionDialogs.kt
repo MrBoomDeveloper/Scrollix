@@ -51,6 +51,64 @@ internal suspend fun TelegramSession.reorderPinnedDialogsImpl(providerDialogIds:
     }
 }
 
+/** Forgets a chat locally after the provider removed this account from it. */
+private suspend fun TelegramSession.applyChatRemoved(chatId: Long, providerDialogId: String) {
+    _chats.update { entries -> entries - chatId }
+    histories.update { entries -> entries - providerDialogId }
+    CacheStore.deleteMessages(accountId, providerDialogId)
+    emitDialogs()
+}
+
+/**
+ * Leaves a group or channel. The chat stays alive for everybody else, which is
+ * the only allowed action for members and administrators.
+ */
+internal suspend fun TelegramSession.leaveChatImpl(providerDialogId: String): Result<Unit> {
+    val chatId = providerDialogId.toLongOrNull()
+        ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
+
+    return try {
+        when (val result = client.leaveChat(chatId)) {
+            is TdlResult.Success -> {
+                applyChatRemoved(chatId, providerDialogId)
+                Result.success(Unit)
+            }
+
+            is TdlResult.Failure -> Result.failure(result.toSessionException())
+        }
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception)
+    }
+}
+
+/**
+ * Deletes a group or channel for every member. TDLib only accepts this from
+ * the owner; everybody else must use [leaveChatImpl].
+ */
+internal suspend fun TelegramSession.deleteChatForEveryoneImpl(
+    providerDialogId: String
+): Result<Unit> {
+    val chatId = providerDialogId.toLongOrNull()
+        ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
+
+    return try {
+        when (val result = client.deleteChat(chatId)) {
+            is TdlResult.Success -> {
+                applyChatRemoved(chatId, providerDialogId)
+                Result.success(Unit)
+            }
+
+            is TdlResult.Failure -> Result.failure(result.toSessionException())
+        }
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception)
+    }
+}
+
 internal suspend fun TelegramSession.deleteDialogImpl(providerDialogId: String, revoke: Boolean): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
@@ -356,8 +414,7 @@ internal suspend fun TelegramSession.loadSharedMediaImpl(providerDialogId: Strin
             filter = filter
         )) {
             is TdlResult.Success -> Result.success(
-                result.result.messages
-                    .map(::mapMessage)
+                mapMessages(result.result.messages)
                     .sortedByDescending { message -> message.messageId }
             )
 

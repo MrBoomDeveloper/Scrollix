@@ -16,11 +16,13 @@ import com.mrboomdev.scrollix.data.model.sessionExceptionFrom
 /**
  * TDLib reuses [UpdateDeleteMessages] for three cases: a permanent delete, a
  * message the current account can no longer access, and an unload of messages
- * from TDLib's memory cache after `message_unload_delay`. Only `fromCache`
- * says nothing about the server history, so removing those ids would tombstone
- * live messages for the rest of the process.
+ * from TDLib's memory cache after `message_unload_delay`. Only a permanent
+ * delete means the message is gone: an unload is sent for every idle message
+ * (so reacting to it empties the open chat before the reader's eyes), and a
+ * message that merely became inaccessible is still in the server history the
+ * window syncs from. The open window keeps such rows until it is reloaded.
  */
-internal fun UpdateDeleteMessages.affectsHistory(): Boolean = !fromCache
+internal fun UpdateDeleteMessages.affectsHistory(): Boolean = isPermanent
 
 internal suspend fun TelegramSession.handleUpdate(update: Update) {
     AppLog.protocol("telegram", "in update", update.toString())
@@ -249,7 +251,7 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
                 updateProfile(update.user)
             }
 
-            refreshMessageSenders()
+            refreshMessageSenders(update.user.id)
             emitDialogs()
         }
 
@@ -296,6 +298,8 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
             )
         }
 
+        // A cache-only unload or a temporarily inaccessible message must not
+        // touch the loaded window; see [affectsHistory].
         is UpdateDeleteMessages -> if (update.affectsHistory()) {
             removeMessages(
                 chatId = update.chatId,
@@ -311,6 +315,15 @@ internal fun TelegramSession.refreshReactionAvatars() {
     val users = _users.value
 
     histories.value.values.forEach { history ->
+        // Windows without a single reaction cannot change; skipping them keeps
+        // the pass from rebuilding every message of every open chat.
+        if (!history.anyMessage { message ->
+                message.reactions.any { reaction -> reaction.reactorIds.isNotEmpty() }
+            }
+        ) {
+            return@forEach
+        }
+
         history.mutate { message ->
             if (message.reactions.none { it.reactorIds.isNotEmpty() }) {
                 message
@@ -339,10 +352,21 @@ internal fun TelegramSession.refreshReactionAvatars() {
     }
 }
 
-internal fun TelegramSession.refreshMessageSenders() {
+internal fun TelegramSession.refreshMessageSenders(userId: Long? = null) {
     val users = _users.value
 
     histories.value.values.forEach { history ->
+        // One changed user only affects the windows showing that sender. A
+        // null id means a batch of users was loaded, so every window is due.
+        if (
+            userId != null &&
+            !history.anyMessage { message ->
+                !message.isOutgoing && message.senderId == userId
+            }
+        ) {
+            return@forEach
+        }
+
         history.mutate { message ->
             val user = if (message.isOutgoing) null else users[message.senderId]
 
@@ -398,6 +422,10 @@ internal fun TelegramSession.upsertMessage(message: Message) {
     // A scheduled message is not part of the history yet; it waits in the
     // chat's schedule queue and is opened from the scheduled-messages dialog.
     if (message.schedulingState != null) return
+
+    // Content this TDLib build cannot decode is not drawn by Telegram clients
+    // either, and it carries nothing a bubble could show.
+    if (message.content is MessageUnsupported) return
 
     val content = message.content
 
@@ -488,10 +516,14 @@ internal fun TelegramSession.upsertChat(chat: Chat) {
         is ChatTypePrivate -> requestUser(type.userId)
         is ChatTypeSupergroup -> {
             requestMemberCount(chat)
+            requestChatRole(chat)
             requestSupergroupVerification(type.supergroupId)
         }
 
-        is ChatTypeBasicGroup -> requestMemberCount(chat)
+        is ChatTypeBasicGroup -> {
+            requestMemberCount(chat)
+            requestChatRole(chat)
+        }
         else -> Unit
     }
 

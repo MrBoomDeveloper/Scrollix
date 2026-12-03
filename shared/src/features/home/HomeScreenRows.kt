@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.home
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.model.ChatRole
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
@@ -18,6 +19,8 @@ import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.keep_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
 import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
+import com.mrboomdev.scrollix.ui.icons.notifications_icon
+import com.mrboomdev.scrollix.ui.icons.notifications_off_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 
@@ -107,12 +110,14 @@ internal fun DialogPreviewText(
         modifier = modifier,
         text = dialog.preview,
         emojis = emojis,
+        formatting = dialog.previewFormatting,
         data = data,
         adaptiveEmojis = adaptive,
         style = MaterialTheme.typography.bodyMedium,
         color = MaterialTheme.colorScheme.secondary,
         maxLines = 1,
-        overflow = TextOverflow.Ellipsis
+        overflow = TextOverflow.Ellipsis,
+        spoilersPermanentlyHidden = true
     )
 }
 
@@ -173,6 +178,11 @@ internal fun DialogItem(
     var menuExpanded by remember(dialog.providerDialogId) { mutableStateOf(false) }
     var confirmDelete by remember(dialog.providerDialogId) { mutableStateOf(false) }
     var showMainWebApp by remember(dialog.providerDialogId) { mutableStateOf(false) }
+    var isMuted by remember(dialog.providerDialogId) { mutableStateOf<Boolean?>(null) }
+
+    LaunchedEffect(dialog.providerDialogId, session) {
+        isMuted = session?.isDialogMuted(dialog.providerDialogId)
+    }
 
     Box {
         Surface(
@@ -454,23 +464,65 @@ internal fun DialogItem(
                 }
             )
 
-            DropdownMenuItem(
-                leadingIcon = {
-                    Icon(
-                        imageVector = delete_icon,
-                        contentDescription = null
-                    )
-                },
+            if (isMuted != null) {
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = if (isMuted == true) {
+                                notifications_icon
+                            } else {
+                                notifications_off_icon
+                            },
+                            contentDescription = null
+                        )
+                    },
 
-                text = {
-                    Text(text = "Delete chat")
-                },
+                    text = {
+                        Text(text = if (isMuted == true) "Unmute" else "Mute")
+                    },
 
-                onClick = {
-                    menuExpanded = false
-                    confirmDelete = true
-                }
-            )
+                    onClick = {
+                        menuExpanded = false
+                        scope.launch {
+                            val muted = isMuted != true
+
+                            session?.setDialogMuted(dialog.providerDialogId, muted)
+                                ?.onSuccess { isMuted = muted }
+                                ?.onFailure { failure ->
+                                    NoticeCenter.error(
+                                        message = failure.message
+                                            ?: "Could not change notifications"
+                                    )
+                                }
+                        }
+                    }
+                )
+            }
+
+            // The owner cannot leave their own group or channel; the chat is
+            // removed only through "Delete for everyone" on the manage screen.
+            val isSharedChat = dialog.kind == DialogKind.Group ||
+                dialog.kind == DialogKind.Channel
+
+            if (!(isSharedChat && dialog.role == ChatRole.Owner)) {
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = delete_icon,
+                            contentDescription = null
+                        )
+                    },
+
+                    text = {
+                        Text(text = if (isSharedChat) "Leave chat" else "Delete chat")
+                    },
+
+                    onClick = {
+                        menuExpanded = false
+                        confirmDelete = true
+                    }
+                )
+            }
         }
     }
 
@@ -487,6 +539,8 @@ internal fun DialogItem(
         val isSharedChat = dialog.kind == DialogKind.Group ||
             dialog.kind == DialogKind.Channel
 
+        // Deleting a group or channel for everybody lives only on the
+        // management screen, behind its typed confirmation and countdown.
         ConfirmDeleteDialog(
             title = if (isSharedChat) "Leave chat" else "Delete chat",
             message = if (isSharedChat) {

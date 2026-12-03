@@ -473,6 +473,12 @@ internal fun TelegramSession.loadProfileAndChats() {
                 currentUserId = result.result.id
                 _users.update { it + (result.result.id to result.result) }
                 updateProfile(result.result)
+
+                // Telegram only materializes the Saved Messages chat once it
+                // is opened, so sending to one's own user id fails with
+                // "Chat not found". Creating it here makes the self chat
+                // exist (and appear in the list) from the first run.
+                runCatching { client.createPrivateChat(result.result.id, false) }
             }
 
             is TdlResult.Failure -> Unit

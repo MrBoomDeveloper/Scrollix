@@ -77,6 +77,10 @@ internal fun DialogScreenViewModel.showBotAnswer(answer: BotCallbackAnswer) {
 internal fun DialogScreenViewModel.loadBotCommands() {
     val currentSession = session ?: return
 
+    // Asked while the session is still starting, this fails with
+    // "Initialization parameters are needed" and the menu never arrives.
+    if (session?.isConnected?.value != true) return
+
     viewModelScope.launch {
         currentSession.loadBotCommands(providerDialogId)
             .onSuccess { loaded -> botCommands = loaded }

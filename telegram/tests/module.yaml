@@ -1,0 +1,14 @@
+product: jvm/app
+
+dependencies:
+  - //telegram
+  - //shared
+  - //provider
+  - $kotlin.serialization.json
+  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
+
+settings:
+  kotlin:
+    serialization: enabled
+  jvm:
+    mainClass: com.mrboomdev.scrollix.testing.MainKt

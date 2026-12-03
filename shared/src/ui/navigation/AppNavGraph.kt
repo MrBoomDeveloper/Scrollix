@@ -7,6 +7,8 @@ import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.notifications.NotificationCenterScreen
 import com.mrboomdev.scrollix.features.onboarding.OnboardingScreen
 import com.mrboomdev.scrollix.features.accounts.AccountManageScreen
+import com.mrboomdev.scrollix.features.chat.ChatManageScreen
+import com.mrboomdev.scrollix.features.chat.CreateChatScreen
 import com.mrboomdev.scrollix.features.accounts.AccountsScreen
 import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
 import com.mrboomdev.scrollix.features.dialog.DialogScreen
@@ -83,6 +85,11 @@ fun rememberAppEntryProvider(
                 onScanQr = onScanQr,
                 onOpenNotifications = {
                     backStack += Route.Notifications
+                },
+                onCreateChat = {
+                    ApiManager.accountState.value.activeAccountId?.let { id ->
+                        backStack += Route.CreateChat(id)
+                    }
                 },
                 onOpenDialog = { entry ->
                     backStack.openDialog(
@@ -163,6 +170,12 @@ fun rememberAppEntryProvider(
                     )
                 },
                 onOpenHashtag = { hashtag -> backStack += Route.Search(hashtag) },
+                onManageChat = {
+                    backStack += Route.ChatManage(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId
+                    )
+                },
                 onOpenDialog = { providerDialogId ->
                     backStack += Route.Dialog(
                         accountId = route.accountId,
@@ -173,6 +186,34 @@ fun rememberAppEntryProvider(
                     if (!DialogRecordingState.isActive) {
                         backStack.removeLastOrNull()
                     }
+                }
+            )
+        }
+
+        entry<Route.CreateChat> { route ->
+            CreateChatScreen(
+                accountId = route.accountId,
+                onBack = { backStack.removeLastOrNull() },
+                onCreated = { providerDialogId ->
+                    backStack -= route
+                    backStack += Route.Dialog(
+                        accountId = route.accountId,
+                        providerDialogId = providerDialogId
+                    )
+                }
+            )
+        }
+
+        entry<Route.ChatManage> { route ->
+            ChatManageScreen(
+                accountId = route.accountId,
+                providerDialogId = route.providerDialogId,
+                onBack = { backStack.removeLastOrNull() },
+                onOpenChat = { providerDialogId ->
+                    backStack += Route.Dialog(
+                        accountId = route.accountId,
+                        providerDialogId = providerDialogId
+                    )
                 }
             )
         }
@@ -354,6 +395,12 @@ fun rememberAppEntryProvider(
                     }
                 },
                 onOpenChat = openChat,
+                onManageChat = {
+                    backStack += Route.ChatManage(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId
+                    )
+                },
                 onBack = {
                     backStack.removeLastOrNull()
                 }

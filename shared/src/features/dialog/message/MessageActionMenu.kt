@@ -17,6 +17,7 @@ import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
 import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
 import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelPendingMessage
 import com.mrboomdev.scrollix.features.dialog.viewmodel.messageLink
+import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
 import com.mrboomdev.scrollix.features.dialog.viewmodel.pinMessage
 import com.mrboomdev.scrollix.features.dialog.viewmodel.requestDelete
 import com.mrboomdev.scrollix.features.dialog.viewmodel.startEditing
@@ -285,7 +286,9 @@ private fun MessageActionOverlay(
                 add(
                     OverlayAction("Forward", forward_icon) {
                         dismissThen {
-                            ui.forwardingMessageIds = message.allMessageIds.toLongArray()
+                            // The picker gets its targets when it opens; a bare
+                            // id list left it with "No chats to forward to".
+                            ui.openForwardPicker(message.allMessageIds.toLongArray())
                         }
                     }
                 )

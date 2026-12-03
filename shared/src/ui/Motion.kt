@@ -1,6 +1,6 @@
 package com.mrboomdev.scrollix.ui
 
-import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.systemReduceMotion
 
 import androidx.compose.animation.core.FiniteAnimationSpec
 import androidx.compose.animation.core.Spring
@@ -8,8 +8,6 @@ import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.IntOffset
 
@@ -42,9 +40,9 @@ class MotionTokens(val reduceMotion: Boolean) {
 
 @Composable
 fun rememberMotionTokens(): MotionTokens {
-    val settings by AppSettingsStore.state.collectAsState()
+    val reduceMotion = systemReduceMotion()
 
-    return remember(settings.reduceMotion) {
-        MotionTokens(reduceMotion = settings.reduceMotion)
+    return remember(reduceMotion) {
+        MotionTokens(reduceMotion = reduceMotion)
     }
 }

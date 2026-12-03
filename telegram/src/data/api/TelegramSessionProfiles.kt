@@ -24,6 +24,7 @@ import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.model.StickerSetInfo
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
+import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
 import com.mrboomdev.scrollix.data.provider.TelegramLinkTarget
@@ -39,7 +40,17 @@ private const val TdlibServerIdMask = 0xFFFFFL
 internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistoryController? {
     val chatId = providerDialogId.toLongOrNull() ?: return null
 
-    histories.value[providerDialogId]?.let { return it }
+    // A chat whose window is dropped is no longer in use by this client.
+    fun closeEvicted(evictedId: String) {
+        val evictedChatId = evictedId.toLongOrNull() ?: return
+        scope.launch { closeChatForHistory(evictedChatId) }
+    }
+
+    histories.value[providerDialogId]?.let { existing ->
+        // The access order decides which window is dropped below.
+        histories.recordHistoryUse(providerDialogId, onEvict = ::closeEvicted)
+        return existing
+    }
 
     val created = MessageHistoryController(
         pageLoader = object : MessagePageLoader {
@@ -84,8 +95,15 @@ internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistor
         else existing + (providerDialogId to created)
     }
 
+    // Bounds the number of live windows; only windows nobody collects drop.
+    histories.recordHistoryUse(providerDialogId, onEvict = ::closeEvicted)
+
     val winner = histories.value[providerDialogId] ?: return null
     if (winner !== created) return winner
+
+    // TDLib keeps an open chat warm: it prefetches its messages and updates.
+    // Every open chat is closed again when its window leaves the cache.
+    scope.launch { openChatForHistory(chatId) }
 
     // Cached messages fill the window immediately while the real page loads.
     scope.launch {
@@ -94,11 +112,19 @@ internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistor
 
         val pending = pendingLiveMessages.remove(providerDialogId)
         if (!pending.isNullOrEmpty() && !closed) {
-            created.merge(pending.map(::mapMessage))
+            created.merge(mapMessages(pending))
         }
     }
 
     return winner
+}
+
+internal suspend fun TelegramSession.openChatForHistory(chatId: Long) {
+    runCatching { client.openChat(chatId) }
+}
+
+internal suspend fun TelegramSession.closeChatForHistory(chatId: Long) {
+    runCatching { client.closeChat(chatId) }
 }
 
 internal suspend fun TelegramSession.fetchChatHistory(
@@ -115,7 +141,7 @@ internal suspend fun TelegramSession.fetchChatHistory(
         onlyLocal = false
     )) {
         is TdlResult.Success -> MessagePage(
-            messages = result.result.messages.filterNotNull().map(::mapMessage),
+            messages = mapMessages(result.result.messages.filterNotNull()),
             totalCount = result.result.totalCount
         )
 

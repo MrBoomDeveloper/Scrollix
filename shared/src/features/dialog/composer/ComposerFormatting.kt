@@ -323,7 +323,8 @@ internal fun MessageTextFormat.spanStyle(
         },
         background = when {
             spoilerHidden -> spoilerColor
-            spoiler -> spoilerColor.copy(alpha = 0.25f)
+            // Once revealed, a spoiler is ordinary text again: no tinted
+            // background may stay behind the glyphs.
             block != null -> blockColor ?: Color.Unspecified
             else -> Color.Unspecified
         },

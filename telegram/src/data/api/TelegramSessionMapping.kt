@@ -161,6 +161,21 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
 }
 
 /**
+ * Maps messages and drops the ones this TDLib build cannot decode.
+ * `MessageUnsupported` carries no payload at all, and Telegram clients hide
+ * such rows, so a placeholder here would only add noise to the chat.
+ */
+internal fun TelegramSession.mapMessages(messages: List<Message>): List<ChatMessage> {
+    return messages
+        .filterNot { message -> message.content is MessageUnsupported }
+        .map(::mapMessage)
+}
+
+internal fun TelegramSession.mapMessages(messages: Array<out Message>): List<ChatMessage> {
+    return mapMessages(messages.toList())
+}
+
+/**
  * Inline keyboards keep every button this client can act on: links, bot mini
  * apps, callback buttons, copy-to-clipboard buttons and user profiles.
  * Payment, game and login buttons are skipped instead of rendering dead
@@ -986,13 +1001,24 @@ internal fun TelegramSession.chatSetBackgroundText(
 
 /** Last-resort label for a service type not handled explicitly. */
 internal fun TelegramSession.fallbackServiceText(content: MessageContent): String {
+    // TDLib discards the payload of a content type it does not know, so
+    // MessageUnsupported carries nothing to render. Tell the user what to do
+    // instead of naming this library build in the chat.
+    if (content is MessageUnsupported) {
+        return "This message type isn't supported yet. Update Scrollix to see it."
+    }
+
     val name = content::class.simpleName
         ?.removePrefix("Message")
         ?.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ")
         ?.trim()
         .orEmpty()
 
-    return name.ifBlank { "Service message" }
+    return if (name.isBlank()) {
+        "Service message"
+    } else {
+        "Service message: $name"
+    }
 }
 
 internal fun TelegramSession.mapReactions(interactionInfo: MessageInteractionInfo?): List<MessageReactionInfo> {

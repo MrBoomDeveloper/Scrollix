@@ -27,6 +27,8 @@ internal data class ChatEntry(
     val unreadReactionCount: Int = 0,
     val lastReadOutboxMessageId: Long,
     val isMarkedAsUnread: Boolean,
+    val messageAutoDeleteTime: Int = 0,
+    val canBeDeletedForAllUsers: Boolean = false,
     val typingText: String? = null,
     /** Text draft stored on the server, shown by the draft center. */
     val draftText: String = "",
@@ -52,6 +54,8 @@ internal data class ChatEntry(
                 unreadReactionCount = chat.unreadReactionCount,
                 lastReadOutboxMessageId = chat.lastReadOutboxMessageId,
                 isMarkedAsUnread = chat.isMarkedAsUnread,
+                messageAutoDeleteTime = chat.messageAutoDeleteTime,
+                canBeDeletedForAllUsers = chat.canBeDeletedForAllUsers,
                 draftText = (chat.draftMessage?.content as? DraftMessageContentText)
                     ?.text
                     ?.text

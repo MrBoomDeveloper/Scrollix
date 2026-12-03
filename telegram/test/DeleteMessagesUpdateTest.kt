@@ -7,10 +7,10 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 /**
- * TDLib sends the same update for permanent deletes, inaccessible messages and
- * an unload of messages from its own memory cache. Only the last one says
- * nothing about the server history, and treating it as a delete used to hide
- * live messages until the process restarted.
+ * TDLib sends the same update for permanent deletes, messages that just became
+ * inaccessible and an unload of messages from its own memory cache after
+ * `message_unload_delay`. Only a permanent delete says the message is gone;
+ * removing the others made an open chat empty itself while the user watched it.
  */
 class DeleteMessagesUpdateTest {
     @Test
@@ -19,13 +19,13 @@ class DeleteMessagesUpdateTest {
     }
 
     @Test
-    fun `a message this account can no longer access is removed`() {
-        assertTrue(update(isPermanent = false, fromCache = false).affectsHistory())
+    fun `a cache-only unload keeps the messages`() {
+        assertFalse(update(isPermanent = false, fromCache = true).affectsHistory())
     }
 
     @Test
-    fun `a cache-only unload keeps the messages`() {
-        assertFalse(update(isPermanent = false, fromCache = true).affectsHistory())
+    fun `a message that only became inaccessible stays in the open window`() {
+        assertFalse(update(isPermanent = false, fromCache = false).affectsHistory())
     }
 
     private fun update(isPermanent: Boolean, fromCache: Boolean): UpdateDeleteMessages {

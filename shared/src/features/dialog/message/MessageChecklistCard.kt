@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -66,7 +66,10 @@ internal fun MessageChecklistCard(
 
     Column(
         modifier = Modifier
-            .width(260.dp)
+            // A fixed width that was wider than a narrow bubble used to spill
+            // the card past the chat.
+            .widthIn(max = 260.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(
                 if (isOutgoing) {

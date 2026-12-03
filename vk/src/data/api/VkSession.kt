@@ -44,6 +44,7 @@ import com.mrboomdev.scrollix.data.model.StickerSetInfo
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
+import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
 import com.mrboomdev.scrollix.data.storage.CacheStore
@@ -372,7 +373,11 @@ class VkSession(
     private fun historyFor(providerDialogId: String): MessageHistoryController? {
         val peerId = parsePeerId(providerDialogId) ?: return null
 
-        histories.value[providerDialogId]?.let { return it }
+        histories.value[providerDialogId]?.let { existing ->
+            // The access order decides which window is dropped below.
+            histories.recordHistoryUse(providerDialogId)
+            return existing
+        }
 
         val created = MessageHistoryController(
             pageLoader = object : MessagePageLoader {
@@ -392,6 +397,9 @@ class VkSession(
         histories.update { existing ->
             existing + (providerDialogId to (existing[providerDialogId] ?: created))
         }
+
+        // Bounds the number of live windows; only windows nobody collects drop.
+        histories.recordHistoryUse(providerDialogId)
 
         return histories.value[providerDialogId]
     }

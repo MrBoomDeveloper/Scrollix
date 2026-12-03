@@ -14,7 +14,6 @@ import com.mrboomdev.scrollix.ui.icons.merge_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
 import com.mrboomdev.scrollix.ui.icons.storage_icon
 import com.mrboomdev.scrollix.ui.icons.tab_icon
-import com.mrboomdev.scrollix.ui.icons.touch_app_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
 
 import androidx.compose.foundation.rememberScrollState
@@ -23,6 +22,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Button
@@ -87,9 +87,17 @@ internal fun SettingsCategoryContent(
         LocalSettingsRowOffsets provides rowOffsets
     ) {
     Column(
-        modifier = modifier.verticalScroll(scrollState)
+        modifier = modifier.verticalScroll(scrollState),
+        // Rows used to butt against each other, which made section titles touch
+        // progress bars and cache chips. One rhythm keeps every settings page
+        // readable without each row inventing its own padding.
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         LargeFlexibleTopAppBar(
+            // The hosting screen already pads the whole route out of the
+            // system bars; letting the app bar add them again would double the
+            // gap and leave the back row above the status bar.
+            windowInsets = WindowInsets(0, 0, 0, 0),
             title = {
                 Text(category.title)
             }
@@ -246,27 +254,6 @@ internal fun SettingsCategoryContent(
                         }
                     }
                 }
-            }
-
-            SettingsCategory.Accessibility -> {
-                Text(
-                    text = "Motion is only decoration here: turning it off does not " +
-                        "disable any feature.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.secondary
-                )
-
-                SettingsSwitch(
-                    icon = touch_app_icon,
-                    title = "Reduce motion",
-                    description = "New messages appear without sliding in.",
-                    checked = settings.reduceMotion,
-                    onCheckedChange = { enabled ->
-                        AppSettingsStore.update { current ->
-                            current.copy(reduceMotion = enabled)
-                        }
-                    }
-                )
             }
 
             SettingsCategory.Backup -> SettingsBackupContent()

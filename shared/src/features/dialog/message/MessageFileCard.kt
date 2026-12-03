@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.dialog.message
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.openFileWith
+import com.mrboomdev.scrollix.data.storage.readFileBytes
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.data.storage.shareFile
 import com.mrboomdev.scrollix.features.dialog.FileTextPreviewDialog
@@ -11,24 +12,25 @@ import com.mrboomdev.scrollix.features.dialog.previewText
 import com.mrboomdev.scrollix.features.search.formatFileSize
 import com.mrboomdev.scrollix.isDesktopPlatform
 import com.mrboomdev.scrollix.ui.components.savedMediaFileName
+import com.mrboomdev.scrollix.ui.icons.check_icon
+import com.mrboomdev.scrollix.ui.icons.description_icon
+import com.mrboomdev.scrollix.ui.icons.download_icon
+import com.mrboomdev.scrollix.ui.icons.share_icon
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +42,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -49,6 +52,15 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
+/**
+ * The document row of a message, drawn the way Telegram draws one: a type badge,
+ * the name above its size, and a single round action that downloads the file.
+ *
+ * The row is a pill of its own, lighter than the bubble it sits on, so a file
+ * message reads as one file instead of a card inside another card. Tapping the
+ * row opens the file, or shows a text preview when the file is a text one; the
+ * round action only downloads (and then opens) it.
+ */
 @Composable
 internal fun MessageFileCard(
     media: MessageMedia,
@@ -86,11 +98,74 @@ internal fun MessageFileCard(
     } else {
         MaterialTheme.colorScheme.secondary
     }
+    val badgeColor = if (isOutgoing) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.primary
+    }
 
-    Column(
+    suspend fun download(): String? {
+        savedPath?.let { path -> return path }
+
+        val fileId = media.fileId ?: return null
+        val bytes = session?.loadMediaBytes(fileId, media.fileUniqueId) ?: return null
+
+        return withContext(Dispatchers.IO) {
+            saveFileToDevice(savedMediaFileName(media), bytes)
+        }.also { path -> savedPath = path }
+    }
+
+    fun startDownload() {
+        if (downloadJob != null) return
+
+        downloadJob = scope.launch {
+            isDownloading = true
+            download()
+            isDownloading = false
+            downloadFraction = null
+            downloadJob = null
+        }
+    }
+
+    fun cancelDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        isDownloading = false
+        downloadFraction = null
+
+        media.fileId?.let { fileId ->
+            scope.launch { session?.cancelMediaDownload(fileId) }
+        }
+    }
+
+    // The whole row is one target, like a document bubble in Telegram.
+    suspend fun open() {
+        if (isTextPreviewable(media)) {
+            isPreviewing = true
+
+            val fileId = media.fileId
+            val bytes = savedPath
+                ?.let { path -> withContext(Dispatchers.IO) { readFileBytes(path) } }
+                ?: fileId?.let { id -> session?.loadMediaBytes(id, media.fileUniqueId) }
+
+            if (bytes != null) {
+                previewText = previewText(bytes)
+            }
+
+            isPreviewing = false
+            return
+        }
+
+        val path = download() ?: return
+        openFailed = !openFileWith(path, media.mimeType)
+    }
+
+    Row(
         modifier = Modifier
-            .width(300.dp)
-            .clip(RoundedCornerShape(16.dp))
+            // Telegram sizes a document pill by its name and stops at the
+            // bubble width; an unbounded row used to spill past the chat.
+            .widthIn(min = 200.dp, max = 300.dp)
+            .clip(RoundedCornerShape(24.dp))
             .background(
                 if (isOutgoing) {
                     MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f)
@@ -98,219 +173,97 @@ internal fun MessageFileCard(
                     MaterialTheme.colorScheme.surfaceContainerHigh
                 }
             )
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .clickable(enabled = media.fileId != null || savedPath != null) {
+                if (isDownloading) cancelDownload() else scope.launch { open() }
+            }
+            .padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
     ) {
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(56.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(
-                        if (isOutgoing) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
-                        } else {
-                            MaterialTheme.colorScheme.surfaceContainer
-                        }
-                    ),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = media.fileTypeLabel(),
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    color = contentColor
-                )
-            }
-
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                Text(
-                    text = media.fileName?.takeIf { it.isNotBlank() } ?: "File",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = contentColor,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                Text(
-                    text = formatFileSize(media.size).ifBlank { "File" },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = secondaryColor
-                )
-            }
-        }
-
-        Button(
+        // The name can be long, so the badge stays round and the name takes
+        // the free room; the extension label used to eat it instead.
+        Box(
             modifier = Modifier
-                .fillMaxWidth()
-                .height(40.dp),
-            enabled = !isDownloading && media.fileId != null,
-            shape = RoundedCornerShape(12.dp),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = if (isOutgoing) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.2f)
-                } else {
-                    MaterialTheme.colorScheme.primary
-                },
-                contentColor = MaterialTheme.colorScheme.onPrimary,
-                disabledContainerColor = if (isOutgoing) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.08f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceContainer
-                },
-                disabledContentColor = secondaryColor
-            ),
-            contentPadding = PaddingValues(horizontal = 12.dp),
-            onClick = {
-                val fileId = media.fileId ?: return@Button
-
-                downloadJob = scope.launch {
-                    isDownloading = true
-
-                    val bytes = session?.loadMediaBytes(fileId, media.fileUniqueId)
-
-                    if (bytes != null) {
-                        savedPath = withContext(Dispatchers.IO) {
-                            saveFileToDevice(savedMediaFileName(media), bytes)
-                        }
-                    }
-
-                    isDownloading = false
-                    downloadFraction = null
-                    downloadJob = null
-                }
-            }
+                .size(44.dp)
+                .clip(CircleShape)
+                .background(badgeColor.copy(alpha = if (isOutgoing) 0.18f else 0.20f)),
+            contentAlignment = Alignment.Center
         ) {
-            Text(
-                text = when {
-                    savedPath != null -> "Saved"
-                    isDownloading -> downloadFraction
-                        ?.let { fraction -> "${(fraction * 100).toInt()}%" }
-                        ?: "Saving..."
-
-                    else -> "Download"
-                },
-                maxLines = 1
+            Icon(
+                modifier = Modifier.size(24.dp),
+                imageVector = description_icon,
+                contentDescription = null,
+                tint = badgeColor
             )
         }
 
-        if (isDownloading) {
-            val fraction = downloadFraction
-            val barColor = if (isOutgoing) {
-                MaterialTheme.colorScheme.onPrimary
-            } else {
-                MaterialTheme.colorScheme.primary
-            }
-
-            if (fraction != null) {
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    progress = { fraction.coerceIn(0f, 1f) },
-                    color = barColor,
-                    trackColor = secondaryColor.copy(alpha = 0.25f)
-                )
-            } else {
-                // Providers that report no progress keep an indeterminate bar.
-                LinearProgressIndicator(
-                    modifier = Modifier.fillMaxWidth(),
-                    color = barColor,
-                    trackColor = secondaryColor.copy(alpha = 0.25f)
-                )
-            }
-
-            OutlinedButton(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(36.dp),
-                shape = RoundedCornerShape(12.dp),
-                onClick = {
-                    val fileId = media.fileId
-
-                    downloadJob?.cancel()
-                    downloadJob = null
-                    isDownloading = false
-                    downloadFraction = null
-
-                    if (fileId != null) {
-                        scope.launch { session?.cancelMediaDownload(fileId) }
-                    }
-                }
-            ) {
-                Text(text = "Cancel", maxLines = 1)
-            }
-        }
-
-        // Only a saved file can be handed to another application; the media
-        // cache is not readable by them.
-        savedPath?.let { path ->
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(40.dp),
-                    shape = RoundedCornerShape(12.dp),
-                    onClick = { openFailed = !openFileWith(path, media.mimeType) }
-                ) {
-                    Text(text = "Open", maxLines = 1)
-                }
-
-                if (!isDesktopPlatform()) {
-                    OutlinedButton(
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(40.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        onClick = { shareFile(path, media.mimeType) }
-                    ) {
-                        Text(text = "Share", maxLines = 1)
-                    }
-                }
-            }
-        }
-
-        if (openFailed) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(1.dp)
+        ) {
             Text(
-                text = "No app on this device can open this file.",
-                style = MaterialTheme.typography.bodySmall,
+                text = media.fileName?.takeIf { it.isNotBlank() } ?: "File",
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.MiddleEllipsis
+            )
+
+            Text(
+                text = when {
+                    isPreviewing -> "Opening…"
+                    downloadFraction != null -> "${(downloadFraction!! * 100).toInt()}%"
+                    else -> formatFileSize(media.size).ifBlank { "File" }
+                },
+                style = MaterialTheme.typography.labelSmall,
                 color = secondaryColor
             )
         }
 
-        if (isTextPreviewable(media)) {
-            OutlinedButton(
+        // A saved file can be handed to another application on Android; the
+        // media cache itself is not readable by them.
+        if (savedPath != null && !isDesktopPlatform()) {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .height(40.dp),
-                enabled = !isPreviewing && media.fileId != null,
-                shape = RoundedCornerShape(12.dp),
-                onClick = {
-                    val fileId = media.fileId ?: return@OutlinedButton
-
-                    scope.launch {
-                        isPreviewing = true
-
-                        val bytes = session?.loadMediaBytes(fileId, media.fileUniqueId)
-
-                        if (bytes != null) {
-                            previewText = previewText(bytes)
-                        }
-
-                        isPreviewing = false
-                    }
-                }
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .clickable { savedPath?.let { path -> shareFile(path, media.mimeType) } },
+                contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = if (isPreviewing) "Opening..." else "Preview",
-                    maxLines = 1
+                Icon(
+                    modifier = Modifier.size(16.dp),
+                    imageVector = share_icon,
+                    contentDescription = "Share",
+                    tint = secondaryColor
                 )
             }
         }
+
+        FileActionButton(
+            isOutgoing = isOutgoing,
+            isDownloading = isDownloading,
+            fraction = downloadFraction,
+            isDownloaded = savedPath != null,
+            onClick = {
+                when {
+                    isDownloading -> cancelDownload()
+                    savedPath != null -> savedPath?.let { path ->
+                        openFailed = !openFileWith(path, media.mimeType)
+                    }
+                    else -> startDownload()
+                }
+            }
+        )
+    }
+
+    if (openFailed) {
+        Text(
+            modifier = Modifier.padding(top = 2.dp),
+            text = "No app on this device can open this file.",
+            style = MaterialTheme.typography.labelSmall,
+            color = secondaryColor
+        )
     }
 
     previewText?.let { text ->
@@ -338,4 +291,59 @@ internal fun MessageMedia.fileTypeLabel(): String {
         }
 
     return (fromName ?: fromMime ?: "FILE").uppercase()
+}
+
+/** The round download / progress / done control at the end of a document pill. */
+@Composable
+private fun FileActionButton(
+    isOutgoing: Boolean,
+    isDownloading: Boolean,
+    fraction: Float?,
+    isDownloaded: Boolean,
+    onClick: () -> Unit
+) {
+    val contentColor = if (isOutgoing) {
+        MaterialTheme.colorScheme.onPrimary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(contentColor.copy(alpha = 0.10f))
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        when {
+            isDownloading && fraction != null -> CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                progress = { fraction.coerceIn(0f, 1f) },
+                strokeWidth = 2.dp,
+                color = contentColor,
+                trackColor = Color.Transparent
+            )
+
+            isDownloading -> CircularProgressIndicator(
+                modifier = Modifier.size(24.dp),
+                strokeWidth = 2.dp,
+                color = contentColor
+            )
+
+            isDownloaded -> Icon(
+                modifier = Modifier.size(24.dp),
+                imageVector = check_icon,
+                contentDescription = "Open",
+                tint = contentColor
+            )
+
+            else -> Icon(
+                modifier = Modifier.size(24.dp),
+                imageVector = download_icon,
+                contentDescription = "Download",
+                tint = contentColor
+            )
+        }
+    }
 }

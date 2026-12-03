@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -16,6 +17,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -47,38 +49,71 @@ internal fun ServiceMessagePill(text: String) {
 }
 
 
+/**
+ * The seam between the beginning of a chat and its retained tail.
+ *
+ * Pages are requested automatically before this row is reached, so it stays an
+ * empty spacer while idle. Only an actual request shows a spinner; a failure
+ * explains itself and offers a retry instead of silently stalling.
+ */
 @Composable
-internal fun UndiscoveredMessagesRow(
+internal fun GapLoadingRow(
     isLoading: Boolean,
-    onClick: () -> Unit
+    error: String?,
+    onRetry: () -> Unit
 ) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 8.dp, vertical = 6.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable(enabled = !isLoading, onClick = onClick)
-            .padding(horizontal = 12.dp, vertical = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        if (isLoading) {
+    when {
+        isLoading -> Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center
+        ) {
             CircularProgressIndicator(
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(20.dp),
                 strokeWidth = 2.dp
+            )
+        }
+
+        error != null -> Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .clip(RoundedCornerShape(12.dp))
+                .background(MaterialTheme.colorScheme.surfaceContainer)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
+        ) {
+            Text(
+                modifier = Modifier.weight(1f, fill = false),
+                text = error,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
             )
 
             Spacer(Modifier.size(8.dp))
+
+            TextButton(onClick = onRetry) {
+                Text("Retry")
+            }
         }
 
+        else -> Spacer(Modifier.fillMaxWidth().height(4.dp))
+    }
+}
+
+/** Explains that the visible chat window comes from the local cache. */
+@Composable
+internal fun OfflineMessagesBanner() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
         Text(
-            text = if (isLoading) {
-                "Loading messages..."
-            } else {
-                "Undiscovered messages — tap or scroll to load"
-            },
-            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+            text = "No connection — showing saved messages",
+            style = MaterialTheme.typography.labelMedium,
             color = MaterialTheme.colorScheme.secondary
         )
     }

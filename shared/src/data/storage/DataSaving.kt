@@ -22,19 +22,30 @@ data class DataSavingSettings(
     val videoNotes: Boolean = true
 )
 
-/** Traffic counted on this device, for the install as a whole. */
+/** Traffic counted on this device for the last 30 days. */
 @Serializable
 data class LocalDataUsage(
     val sentBytes: Long = 0L,
     val receivedBytes: Long = 0L,
+    /** Start of the oldest day included in the rolling window. */
     val sinceMillis: Long = 0L
 ) {
     val totalBytes: Long get() = sentBytes + receivedBytes
 }
 
+/** One calendar day (UTC) of traffic, for the rolling month window. */
+@Serializable
+private data class DayUsage(
+    val sentBytes: Long = 0L,
+    val receivedBytes: Long = 0L
+)
+
 @Serializable
 private data class LocalDataUsageState(
-    val version: Int = 2,
+    val version: Int = 3,
+    /** Day index (epoch day) to the traffic counted that day. */
+    val days: Map<String, DayUsage> = emptyMap(),
+    /** Legacy aggregate counters, read only to migrate older files. */
     val sentBytes: Long = 0L,
     val receivedBytes: Long = 0L,
     val sinceMillis: Long = 0L,
@@ -44,12 +55,14 @@ private data class LocalDataUsageState(
 
 /**
  * Traffic statistics kept in this device's storage instead of read from the
- * provider. The counters belong to the install, not to an account: every byte
- * is measured locally as it passes the app, so splitting it per account would
- * add nothing the network layer does not already know.
+ * provider. Only the last 30 days are retained: older days are dropped when a
+ * new byte is counted, so the numbers describe current usage rather than a
+ * lifetime total that can never go down.
  */
 object DataUsageStore {
     private const val FILE_NAME = "data-usage.json"
+    private const val WINDOW_DAYS = 30L
+    private const val DAY_MILLIS = 24L * 60L * 60L * 1000L
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -57,7 +70,9 @@ object DataUsageStore {
 
     private val storage by lazy { createPlatformStorage() }
 
-    private val _state = MutableStateFlow(read())
+    private var days: MutableMap<Long, DayUsage> = readDays()
+
+    private val _state = MutableStateFlow(summarize(days))
     val state: StateFlow<LocalDataUsage> = _state.asStateFlow()
 
     fun snapshot(): LocalDataUsage = _state.value
@@ -65,68 +80,84 @@ object DataUsageStore {
     fun record(sentBytes: Long = 0L, receivedBytes: Long = 0L) {
         if (sentBytes <= 0 && receivedBytes <= 0) return
 
-        val previous = _state.value
+        prune()
 
-        _state.value = LocalDataUsage(
+        val today = currentTimeMillis() / DAY_MILLIS
+        val previous = days[today] ?: DayUsage()
+
+        days[today] = DayUsage(
             sentBytes = previous.sentBytes + sentBytes.coerceAtLeast(0L),
-            receivedBytes = previous.receivedBytes + receivedBytes.coerceAtLeast(0L),
-            sinceMillis = previous.sinceMillis.takeIf { it > 0 } ?: currentTimeMillis()
+            receivedBytes = previous.receivedBytes + receivedBytes.coerceAtLeast(0L)
         )
 
+        _state.value = summarize(days)
         write()
     }
 
-    fun reset() {
-        if (_state.value == LocalDataUsage()) return
+    private fun prune() {
+        val oldest = currentTimeMillis() / DAY_MILLIS - (WINDOW_DAYS - 1)
+        days.keys.retainAll { day -> day >= oldest }
+    }
 
-        _state.value = LocalDataUsage()
-        write()
+    private fun summarize(days: Map<Long, DayUsage>): LocalDataUsage {
+        val oldest = currentTimeMillis() / DAY_MILLIS - (WINDOW_DAYS - 1)
+        val visible = days.filterKeys { day -> day >= oldest }
+
+        if (visible.isEmpty()) return LocalDataUsage()
+
+        return LocalDataUsage(
+            sentBytes = visible.values.sumOf { usage -> usage.sentBytes },
+            receivedBytes = visible.values.sumOf { usage -> usage.receivedBytes },
+            sinceMillis = visible.keys.min() * DAY_MILLIS
+        )
     }
 
     private fun write() {
         runCatching {
-            val current = _state.value
-
             storage.writeText(
                 FILE_NAME,
                 json.encodeToString(
                     LocalDataUsageState.serializer(),
                     LocalDataUsageState(
-                        sentBytes = current.sentBytes,
-                        receivedBytes = current.receivedBytes,
-                        sinceMillis = current.sinceMillis
+                        days = days.entries.associate { (day, usage) ->
+                            day.toString() to usage
+                        }
                     )
                 )
             )
         }
     }
 
-    private fun read(): LocalDataUsage {
+    private fun readDays(): MutableMap<Long, DayUsage> {
         val text = runCatching { storage.readText(FILE_NAME) }.getOrNull()
-            ?: return LocalDataUsage()
+            ?: return mutableMapOf()
 
         val decoded = runCatching {
             json.decodeFromString(LocalDataUsageState.serializer(), text)
-        }.getOrNull() ?: return LocalDataUsage()
+        }.getOrNull() ?: return mutableMapOf()
 
-        // Version 1 kept one counter set per account; the totals are what the
-        // install used, so they are summed once and the split is dropped.
-        if (decoded.version < 2) {
-            return LocalDataUsage(
-                sentBytes = decoded.accounts.values.sumOf { usage -> usage.sentBytes },
-                receivedBytes = decoded.accounts.values.sumOf { usage -> usage.receivedBytes },
-                sinceMillis = decoded.accounts.values
-                    .map { usage -> usage.sinceMillis }
-                    .filter { since -> since > 0 }
-                    .minOrNull()
-                    ?: 0L
-            )
+        if (decoded.version >= 3) {
+            return decoded.days.mapNotNull { (key, usage) ->
+                key.toLongOrNull()?.let { day -> day to usage }
+            }.toMap(mutableMapOf())
         }
 
-        return LocalDataUsage(
-            sentBytes = decoded.sentBytes,
-            receivedBytes = decoded.receivedBytes,
-            sinceMillis = decoded.sinceMillis
-        )
+        // Older files kept a lifetime aggregate; it cannot be split into days,
+        // so it is credited to today and ages out of the window normally.
+        val sent = if (decoded.version < 2) {
+            decoded.accounts.values.sumOf { usage -> usage.sentBytes }
+        } else {
+            decoded.sentBytes
+        }
+        val received = if (decoded.version < 2) {
+            decoded.accounts.values.sumOf { usage -> usage.receivedBytes }
+        } else {
+            decoded.receivedBytes
+        }
+
+        if (sent <= 0 && received <= 0) return mutableMapOf()
+
+        val today = currentTimeMillis() / DAY_MILLIS
+        return mutableMapOf(today to DayUsage(sent, received))
     }
 }

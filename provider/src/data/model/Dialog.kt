@@ -68,6 +68,8 @@ data class Dialog(
     /** Unsent composer text, empty when the chat has no draft. */
     val draftText: String = "",
     @Transient val previewCustomEmojis: List<CustomEmojiSpan> = emptyList(),
+    /** Spoiler/bold ranges of [preview], used to keep spoilers hidden in the list. */
+    @Transient val previewFormatting: List<MessageTextFormat> = emptyList(),
     @Transient val lastMessageMedia: MessageMedia? = null,
     val lastMessageIsOutgoing: Boolean = false,
     val lastMessageIsRead: Boolean = false,
@@ -78,6 +80,17 @@ data class Dialog(
     /** Provider-reported unread reactions to this account's messages. */
     val unreadReactionCount: Int = 0,
     val memberCount: Int? = null,
+    /** Role of this account in a group or channel; `null` for direct chats. */
+    val role: ChatRole? = null,
+    /** Whether this account may open the management screen. */
+    val canManageChat: Boolean = false,
+    val isPublic: Boolean = false,
+    val username: String? = null,
+    val slowModeSeconds: Int = 0,
+    val messageAutoDeleteTime: Int = 0,
+    val pendingJoinRequestCount: Int = 0,
+    /** The server lets the owner delete this chat for everyone. */
+    val canBeDeletedForAllUsers: Boolean = false,
     val pinnedMessageId: Long? = null,
     val canSendMessages: Boolean = true,
     /** Whether this account may pin messages in the chat. */

@@ -16,6 +16,10 @@ class JVMPlatform : Platform {
 
 actual fun getPlatform(): Platform = JVMPlatform()
 
+// Desktop toolkits expose no portable "reduce motion" preference, so the
+// desktop build keeps the full animation set.
+actual fun systemReduceMotion(): Boolean = false
+
 actual fun isDesktopPlatform(): Boolean = true
 
 // The desktop build reports the same TDLib parameters an Android 16 (API 36)

@@ -18,6 +18,7 @@ import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.data_usage_icon
 import com.mrboomdev.scrollix.ui.icons.delete_icon
+import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.devices_icon
 import com.mrboomdev.scrollix.ui.icons.info_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
@@ -118,6 +119,7 @@ internal fun AccountManageScreen(
     val session = remember(account.id, authState) { ApiManager.session(account.id) }
     val sections = ManageSection.entries.filter { entry ->
         when (entry) {
+            ManageSection.Profile -> session?.supportsProfileEditing == true
             ManageSection.Overview,
 
             ManageSection.Sessions -> session?.supportsSessionManagement == true
@@ -171,6 +173,7 @@ internal fun AccountManageScreen(
                     removeFooter()
                 }
 
+                ManageSection.Profile -> AccountProfileEditor(account.id)
                 ManageSection.Sessions -> SettingsSessionsContent(account.id)
                 ManageSection.Security -> SettingsTwoStepContent(account.id)
                 ManageSection.Privacy -> {
@@ -485,6 +488,7 @@ private enum class ManageSection(
     val icon: ImageVector
 ) {
     Overview("Overview", "Profile, status and the default account", info_icon),
+    Profile("Edit profile", "Photo, name, username and bio", edit_icon),
     Sessions("Sessions", "Devices signed in to this account", devices_icon),
     Security("Security", "Password of the account's two-step verification", shield_icon),
     Privacy("Privacy", "Who can see your activity and write to you", visibility_icon),

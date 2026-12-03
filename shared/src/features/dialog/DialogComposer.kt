@@ -59,6 +59,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
@@ -188,7 +189,6 @@ internal fun BoxScope.DialogComposer(
     filePicker: FilePicker,
     emojiPickerAnchor: MutableState<Rect?>,
     emojiButtonInteraction: MutableInteractionSource,
-    showHoverPicker: MutableState<Boolean>,
     insertIntoComposer: (String, Long?) -> Unit,
     addAttachments: (List<PickedFile>, Boolean) -> Unit,
     stopRecording: () -> Unit,
@@ -201,6 +201,34 @@ internal fun BoxScope.DialogComposer(
     val quickReplies by session?.businessQuickReplies?.collectAsState()
         ?: remember { mutableStateOf(emptyList<BusinessQuickReply>()) }
     val quickReplyCount = quickReplies.size
+
+    // Desktop opens the picker as soon as the pointer rests on the button and
+    // folds it once the pointer leaves both the button and the panel. The
+    // panel reports its own hover, so moving into it keeps it open.
+    val isDesktop = isDesktopPlatform()
+    val pickerInteraction = remember { MutableInteractionSource() }
+    val isEmojiButtonHovered by emojiButtonInteraction.collectIsHoveredAsState()
+    val isPickerHovered by pickerInteraction.collectIsHoveredAsState()
+
+    LaunchedEffect(isEmojiButtonHovered, isPickerHovered, isDesktop) {
+        if (!isDesktop) return@LaunchedEffect
+
+        if (isEmojiButtonHovered || isPickerHovered) {
+            // A hover only opens the panel; the keyboard closes when the
+            // pointer leaves, which is the click's job on touch screens.
+            if (isEmojiButtonHovered && !showEmojiPicker) showEmojiPicker = true
+
+            return@LaunchedEffect
+        }
+
+        if (!showEmojiPicker) return@LaunchedEffect
+
+        // The grace period lets the pointer travel from the button into the
+        // panel without folding it on the way.
+        delay(220)
+
+        if (!isEmojiButtonHovered && !isPickerHovered) showEmojiPicker = false
+    }
 
     // Desktop opens a chat ready for typing; mobile keeps its keyboard hidden
     // until the field is tapped.
@@ -218,8 +246,19 @@ internal fun BoxScope.DialogComposer(
                         .onSizeChanged { composerHeightPx = it.height }
                 ) {
             error?.let { message ->
+                // A failure used to stay under the composer forever. It is a
+                // transient hint now: it hides itself and a tap dismisses it
+                // instead of pushing the composer down for the whole session.
+                LaunchedEffect(message) {
+                    delay(6_000)
+                    if (error == message) error = null
+                }
+
                 Text(
-                    modifier = Modifier.padding(horizontal = 12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { error = null }
+                        .padding(horizontal = 12.dp),
                     text = message,
                     color = MaterialTheme.colorScheme.error,
                     style = MaterialTheme.typography.bodySmall
@@ -309,7 +348,6 @@ internal fun BoxScope.DialogComposer(
                         },
                         onStickerSelected = { sticker ->
                             showEmojiPicker = false
-                            showHoverPicker.value = false
 
                             scope.launch {
                                 session.sendSticker(providerDialogId, sticker)
@@ -326,7 +364,6 @@ internal fun BoxScope.DialogComposer(
                         },
                         onCrossProviderStickerSelected = { source, sticker ->
                             showEmojiPicker = false
-                            showHoverPicker.value = false
 
                             scope.launch {
                                 val bytes = source.loadMediaBytes(
@@ -354,7 +391,6 @@ internal fun BoxScope.DialogComposer(
                         },
                         onAnimationSelected = { animation ->
                             showEmojiPicker = false
-                            showHoverPicker.value = false
 
                             scope.launch {
                                 session.sendAnimation(providerDialogId, animation)
@@ -368,7 +404,6 @@ internal fun BoxScope.DialogComposer(
                         },
                         onCrossProviderAnimationSelected = { source, animation ->
                             showEmojiPicker = false
-                            showHoverPicker.value = false
 
                             scope.launch {
                                 val bytes = source.loadMediaBytes(
@@ -546,7 +581,6 @@ internal fun BoxScope.DialogComposer(
                         // Typing takes the keyboard's place, so the picker
                         // closes instead of stacking above the keyboard.
                         showEmojiPicker = false
-                        showHoverPicker.value = false
                     },
                     onInputChange = { value, selection ->
                         updateInput(value, selection)
@@ -659,20 +693,20 @@ internal fun BoxScope.DialogComposer(
             // layout on every screen size: it grows the composer instead
             // of floating over the chat and covering it.
             if (showEmojiPicker && session != null) {
-                if (isDesktopPlatform()) {
+                if (isDesktop) {
                     // Desktop floats the picker above the button, so opening it
                     // does not resize the whole chat.
                     AnchoredPickerPopup(
                         anchor = emojiPickerAnchor.value,
-                        onDismiss = {
-                            showEmojiPicker = false
-                            showHoverPicker.value = false
-                        }
+                        onDismiss = { showEmojiPicker = false }
                     ) {
                         emojiPickerContent(
                             Modifier
                                 .width(380.dp)
                                 .heightIn(max = 420.dp)
+                                // The panel keeps its own hover alive, so the
+                                // pointer moving into it does not close it.
+                                .hoverable(pickerInteraction)
                         )
                     }
                 } else {

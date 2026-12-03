@@ -5,6 +5,7 @@ import com.mrboomdev.scrollix.data.media.loadWebmAnimation
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.provider.MediaSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.features.dialog.MediaBubbleBox
 import com.mrboomdev.scrollix.features.dialog.MediaCornerRadius
 import com.mrboomdev.scrollix.platform.audio.createVoicePlayer
 import com.mrboomdev.scrollix.ui.components.BytesImage
@@ -16,10 +17,8 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
@@ -178,39 +177,28 @@ fun ChatVideoPreview(
         voicePlayer.play(bytes, playedNanos / 1_000_000L) { }
     }
 
-    Box(
-        modifier = Modifier
-            .then(
-                if (isRound) {
-                    Modifier.size(RoundVideoNoteSize)
-                } else {
-                    Modifier
-                        // Telegram previews a video at the bubble width and
-                        // caps the height, so a portrait clip is not taller
-                        // than a third of the screen.
-                        .fillMaxWidth()
-                        .heightIn(max = 320.dp)
-                        .aspectRatio(aspectRatio.coerceIn(0.6f, 2.5f))
-                }
-            )
-            .clip(if (isRound) CircleShape else RoundedCornerShape(MediaCornerRadius))
-            .background(MaterialTheme.colorScheme.surfaceContainer)
-            .clickable {
-                if (!revealed) {
-                    revealed = true
-                    return@clickable
-                }
+    // Telegram sizes a video from the picture and caps its longest edge, so
+    // a clip does not grow with the window and a portrait one does not turn
+    // into a letterboxed band.
+    val videoModifier = Modifier
+        .clip(if (isRound) CircleShape else RoundedCornerShape(MediaCornerRadius))
+        .background(MaterialTheme.colorScheme.surfaceContainer)
+        .clickable {
+            if (!revealed) {
+                revealed = true
+                return@clickable
+            }
 
-                if (!isRound) {
-                    onClick()
-                    return@clickable
-                }
+            if (!isRound) {
+                onClick()
+                return@clickable
+            }
 
-                // Video notes start silent and are unmuted by tapping them.
-                isMuted = !isMuted
-            },
-        contentAlignment = Alignment.Center
-    ) {
+            // Video notes start silent and are unmuted by tapping them.
+            isMuted = !isMuted
+        }
+
+    val videoContent: @Composable BoxScope.() -> Unit = {
         when {
             isRound && revealed && webm != null && webm.frames.isNotEmpty() -> {
                 Image(
@@ -272,7 +260,12 @@ fun ChatVideoPreview(
         // The poster stays visible underneath while the video is being
         // downloaded and decoded. A round note also waits on its animation;
         // any other video waits on its poster image.
-        val posterLoading = media.previewFileId != null && !posterLoaded && !posterFailed
+        // When a minithumbnail is present the tile already shows a frame, so a
+        // spinner would be a false "still loading" signal.
+        val posterLoading = media.minithumbnail == null &&
+            media.previewFileId != null &&
+            !posterLoaded &&
+            !posterFailed
 
         if (revealed && ((isRound && webm == null && isLoading) || posterLoading)) {
             MediaLoadingIndicator()
@@ -293,6 +286,22 @@ fun ChatVideoPreview(
                 )
             }
         }
+    }
+
+    if (isRound) {
+        Box(
+            modifier = Modifier
+                .size(RoundVideoNoteSize)
+                .then(videoModifier),
+            contentAlignment = Alignment.Center,
+            content = videoContent
+        )
+    } else {
+        MediaBubbleBox(
+            aspectRatio = aspectRatio.coerceIn(0.6f, 2.5f),
+            modifier = videoModifier,
+            content = videoContent
+        )
     }
 }
 

@@ -25,9 +25,11 @@ data class MediaGridRow(
  * available width exactly and the height stays the same for every tile of the
  * row - that is what keeps the list from shifting while it scrolls.
  *
- * Grouping matches what readers expect: one photo alone, two side by side,
- * three in a row, four as two rows of two, and anything larger as justified
- * rows of three with the leftover folded into the previous row.
+ * Grouping matches Telegram: one photo alone, two side by side, three as two
+ * plus one, four as two rows of two, and anything larger as rows of at most
+ * three. A leftover single photo is paired with one photo of the previous row
+ * instead of being folded into it: folding used to produce a row of four tiny
+ * tiles, which read as "everything in one line".
  */
 fun layoutMediaGroup(
     ratios: List<Float>,
@@ -65,9 +67,38 @@ fun layoutMediaGroup(
         )
     }
 
-    return groups.map { indices ->
+    val rows = groups.map { indices ->
         rowFor(indices, safe, width, gapWidth, minRow, maxRow)
+    }.toMutableList()
+
+    // A group that ends with a single photo keeps the height of the row above
+    // and centers that photo. Stretching it to the whole width turned a square
+    // into a tile larger than the rest of the album, which read as a broken
+    // layout next to Telegram.
+    if (rows.size > 1 && rows.last().tiles.size == 1) {
+        val previous = rows[rows.lastIndex - 1]
+        val tile = rows.last().tiles.single()
+        val ratio = if (tile.height.value > 0f) {
+            tile.width.value / tile.height.value
+        } else {
+            1f
+        }
+
+        rows[rows.lastIndex] = MediaGridRow(
+            tiles = listOf(
+                MediaGridTile(
+                    index = tile.index,
+                    width = (ratio * previous.height.value)
+                        .coerceIn(1f, width)
+                        .dp,
+                    height = previous.height
+                )
+            ),
+            height = previous.height
+        )
     }
+
+    return rows
 }
 
 /**
@@ -79,7 +110,9 @@ internal fun groupIndices(count: Int): List<List<Int>> {
     if (count <= 0) return emptyList()
     if (count == 1) return listOf(listOf(0))
     if (count == 2) return listOf(listOf(0, 1))
-    if (count == 3) return listOf(listOf(0, 1, 2))
+    // Telegram shows three photos as two on the first row and the third on the
+    // next one, not as a strip of three.
+    if (count == 3) return listOf(listOf(0, 1), listOf(2))
     // Four photos read as a 2x2 grid, not as one very wide row.
     if (count == 4) return listOf(listOf(0, 1), listOf(2, 3))
 
@@ -93,10 +126,18 @@ internal fun groupIndices(count: Int): List<List<Int>> {
         index = end
     }
 
-    // 4 items become 2 + 2; 7 become 3 + 4 rather than 3 + 3 + 1.
+    // 7 becomes 3 + 2 + 2, not 3 + 3 + 1 and never 3 + 4: a row wider than
+    // three tiles shrinks every picture into a strip, which is what a reader
+    // notices first.
     if (rows.size > 1 && rows.last().size == 1) {
         val orphan = rows.removeAt(rows.lastIndex).first()
-        rows.last() += orphan
+        val previous = rows.last()
+
+        if (previous.size > 1) {
+            rows += mutableListOf(previous.removeAt(previous.lastIndex), orphan)
+        } else {
+            previous += orphan
+        }
     }
 
     return rows

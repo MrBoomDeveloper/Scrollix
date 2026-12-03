@@ -46,9 +46,9 @@ fun SettingsDataUsageContent() {
         SettingsSectionTitle(icon = data_usage_icon, title = "Traffic")
 
         Text(
-            text = "Counted on this device: media Scrollix downloads and text it " +
-                "sends. Traffic of other apps and files fetched elsewhere is not " +
-                "included.",
+            text = "Counted on this device for the last 30 days: media Scrollix " +
+                "downloads and text it sends. Traffic of other apps and files " +
+                "fetched elsewhere is not included.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.secondary
         )
@@ -67,23 +67,8 @@ fun SettingsDataUsageContent() {
                 UsageRow("Received", formatDataSize(usage.receivedBytes))
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
                 UsageRow("Total", formatDataSize(usage.totalBytes))
-
-                if (usage.sinceMillis > 0) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
-                    UsageRow("Since", formatDataDate(usage.sinceMillis))
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.End
-        ) {
-            TextButton(
-                enabled = usage.totalBytes > 0,
-                onClick = { DataUsageStore.reset() }
-            ) {
-                Text("Reset statistics")
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
+                UsageRow("Period", "Last 30 days")
             }
         }
 

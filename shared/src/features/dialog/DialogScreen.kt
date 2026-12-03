@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelPendingMessage
 import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.insertIntoComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.loadAround
+import com.mrboomdev.scrollix.features.dialog.viewmodel.loadNewerMessages
 import com.mrboomdev.scrollix.features.dialog.viewmodel.loadBeginning
 import com.mrboomdev.scrollix.features.dialog.viewmodel.loadLatest
 import com.mrboomdev.scrollix.features.dialog.viewmodel.loadOlderMessages
@@ -21,6 +22,7 @@ import com.mrboomdev.scrollix.features.dialog.viewmodel.markDialogUnread
 import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
 import com.mrboomdev.scrollix.features.dialog.viewmodel.pinMessage
 import com.mrboomdev.scrollix.features.dialog.viewmodel.pinnedPreview
+import com.mrboomdev.scrollix.features.dialog.viewmodel.reportError
 import com.mrboomdev.scrollix.features.dialog.viewmodel.requestDelete
 import com.mrboomdev.scrollix.features.dialog.viewmodel.selectedMessageCount
 import com.mrboomdev.scrollix.features.dialog.viewmodel.selectionCopyText
@@ -55,7 +57,6 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -104,9 +105,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlin.time.Duration.Companion.milliseconds
 
 /**
  * The chat screen: header, banners, search, message list, composer and every
@@ -123,6 +122,8 @@ internal fun DialogScreen(
     onOpenHashtag: (String) -> Unit = {},
     /** Opens another chat of this account, e.g. the source of a forward. */
     onOpenDialog: (String) -> Unit = {},
+    /** Opens the management screen of a group or channel. */
+    onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
     viewModel: DialogScreenViewModel = viewModel(key = "$accountId:$providerDialogId") {
         DialogScreenViewModel(accountId = accountId, providerDialogId = providerDialogId)
@@ -141,11 +142,7 @@ internal fun DialogScreen(
 
     val composerInset = with(LocalDensity.current) { viewModel.composerHeightPx.toDp() }
     val emojiPickerAnchor = remember { mutableStateOf<Rect?>(null) }
-    val showHoverPicker = remember { mutableStateOf(false) }
     val emojiButtonInteraction = remember { MutableInteractionSource() }
-    val emojiPickerInteraction = remember { MutableInteractionSource() }
-    val isEmojiButtonHovered by emojiButtonInteraction.collectIsHoveredAsState()
-    val isEmojiPickerHovered by emojiPickerInteraction.collectIsHoveredAsState()
 
     val isMobileLayout = currentAdaptiveLayoutInfo().size < AdaptiveLayoutSize.EXPANDED
 
@@ -191,12 +188,11 @@ internal fun DialogScreen(
         loadUntilLoaded = { messageId -> viewModel.loadUntilLoaded(messageId) },
         loadAround = { messageId -> viewModel.loadAround(messageId) },
         loadLatest = { viewModel.loadLatest() },
+        loadNewer = { viewModel.loadNewerMessages() },
         onPositionChanged = { position ->
             DialogScrollPositionStore.save(accountId, providerDialogId, position)
         },
-        onError = { throwable ->
-            viewModel.error = throwable.message ?: "Failed to load messages"
-        }
+        onError = { throwable -> viewModel.reportError(throwable) }
     )
 
     // Search results and history have different item counts and keys. Sharing
@@ -230,24 +226,15 @@ internal fun DialogScreen(
                 }
 
                 ScrollRequest.Latest -> messageListState.jumpToLatest()
-                ScrollRequest.First -> messageListState.jumpToFirstMessage()
+                ScrollRequest.First -> {
+                    messageListState.jumpToFirstMessage()
+
+                    // One extra page is fetched silently, so the retained tail
+                    // is already closer by the time the user scrolls into the
+                    // seam.
+                    viewModel.loadNewerMessages()
+                }
             }
-        }
-    }
-
-    // The picker may float over the chat on the wide layout; give the pointer
-    // time to travel from the button into the popup before closing it.
-    LaunchedEffect(isTwoPaneWindow, isEmojiButtonHovered, isEmojiPickerHovered) {
-        if (!isTwoPaneWindow) {
-            showHoverPicker.value = false
-            return@LaunchedEffect
-        }
-
-        if (isEmojiButtonHovered || isEmojiPickerHovered) {
-            showHoverPicker.value = true
-        } else {
-            delay(200.milliseconds)
-            showHoverPicker.value = false
         }
     }
 
@@ -278,6 +265,7 @@ internal fun DialogScreen(
                 isTwoPaneWindow = isTwoPaneWindow,
                 isMobileLayout = isMobileLayout,
                 onOpenProfile = onOpenProfile,
+                onManageChat = onManageChat,
                 onBack = onBack,
                 ui = viewModel
             )
@@ -439,7 +427,6 @@ internal fun DialogScreen(
                                 mediaRecorder = mediaRecorder,
                                 filePicker = filePicker,
                                 emojiPickerAnchor = emojiPickerAnchor,
-                                showHoverPicker = showHoverPicker,
                                 emojiButtonInteraction = emojiButtonInteraction,
                                 insertIntoComposer = viewModel::insertIntoComposer,
                                 addAttachments = viewModel::addAttachments,
@@ -483,6 +470,7 @@ private fun DialogHeader(
     isTwoPaneWindow: Boolean,
     isMobileLayout: Boolean,
     onOpenProfile: () -> Unit,
+    onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
     ui: DialogScreenViewModel
 ) = with(ui) {
@@ -693,6 +681,23 @@ private fun DialogHeader(
                         onClick = {
                             showMoreMenu = false
                             setTranslationsVisible(allTranslationsHidden)
+                        }
+                    )
+                }
+
+                if (
+                    onManageChat != null &&
+                    session?.supportsChatManagement == true &&
+                    (
+                        dialog?.kind == com.mrboomdev.scrollix.data.model.DialogKind.Group ||
+                            dialog?.kind == com.mrboomdev.scrollix.data.model.DialogKind.Channel
+                        )
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Manage group") },
+                        onClick = {
+                            showMoreMenu = false
+                            onManageChat()
                         }
                     )
                 }

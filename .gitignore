@@ -11,3 +11,5 @@ tdlib_files/
 !**/module.xcodeproj/project.xcworkspace/
 **/xcshareddata/WorkspaceSettings.xcsettings
 xcuserdata
+.test_session/
+.test_session_2/

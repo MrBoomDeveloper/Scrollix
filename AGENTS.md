@@ -140,6 +140,22 @@ adb shell input tap <x> <y>
 adb shell input swipe <x1> <y1> <x2> <y2> <duration_ms>
 ```
 
+### Desktop UI checks (Compose Hot Reload MCP)
+
+Run the desktop app once with `./kotlin run -m desktopApp --compose-hot-reload`,
+then drive that live session through the Compose Hot Reload MCP server:
+`./kotlin compose-hot-reload-mcp-server` (stdio MCP, config in the command's
+`--help`). Do **not** kill and restart the process to see an edit.
+
+- After changing sources call `reload` (or `await_reload` in `--auto` mode); it
+  recompiles and swaps classes into the running window.
+- `status` checks the connection and last error; `get_logs`/`get_ui_error`
+  explain a failed frame.
+- Inspect and drive the UI with `list_windows`, `take_screenshot`,
+  `get_semantic_tree`, `click`, `long_click`, `type_text`, `scroll`,
+  `scroll_to_index` and `resize_window` instead of `dotool`/`grim`.
+- `restart` and `reset_ui` are for a wedged session, not for applying a change.
+
 ## Feature invariants
 
 **Media & cache**

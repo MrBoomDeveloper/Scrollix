@@ -92,12 +92,12 @@ internal class DialogScreenViewModel(
     var settings by mutableStateOf(AppSettingsStore.state.value)
         internal set
 
-    var history by mutableStateOf(
-        MessageHistory(
-            hasMoreOlder = false,
-            isLoadingInitial = false
-        )
-    )
+    /**
+     * Nothing has been asked for yet, so the chat starts in its loading state:
+     * an empty window that claims to be loaded announced "No messages yet"
+     * for a frame before the first page arrived.
+     */
+    var history by mutableStateOf(MessageHistory())
         internal set
 
     var messages by mutableStateOf<List<ChatMessage>>(emptyList())
@@ -331,6 +331,11 @@ internal class DialogScreenViewModel(
         get() = session?.supportsMarkAsUnread == true
 
     internal var activeRecorder: MediaRecordingController? = null
+    internal var initialLoadJob: Job? = null
+    /** True once [begin] loaded the first page of this instance. */
+    internal var hasBegun = false
+    /** True when the first page failed, so a reconnect should retry it. */
+    internal var initialLoadFailed = false
     internal var draftJob: Job? = null
     internal var translationJob: Job? = null
     internal var wallpaperJob: Job? = null

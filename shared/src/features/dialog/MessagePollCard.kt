@@ -62,17 +62,15 @@ internal fun MessagePollCard(
     val canRetractVote = canVote && hasChosenOption && !poll.isQuiz && poll.allowsRevoting
 
     Column(
+        // The options carry their own tinted rows; a second full-size panel
+        // behind them only widened the bubble without adding structure.
         modifier = Modifier
-            .width(260.dp)
-            .clip(RoundedCornerShape(8.dp))
-            .background(
-                if (isOutgoing) {
-                    MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.12f)
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
-            )
-            .padding(horizontal = 10.dp, vertical = 8.dp),
+            // A narrow outgoing bubble sits next to this card, so a fixed
+            // 260dp card made the poll the widest thing in the chat. The
+            // outgoing card keeps a compact width; an incoming poll keeps
+            // the wider reading column it shares with the conversation.
+            .width(if (isOutgoing) 220.dp else 260.dp)
+            .padding(vertical = 2.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp)
     ) {
         CompositionLocalProvider(

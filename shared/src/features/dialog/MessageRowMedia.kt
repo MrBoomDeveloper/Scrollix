@@ -198,7 +198,8 @@ internal fun rememberMessageMediaContent(
                             MessageMediaKind.VoiceNote,
                             MessageMediaKind.Audio -> VoiceMessagePlayer(
                                 media = item,
-                                session = session
+                                session = session,
+                                isOutgoing = message.isOutgoing
                             )
 
                             MessageMediaKind.File -> MessageFileCard(
@@ -284,11 +285,17 @@ internal fun rememberMessageMediaContent(
 
         media.kind == MessageMediaKind.VoiceNote ||
             media.kind == MessageMediaKind.Audio -> {
-            { VoiceMessagePlayer(media, session) }
+            { VoiceMessagePlayer(media, session, message.isOutgoing) }
         }
 
         media.kind == MessageMediaKind.File -> {
-            { MessageFileCard(media, session, message.isOutgoing) }
+            {
+                MessageFileCard(
+                    media = media,
+                    session = session,
+                    isOutgoing = message.isOutgoing
+                )
+            }
         }
 
         else -> null

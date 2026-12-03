@@ -7,6 +7,13 @@ interface Platform {
 expect fun getPlatform(): Platform
 
 /**
+ * Whether the OS asks apps to reduce motion (Android's animator duration
+ * scale, or the equivalent system preference). The app has no switch of its
+ * own: motion follows the device settings.
+ */
+expect fun systemReduceMotion(): Boolean
+
+/**
  * Whether the app runs as a desktop window. Desktop chats autofocus the
  * composer so typing starts immediately; mobile keeps the keyboard hidden
  * until the field is tapped.

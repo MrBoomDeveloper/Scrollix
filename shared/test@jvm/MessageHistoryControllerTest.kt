@@ -3,7 +3,11 @@ package com.mrboomdev.scrollix.data.provider
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageSendState
 
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -220,6 +224,27 @@ class MessageHistoryControllerTest {
     }
 
     @Test
+    fun `an overlapping newest page replaces stale cached rows`() = runBlocking {
+        val controller = controller(
+            initialMessages = listOf(
+                message(9, text = "deleted"),
+                message(10, text = "stale")
+            )
+        ) { _, _ ->
+            // The server no longer has 9 and carries the edited 10.
+            Result.success(page(listOf(message(11), message(10, text = "edited"))))
+        }
+
+        controller.loadLatest(limit = 50)
+
+        assertEquals(listOf(10L, 11L), ids(controller))
+        assertEquals(
+            "edited",
+            controller.state.value.messages.first { it.messageId == 10L }.text
+        )
+    }
+
+    @Test
     fun `seeding ignores pending and failed messages`() = runBlocking {
         val controller = controller { _, _ -> Result.success(page(emptyList())) }
 
@@ -424,6 +449,46 @@ class MessageHistoryControllerTest {
     }
 
     @Test
+    fun `a window that ends before the chat end pages forward at the bottom`() = runBlocking {
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    Result.success(forwardPage(fromMessageId, limit, newest = 200))
+                } else {
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 200))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertEquals((191L..200L).toList(), ids(controller))
+        assertFalse(controller.state.value.hasMoreNewer)
+
+        // A jump target, or a slice restored from the cache: the window ends
+        // well before the newest message and keeps no retained tail.
+        assertTrue(controller.loadAround(150, radius = 10).getOrThrow())
+        assertEquals((140L..150L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+        assertFalse(controller.state.value.hasUnloadedGap)
+
+        assertTrue(controller.loadGap(limit = 10).getOrThrow())
+        assertEquals((140L..159L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+
+        // Scrolling down keeps the chat going instead of dead-ending on the
+        // slice, which is what made the newest messages look missing.
+        while (controller.state.value.hasMoreNewer) {
+            controller.loadGap(limit = 10).getOrThrow()
+        }
+
+        assertEquals((140L..200L).toList(), ids(controller))
+
+        // The window is the newest block again, so there is nothing to page.
+        assertFalse(controller.loadGap(limit = 10).getOrThrow())
+    }
+
+    @Test
     fun `jump to the beginning only probes anchors the provider accepts`() = runBlocking {
         // TDLib stores server ids as `serverId shl 20` and rejects any other
         // from_message_id with "Invalid value of parameter from_message_id
@@ -497,6 +562,258 @@ class MessageHistoryControllerTest {
             controller.state.value.messages.first { it.messageId == 200L }.text
         )
         assertFalse(controller.state.value.contains(100))
+    }
+
+    @Test
+    fun `a short newer page does not declare the chat end`() = runBlocking {
+        // Two pages that hold fewer messages than asked although more exist:
+        // TDLib answers like that, and the size-based check used to hide the
+        // newest messages of the chat until it was reopened.
+        var shortPages = 2
+
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                when {
+                    offset < 0 && shortPages > 0 -> {
+                        shortPages--
+                        Result.success(
+                            page((fromMessageId..(fromMessageId + 2)).map(::message))
+                        )
+                    }
+
+                    offset < 0 -> Result.success(forwardPage(fromMessageId, limit, newest = 100))
+
+                    else -> Result.success(inclusivePage(fromMessageId, limit, newest = 100))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.loadAround(50, radius = 10).getOrThrow())
+        assertEquals((40L..50L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+
+        assertTrue(controller.loadGap(limit = 10).getOrThrow())
+        assertEquals((40L..52L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+
+        assertTrue(controller.loadGap(limit = 10).getOrThrow())
+        assertEquals((40L..54L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+
+        while (controller.state.value.hasMoreNewer) {
+            controller.loadGap(limit = 10).getOrThrow()
+        }
+
+        assertEquals((40L..100L).toList(), ids(controller))
+        assertFalse(controller.state.value.hasMoreNewer)
+    }
+
+    @Test
+    fun `live messages buffered in a slice land when it reaches the chat end`() = runBlocking {
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    Result.success(forwardPage(fromMessageId, limit, newest = 60))
+                } else {
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 60))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.loadAround(30, radius = 10).getOrThrow())
+        assertEquals((20L..30L).toList(), ids(controller))
+        assertTrue(controller.state.value.hasMoreNewer)
+
+        // Arrives while the window is a slice: buffered, not spliced in.
+        controller.merge(listOf(message(61)))
+        assertFalse(controller.state.value.contains(61))
+
+        while (controller.state.value.hasMoreNewer) {
+            controller.loadGap(limit = 10).getOrThrow()
+        }
+
+        assertEquals((20L..61L).toList(), ids(controller))
+    }
+
+    @Test
+    fun `the window id changes on replacement and stays while pages extend it`() = runBlocking {
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    Result.success(forwardPage(fromMessageId, limit, newest = 100))
+                } else {
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 100))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        val initial = controller.state.value.windowId
+
+        controller.loadOlder(limit = 10)
+        assertEquals(initial, controller.state.value.windowId)
+
+        assertTrue(controller.loadAround(50, radius = 10).getOrThrow())
+        val afterJump = controller.state.value.windowId
+        assertTrue(afterJump > initial)
+
+        assertTrue(controller.loadGap(limit = 10).getOrThrow())
+        assertEquals(afterJump, controller.state.value.windowId)
+
+        controller.loadOlder(limit = 10)
+        assertEquals(afterJump, controller.state.value.windowId)
+    }
+
+    @Test
+    fun `an older page that lands after a jump is dropped`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        var held = false
+
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, _ ->
+                if (fromMessageId == 0L) {
+                    Result.success(inclusivePage(0, limit, newest = 200))
+                } else {
+                    if (fromMessageId == 191L) {
+                        held = true
+                        gate.await()
+                    }
+
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 200))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertEquals((191L..200L).toList(), ids(controller))
+
+        // The older page is in flight when the jump replaces the window.
+        val older = async { controller.loadOlder(limit = 10) }
+        while (!held) delay(1)
+
+        assertTrue(controller.loadAround(100, radius = 10).getOrThrow())
+        assertEquals((90L..100L).toList(), ids(controller))
+        val afterJump = controller.state.value.windowId
+
+        gate.complete(Unit)
+        older.await()
+
+        // The stale page must not splice the old range into the new block.
+        assertEquals((90L..100L).toList(), ids(controller))
+        assertEquals(afterJump, controller.state.value.windowId)
+        assertFalse(controller.state.value.isLoadingOlder)
+    }
+
+    @Test
+    fun `a newer page does not wait for an older page in flight`() = runBlocking {
+        val gate = CompletableDeferred<Unit>()
+        var held = false
+
+        val controller = controller(
+            pageSize = 10,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                when {
+                    fromMessageId == 0L ->
+                        Result.success(inclusivePage(0, limit, newest = 200))
+
+                    fromMessageId == 90L -> {
+                        held = true
+                        gate.await()
+                        Result.success(inclusivePage(fromMessageId, limit, newest = 200))
+                    }
+
+                    offset < 0 ->
+                        Result.success(forwardPage(fromMessageId, limit, newest = 200))
+
+                    else ->
+                        Result.success(inclusivePage(fromMessageId, limit, newest = 200))
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.loadAround(100, radius = 10).getOrThrow())
+        assertEquals((90L..100L).toList(), ids(controller))
+
+        val older = async { controller.loadOlder(limit = 10) }
+        while (!held) delay(1)
+
+        // With one lock for every page this would block until the older page
+        // finished; the two directions must progress independently.
+        val newer = withTimeout(5_000) { controller.loadGap(limit = 10) }
+        assertTrue(newer.getOrThrow())
+        assertEquals((90L..109L).toList(), ids(controller))
+
+        gate.complete(Unit)
+        older.await()
+        assertEquals((80L..109L).toList(), ids(controller))
+    }
+
+    @Test
+    fun `a long upward scroll keeps the window bounded`() = runBlocking {
+        val controller = controller(
+            pageSize = 100,
+            fetchWithOffset = { fromMessageId, limit, _ ->
+                Result.success(inclusivePage(fromMessageId, limit, newest = 5000))
+            }
+        )
+
+        controller.loadLatest(limit = 100)
+        repeat(5) { controller.loadOlder(limit = 100) }
+
+        val state = controller.state.value
+        assertEquals(400, state.messages.size)
+        assertEquals(4401L, state.oldestMessageId)
+
+        // The dropped end is paging territory again, not a lost range.
+        assertTrue(state.hasMoreNewer)
+        assertTrue(state.hasMoreOlder)
+
+        controller.loadOlder(limit = 100)
+        assertEquals(400, controller.state.value.messages.size)
+        assertEquals(4301L, controller.state.value.oldestMessageId)
+    }
+
+    @Test
+    fun `paging towards the chat end keeps the window bounded`() = runBlocking {
+        val controller = controller(
+            pageSize = 50,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    Result.success(forwardPage(fromMessageId, limit, newest = 5000))
+                } else {
+                    Result.success(inclusivePage(fromMessageId, limit, newest = 5000))
+                }
+            }
+        )
+
+        assertTrue(controller.loadAround(4000, radius = 50).getOrThrow())
+        repeat(12) { controller.loadGap(limit = 50) }
+
+        val state = controller.state.value
+        assertEquals(400, state.messages.size)
+        assertTrue(state.oldestMessageId!! > 3951L)
+    }
+
+    @Test
+    fun `any message sees only the loaded window`() = runBlocking {
+        val controller = controller(
+            pageSize = 3,
+            fetchWithOffset = { fromMessageId, limit, _ ->
+                Result.success(inclusivePage(fromMessageId, limit, newest = 10))
+            }
+        )
+
+        controller.loadLatest(limit = 3)
+
+        assertTrue(controller.anyMessage { message -> message.messageId == 8L })
+        assertFalse(controller.anyMessage { message -> message.messageId == 7L })
     }
 
     private fun controller(

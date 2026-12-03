@@ -20,7 +20,6 @@ import com.mrboomdev.scrollix.ui.icons.info_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
 import com.mrboomdev.scrollix.ui.icons.search_icon
 import com.mrboomdev.scrollix.ui.icons.storage_icon
-import com.mrboomdev.scrollix.ui.icons.touch_app_icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,7 +30,12 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.WindowInsetsSides
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.only
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -83,11 +87,6 @@ internal enum class SettingsCategory(
             "sticker packs", "emoji packs", "recent emoji", "system emoji",
             "quick reactions"
         )
-    ),
-    Accessibility(
-        "Accessibility",
-        "Motion and readability",
-        listOf("reduce motion", "animation", "accessibility")
     ),
     Data(
         "Data and network",
@@ -152,13 +151,6 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry(SettingsCategory.ChatList, "Default home tab", listOf("tabs", "start")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder sticker packs", listOf("stickers", "order")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder emoji packs", listOf("emoji", "order")),
-
-    // Accessibility
-    SettingsEntry(
-        SettingsCategory.Accessibility,
-        "Reduce motion",
-        listOf("animation", "transition", "motion", "accessibility")
-    ),
 
     // Backup
     SettingsEntry(SettingsCategory.Backup, "Export settings", listOf("backup", "save", "file")),
@@ -327,7 +319,15 @@ internal fun SettingsScreen(
         // is a plain string.
         val selected = viewModel.selectedCategory
 
-        Row(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
+        ) {
             SettingsCategories(
                 modifier = Modifier
                     .width(280.dp)
@@ -393,12 +393,27 @@ internal fun SettingsScreen(
         )
     } else if (screen != null) {
         SettingsSubScreenHost(
+            modifier = Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                ),
             screen = screen,
             onBack = { viewModel.closeScreen() },
             onPickWallpaper = { filePicker.pickImages() }
         )
     } else {
-        Column(Modifier.fillMaxSize()) {
+        Column(
+            Modifier
+                .fillMaxSize()
+                .windowInsetsPadding(
+                    WindowInsets.safeDrawing.only(
+                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+                    )
+                )
+        ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -597,7 +612,6 @@ internal fun SettingsNavRow(
 internal val SettingsCategory.icon: ImageVector
     get() = when (this) {
         SettingsCategory.ChatList -> palette_icon
-        SettingsCategory.Accessibility -> touch_app_icon
         SettingsCategory.Backup -> backup_icon
         SettingsCategory.Data -> data_usage_icon
         SettingsCategory.Notifications -> notifications_icon

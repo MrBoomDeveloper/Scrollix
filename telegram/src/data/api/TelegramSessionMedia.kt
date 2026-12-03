@@ -619,6 +619,33 @@ internal fun TelegramSession.messagePreviewCustomEmojis(
     }
 }
 
+/**
+ * Formatting of [preview], remapped onto the flattened and trimmed string.
+ * Used by the dialog list to keep spoilers masked until the chat is opened.
+ */
+internal fun TelegramSession.messagePreviewFormatting(
+    message: Message?,
+    preview: String
+): List<MessageTextFormat> {
+    if (message == null) return emptyList()
+
+    val original = messageBody(message.content)
+    if (original.replace('\n', ' ').trim() != preview) return emptyList()
+
+    val leading = original.length - original.trimStart().length
+
+    return messageFormatting(message.content).mapNotNull { format ->
+        val start = format.start - leading
+        val end = format.end - leading
+
+        if (start < 0 || end > preview.length || start >= end) {
+            null
+        } else {
+            format.copy(start = start, end = end)
+        }
+    }
+}
+
 internal fun TelegramSession.messagePreview(message: Message?): String {
     if (message == null) return "No messages yet"
 

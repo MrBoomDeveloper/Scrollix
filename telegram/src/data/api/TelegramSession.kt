@@ -239,6 +239,8 @@ class TelegramSession(
     internal val _requestedUsers = MutableStateFlow<Set<Long>>(emptySet())
     internal val _memberCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val _requestedMemberCounts = MutableStateFlow<Set<String>>(emptySet())
+    internal val _chatRoles = MutableStateFlow<Map<String, ChatRoleState>>(emptyMap())
+    internal val _requestedChatRoles = MutableStateFlow<Set<String>>(emptySet())
     internal val _verifiedSupergroups = MutableStateFlow<Set<Long>>(emptySet())
     internal val _requestedVerifiedSupergroups = MutableStateFlow<Set<Long>>(emptySet())
     internal val _pinnedMessageIds = MutableStateFlow<Map<Long, Long>>(emptyMap())
@@ -361,12 +363,11 @@ class TelegramSession(
                     val state = controller.state.value
                     val messages = state.messages
 
-                    // Never overwrite a good newest-page cache with an older
-                    // jump block: the next launch would restore a middle
-                    // slice as if it were the end of the chat.
+                    // The current window is cached, including a middle slice
+                    // after a jump: the saved scroll anchor restores that
+                    // position and the server then syncs the same range.
                     if (
                         messages.isNotEmpty() &&
-                        !state.hasMoreNewer &&
                         !state.isLoadingInitial &&
                         savedHistories[dialogId] !== messages
                     ) {
@@ -720,6 +721,163 @@ class TelegramSession(
         limit = limit
     )
 
+    override val supportsChatManagement: Boolean get() = true
+    override suspend fun createGroup(title: String, userIds: List<Long>): Result<String> = createGroupImpl(title, userIds)
+    override suspend fun createChannel(title: String, description: String, isPublic: Boolean): Result<String> = createChannelImpl(title, description, isPublic)
+    override suspend fun loadChatMembers(providerDialogId: String): Result<List<com.mrboomdev.scrollix.data.model.ChatMemberInfo>> = loadChatMembersImpl(providerDialogId)
+    override suspend fun addChatMembers(providerDialogId: String, userIds: List<Long>): Result<Unit> = addChatMembersImpl(providerDialogId, userIds)
+    override suspend fun removeChatMember(providerDialogId: String, userId: Long): Result<Unit> = removeChatMemberImpl(providerDialogId, userId)
+    override suspend fun setChatTitle(providerDialogId: String, title: String): Result<Unit> = setChatTitleImpl(providerDialogId, title)
+    override suspend fun setChatDescription(providerDialogId: String, description: String): Result<Unit> = setChatDescriptionImpl(providerDialogId, description)
+    override suspend fun loadChatDescription(providerDialogId: String): Result<String> = loadChatDescriptionImpl(providerDialogId)
+    override suspend fun loadChatInviteLink(providerDialogId: String): Result<String> = loadChatInviteLinkImpl(providerDialogId)
+
+    override suspend fun loadChatManageInfo(
+        providerDialogId: String
+    ): Result<com.mrboomdev.scrollix.data.model.ChatManageInfo> =
+        loadChatManageInfoImpl(providerDialogId)
+
+    override suspend fun checkChatUsername(
+        providerDialogId: String,
+        username: String
+    ): Result<Boolean> = checkChatUsernameImpl(providerDialogId, username)
+
+    override suspend fun setChatPublic(
+        providerDialogId: String,
+        isPublic: Boolean,
+        username: String?
+    ): Result<Unit> = setChatPublicImpl(providerDialogId, isPublic, username)
+
+    override suspend fun transferChatOwnership(
+        providerDialogId: String,
+        userId: Long,
+        password: String?
+    ): Result<Unit> = transferChatOwnershipImpl(providerDialogId, userId, password)
+
+    override suspend fun loadChatEventLog(
+        providerDialogId: String,
+        fromEventId: Long,
+        limit: Int
+    ): Result<List<com.mrboomdev.scrollix.data.model.ChatEventInfo>> =
+        loadChatEventLogImpl(providerDialogId, fromEventId, limit)
+
+    override suspend fun setChatSlowMode(
+        providerDialogId: String,
+        seconds: Int
+    ): Result<Unit> = setChatSlowModeImpl(providerDialogId, seconds)
+
+    override suspend fun setChatAutoDeleteTime(
+        providerDialogId: String,
+        seconds: Int
+    ): Result<Unit> = setChatAutoDeleteTimeImpl(providerDialogId, seconds)
+
+    override suspend fun setChatHistoryVisibleToNewMembers(
+        providerDialogId: String,
+        visible: Boolean
+    ): Result<Unit> = setChatHistoryVisibleToNewMembersImpl(providerDialogId, visible)
+
+    override suspend fun setChannelSignMessages(
+        providerDialogId: String,
+        enabled: Boolean
+    ): Result<Unit> = setChannelSignMessagesImpl(providerDialogId, enabled)
+
+    override suspend fun setChatDiscussionGroup(
+        providerDialogId: String,
+        discussionDialogId: String?
+    ): Result<Unit> = setChatDiscussionGroupImpl(providerDialogId, discussionDialogId)
+
+    override suspend fun setDefaultChatPermissions(
+        providerDialogId: String,
+        permissions: com.mrboomdev.scrollix.data.model.ChatDefaultPermissions
+    ): Result<Unit> = setDefaultChatPermissionsImpl(providerDialogId, permissions)
+
+    override suspend fun loadChatInviteLinks(
+        providerDialogId: String
+    ): Result<List<com.mrboomdev.scrollix.data.model.ChatInviteLinkInfo>> =
+        loadChatInviteLinksImpl(providerDialogId)
+
+    override suspend fun createChatInviteLink(
+        providerDialogId: String,
+        name: String,
+        expireDate: Long,
+        memberLimit: Int,
+        requiresApproval: Boolean
+    ): Result<com.mrboomdev.scrollix.data.model.ChatInviteLinkInfo> =
+        createChatInviteLinkImpl(
+            providerDialogId,
+            name,
+            expireDate,
+            memberLimit,
+            requiresApproval
+        )
+
+    override suspend fun editChatInviteLink(
+        providerDialogId: String,
+        url: String,
+        name: String,
+        expireDate: Long,
+        memberLimit: Int,
+        requiresApproval: Boolean
+    ): Result<com.mrboomdev.scrollix.data.model.ChatInviteLinkInfo> =
+        editChatInviteLinkImpl(providerDialogId, url, name, expireDate, memberLimit, requiresApproval)
+
+    override suspend fun revokeChatInviteLink(
+        providerDialogId: String,
+        url: String
+    ): Result<Unit> = revokeChatInviteLinkImpl(providerDialogId, url)
+
+    override suspend fun loadChatJoinRequests(
+        providerDialogId: String,
+        offset: Int,
+        limit: Int
+    ): Result<List<com.mrboomdev.scrollix.data.model.ChatJoinRequestInfo>> =
+        loadChatJoinRequestsImpl(providerDialogId, offset, limit)
+
+    override suspend fun processChatJoinRequest(
+        providerDialogId: String,
+        userId: Long,
+        approve: Boolean
+    ): Result<Unit> = processChatJoinRequestImpl(providerDialogId, userId, approve)
+
+    override suspend fun loadChatMembersPage(
+        providerDialogId: String,
+        filter: com.mrboomdev.scrollix.data.model.ChatMembersFilter,
+        offset: Int,
+        limit: Int
+    ): Result<com.mrboomdev.scrollix.data.model.ChatMembersPage> =
+        loadChatMembersPageImpl(providerDialogId, filter, offset, limit)
+
+    override suspend fun promoteChatMember(
+        providerDialogId: String,
+        userId: Long,
+        permissions: com.mrboomdev.scrollix.data.model.ChatAdminPermissions
+    ): Result<Unit> = promoteChatMemberImpl(providerDialogId, userId, permissions)
+
+    override suspend fun demoteChatMember(
+        providerDialogId: String,
+        userId: Long
+    ): Result<Unit> = demoteChatMemberImpl(providerDialogId, userId)
+
+    override suspend fun restrictChatMember(
+        providerDialogId: String,
+        userId: Long,
+        permissions: com.mrboomdev.scrollix.data.model.ChatDefaultPermissions
+    ): Result<Unit> = restrictChatMemberImpl(providerDialogId, userId, permissions)
+
+    override suspend fun unbanChatMember(
+        providerDialogId: String,
+        userId: Long
+    ): Result<Unit> = unbanChatMemberImpl(providerDialogId, userId)
+
+    override suspend fun setChatPhoto(
+        providerDialogId: String,
+        bytes: ByteArray
+    ): Result<Unit> = setChatPhotoImpl(providerDialogId, bytes)
+
+    override suspend fun deleteChatPhoto(
+        providerDialogId: String
+    ): Result<Unit> = deleteChatPhotoImpl(providerDialogId)
+
     override suspend fun logout() {
         if (closed) return
 
@@ -915,9 +1073,16 @@ class TelegramSession(
 
     override suspend fun reorderPinnedDialogs(providerDialogIds: List<String>, folderId: Int?): Result<Unit> = reorderPinnedDialogsImpl(providerDialogIds, folderId)
     override suspend fun deleteDialog(providerDialogId: String, revoke: Boolean): Result<Unit> = deleteDialogImpl(providerDialogId, revoke)
+    override suspend fun deleteChatForEveryone(providerDialogId: String): Result<Unit> = deleteChatForEveryoneImpl(providerDialogId)
+    override suspend fun leaveChat(providerDialogId: String): Result<Unit> = leaveChatImpl(providerDialogId)
     override suspend fun setDialogPinned(providerDialogId: String, isPinned: Boolean, folderId: Int?): Result<Unit> = setDialogPinnedImpl(providerDialogId, isPinned, folderId)
     override suspend fun setChatSubscribed(providerDialogId: String, subscribed: Boolean): Result<Unit> = setChatSubscribedImpl(providerDialogId, subscribed)
     override suspend fun loadOwnProfile(): Result<UserProfileDetails> = loadOwnProfileImpl()
+
+    override val supportsProfileEditing: Boolean get() = true
+    override suspend fun saveOwnProfile(firstName: String, lastName: String, bio: String): Result<Unit> = saveOwnProfileImpl(firstName, lastName, bio)
+    override suspend fun setOwnUsername(username: String): Result<Unit> = setOwnUsernameImpl(username)
+    override suspend fun setOwnProfilePhoto(path: String): Result<Unit> = setOwnProfilePhotoImpl(path)
     override suspend fun loadUserProfile(providerDialogId: String, userId: Long?): Result<UserProfileDetails> = loadUserProfileImpl(providerDialogId, userId)
     override suspend fun loadProfilePhotos(userId: Long): Result<List<MessageMedia>> = loadProfilePhotosImpl(userId)
     override suspend fun loadSharedMedia(providerDialogId: String, kind: SharedMediaKind, fromMessageId: Long, limit: Int): Result<List<ChatMessage>> = loadSharedMediaImpl(providerDialogId, kind, fromMessageId, limit)

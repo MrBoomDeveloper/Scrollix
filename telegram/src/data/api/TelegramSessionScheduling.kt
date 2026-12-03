@@ -55,9 +55,7 @@ internal suspend fun TelegramSession.loadScheduledMessagesImpl(
     return try {
         when (val result = client.getChatScheduledMessages(chatId)) {
             is TdlResult.Success -> Result.success(
-                result.result.messages
-                    .filterNotNull()
-                    .map(::mapMessage)
+                mapMessages(result.result.messages.filterNotNull())
                     // Soonest first; "when online" has no date, so it follows
                     // the dated messages.
                     .sortedWith(

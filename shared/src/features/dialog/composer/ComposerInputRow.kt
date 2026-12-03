@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.WindowInsetsSides
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.only
 import androidx.compose.foundation.layout.padding
@@ -79,6 +81,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.PopupProperties
 import com.mrboomdev.scrollix.ui.icons.draft_icon
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.location_on_icon
@@ -161,22 +164,39 @@ fun ComposerInputRow(
 
     // Desktop opens the attachment menu on hover and folds it once the pointer
     // leaves both the button and the menu itself.
+    //
+    // A hover-opened menu must not be focusable: a focusable popup took the
+    // pointer focus away from the button, Compose reported the pointer as
+    // having left, the menu folded itself and the still hovered button opened
+    // it again. That loop is what made the menu flicker under a pointer that
+    // never moved.
     val isDesktop = isDesktopPlatform()
     val plusInteraction = remember { MutableInteractionSource() }
     val menuInteraction = remember { MutableInteractionSource() }
     val isPlusHovered by plusInteraction.collectIsHoveredAsState()
     val isMenuHovered by menuInteraction.collectIsHoveredAsState()
+    var openedByHover by remember { mutableStateOf(false) }
 
-    LaunchedEffect(isPlusHovered) {
-        if (isDesktop && isPlusHovered && canAttach) onAttachmentMenuChange(true)
-    }
+    LaunchedEffect(isPlusHovered, isMenuHovered, showAttachmentMenu) {
+        if (isPlusHovered || isMenuHovered) {
+            if (isDesktop && isPlusHovered && canAttach && !showAttachmentMenu) {
+                openedByHover = true
+                onAttachmentMenuChange(true)
+            }
 
-    LaunchedEffect(isPlusHovered, isMenuHovered) {
-        if (!isDesktop || isPlusHovered || isMenuHovered) return@LaunchedEffect
-        if (!showAttachmentMenu) return@LaunchedEffect
+            return@LaunchedEffect
+        }
 
+        if (!isDesktop || !showAttachmentMenu) return@LaunchedEffect
+
+        // The grace period lets the pointer travel from the button into the
+        // menu without folding it on the way.
         delay(180)
-        onAttachmentMenuChange(false)
+
+        if (!isPlusHovered && !isMenuHovered) {
+            openedByHover = false
+            onAttachmentMenuChange(false)
+        }
     }
 
     Row(
@@ -190,12 +210,15 @@ fun ComposerInputRow(
             modifier = Modifier
                 .padding(bottom = 4.dp)
                 // The screen already applies imePadding(), so only the
-                // navigation bar may add bottom inset here. Using safeDrawing
-                // would add the keyboard height twice.
+                // navigation bar may add bottom inset here. The IME covers
+                // the bar while it is open, so the bar's inset is excluded
+                // there; otherwise the composer floats above the keyboard.
                 .windowInsetsPadding(
-                    WindowInsets.navigationBars.only(
-                        WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
-                    )
+                    WindowInsets.navigationBars
+                        .exclude(WindowInsets.ime)
+                        .only(
+                            WindowInsetsSides.Bottom + WindowInsetsSides.Horizontal
+                        )
                 )
                 .clip(RoundedCornerShape(32.dp))
                 .border(
@@ -224,7 +247,13 @@ fun ComposerInputRow(
                 DropdownMenu(
                     modifier = Modifier.hoverable(menuInteraction),
                     expanded = showAttachmentMenu,
-                    onDismissRequest = { onAttachmentMenuChange(false) },
+                    onDismissRequest = {
+                        openedByHover = false
+                        onAttachmentMenuChange(false)
+                    },
+                    // Folding it from the pointer only works without a focus
+                    // grab, see the hover effect above.
+                    properties = PopupProperties(focusable = !openedByHover),
                     shape = MaterialTheme.shapes.extraLarge
                 ) {
                     DropdownMenuItem(

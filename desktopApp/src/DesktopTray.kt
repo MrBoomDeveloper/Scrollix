@@ -10,48 +10,62 @@ import java.awt.TrayIcon
 import java.awt.image.BufferedImage
 
 /**
- * Desktop tray entry. AWT's tray keeps this dependency-free; environments
- * without a tray (headless CI, some Linux sessions) make every call a no-op.
+ * Desktop tray entry. X11 desktops use AWT's XEmbed tray; Wayland desktops
+ * expose only StatusNotifierItem, so those get the SNI helper instead.
  */
 object DesktopTray {
     private var icon: TrayIcon? = null
+    private var sni: SniTray? = null
 
-    /** Returns true when the tray was shown. Safe to call more than once. */
+    /** Returns true when a tray was shown. Safe to call more than once. */
     fun install(onOpen: () -> Unit, onQuit: () -> Unit): Boolean {
-        if (icon != null) return true
-        if (!runCatching { SystemTray.isSupported() }.getOrDefault(false)) return false
+        if (icon != null || sni != null) return true
 
-        val menu = PopupMenu().apply {
-            add(MenuItem("Open Scrollix").apply { addActionListener { onOpen() } })
-            addSeparator()
-            add(MenuItem("Quit").apply { addActionListener { onQuit() } })
+        if (runCatching { SystemTray.isSupported() }.getOrDefault(false)) {
+            val menu = PopupMenu().apply {
+                add(MenuItem("Open Scrollix").apply { addActionListener { onOpen() } })
+                addSeparator()
+                add(MenuItem("Quit").apply { addActionListener { onQuit() } })
+            }
+
+            val trayIcon = TrayIcon(render(unread = 0), "Scrollix", menu).apply {
+                isImageAutoSize = true
+                // Double-click (Windows) opens the window as well.
+                addActionListener { onOpen() }
+            }
+
+            val added = runCatching {
+                SystemTray.getSystemTray().add(trayIcon)
+                icon = trayIcon
+                true
+            }.getOrDefault(false)
+
+            if (added) return true
         }
 
-        val trayIcon = TrayIcon(render(unread = 0), "Scrollix", menu).apply {
-            isImageAutoSize = true
-            // Double-click (Windows) opens the window as well.
-            addActionListener { onOpen() }
-        }
-
-        return runCatching {
-            SystemTray.getSystemTray().add(trayIcon)
-            icon = trayIcon
-            true
-        }.getOrDefault(false)
+        sni = SniTray.start(unread = 0, onOpen = onOpen, onQuit = onQuit)
+        return sni != null
     }
 
     fun setUnread(count: Int) {
-        val trayIcon = icon ?: return
         val unread = count.coerceAtLeast(0)
 
-        trayIcon.toolTip = if (unread > 0) "Scrollix — $unread unread" else "Scrollix"
-        trayIcon.image = render(unread)
+        icon?.let { trayIcon ->
+            trayIcon.toolTip = if (unread > 0) "Scrollix — $unread unread" else "Scrollix"
+            trayIcon.image = render(unread)
+        }
+
+        sni?.setUnread(unread)
     }
 
     fun remove() {
-        val trayIcon = icon ?: return
-        icon = null
-        runCatching { SystemTray.getSystemTray().remove(trayIcon) }
+        icon?.let { trayIcon ->
+            icon = null
+            runCatching { SystemTray.getSystemTray().remove(trayIcon) }
+        }
+
+        sni?.close()
+        sni = null
     }
 
     private fun render(unread: Int): BufferedImage {

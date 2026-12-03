@@ -236,6 +236,19 @@ fun App() {
         }
     }
 
+    // The onboarding route is pushed once, during the first frames. If it was
+    // pushed before the settings file or the account list had been read, it stayed
+    // on top of working accounts and the app looked like a fresh install with no
+    // way back to the chats. Drop it as soon as a finished onboarding or an
+    // account exists: whichever of the two arrived last wins.
+    LaunchedEffect(accountState.accounts.isNotEmpty(), settings.onboardingCompleted) {
+        if (accountState.accounts.isEmpty() && !settings.onboardingCompleted) {
+            return@LaunchedEffect
+        }
+
+        homeStack.removeAll { route -> route is Route.Onboarding }
+    }
+
     LaunchedEffect(pendingChatOpen, accountState.accounts) {
         val request = pendingChatOpen ?: return@LaunchedEffect
 
@@ -576,7 +589,18 @@ fun App() {
                                                 onScanQr = { showQrScanner = true },
                                                 onOpenNotifications = {
                                                     backStack.add(Route.Notifications)
-                                                }
+                                                },
+                                                extra = listOf(
+                                                    AppMenuItem(
+                                                        title = "New group or channel",
+                                                        icon = add_icon,
+                                                        onClick = {
+                                                            accountState.activeAccountId?.let { id ->
+                                                                backStack.add(Route.CreateChat(id))
+                                                            }
+                                                        }
+                                                    )
+                                                )
                                             )
                                         )
                                     }

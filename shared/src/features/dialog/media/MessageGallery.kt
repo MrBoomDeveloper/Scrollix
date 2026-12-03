@@ -73,7 +73,22 @@ internal fun MessageGallery(
 
         Column(verticalArrangement = Arrangement.spacedBy(GallerySpacing)) {
             rows.forEach { row ->
-                Row(horizontalArrangement = Arrangement.spacedBy(GallerySpacing)) {
+                Row(
+                    // Rows share the bubble width, so the single photo of
+                    // the last row can be centered inside it.
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(
+                        GallerySpacing,
+                        // A group of three ends with a single photo of the
+                        // upper row's height; it sits centered like in
+                        // Telegram instead of hugging the left edge.
+                        if (row.tiles.size == 1) {
+                            Alignment.CenterHorizontally
+                        } else {
+                            Alignment.Start
+                        }
+                    )
+                ) {
                     row.tiles.forEach { tile ->
                         val item = media.getOrNull(tile.index) ?: return@forEach
 
@@ -168,7 +183,9 @@ private fun GalleryTile(
             SpoilerOverlay(onReveal = { revealed = true })
         }
 
-        if (!loaded && !failed) {
+        // The minithumbnail already covers the tile, so a spinner over it
+        // would claim the picture is still missing after it is visible.
+        if (!loaded && !failed && media.minithumbnail == null) {
             MediaLoadingIndicator(size = 22.dp)
         }
 

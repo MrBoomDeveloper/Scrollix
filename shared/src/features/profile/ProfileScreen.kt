@@ -14,6 +14,7 @@ import com.mrboomdev.scrollix.ui.components.StickerSetTarget
 import com.mrboomdev.scrollix.ui.icons.ProviderLogoIcon
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.diamond_shine_icon
+import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 
 import androidx.compose.animation.AnimatedVisibility
@@ -90,6 +91,8 @@ internal fun ProfileScreen(
     onOpenChat: (String) -> Unit = {},
     onMessage: (String) -> Unit = {},
     onOpenMessage: (Long) -> Unit = {},
+    /** Opens the management screen; the caller only shows it when allowed. */
+    onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
     viewModel: ProfileScreenViewModel = viewModel(
         key = "profile:$accountId:$providerDialogId:$userId:$ownAccount"
@@ -181,9 +184,21 @@ internal fun ProfileScreen(
             }
 
             Text(
+                modifier = Modifier.weight(1f),
                 text = if (ownAccount) "Your profile" else "Profile",
                 style = MaterialTheme.typography.titleLarge
             )
+
+            // Only owners and administrators see the management entry point;
+            // everybody else keeps the plain profile.
+            if (!ownAccount && dialog?.canManageChat == true && onManageChat != null) {
+                IconButton(onClick = onManageChat) {
+                    Icon(
+                        imageVector = edit_icon,
+                        contentDescription = "Manage chat"
+                    )
+                }
+            }
         }
 
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)

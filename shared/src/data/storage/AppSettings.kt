@@ -129,12 +129,6 @@ data class AppSettings(
      */
     val compressPhotos: Boolean = true,
     /**
-     * Accessibility: skip the chat appearance animation and the shared-element
-     * profile transitions. Nothing else depends on it, so a screen that forgets
-     * to read it still works correctly.
-     */
-    val reduceMotion: Boolean = false,
-    /**
      * Opt-in: write a crash report with recent log lines to this device when
      * the process crashes. Reports are never uploaded automatically.
      */

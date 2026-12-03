@@ -7,6 +7,7 @@ import com.mrboomdev.scrollix.data.storage.DialogScrollPosition
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -17,6 +18,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlin.math.abs
 
 /**
@@ -41,6 +43,8 @@ class DialogMessageListState internal constructor(
     private val requestMessage: suspend (Long) -> Result<Boolean>,
     private val requestAround: suspend (Long) -> Result<Boolean>,
     private val refreshNewest: suspend () -> Result<Unit>,
+    /** Continues the window downwards, past a slice that ends early. */
+    private val requestNewerPage: suspend () -> Result<Boolean>?,
     private val onError: (Throwable) -> Unit
 ) {
     var hasNewMessages by mutableStateOf(false)
@@ -52,14 +56,58 @@ class DialogMessageListState internal constructor(
     var isJumping by mutableStateOf(false)
         private set
 
+    /**
+     * True while the beginning of the chat is being found. The provider has to
+     * probe anchors before it can return the first page, so the list is
+     * replaced by a skeleton instead of looking like nothing happened.
+     */
+    var isJumpingToFirst by mutableStateOf(false)
+        private set
+
+    /**
+     * Bumped whenever the list must land on the newest row. The screen applies
+     * it before layout, with the index of the rows it actually renders.
+     */
+    var bottomPinRequest by mutableStateOf(0)
+        private set
+
+    /** Requests a landing on the newest row during the next measure pass. */
+    fun requestBottomPin() {
+        bottomPinRequest++
+    }
+
+    /**
+     * Stops waiting for the beginning of the chat. The screen keeps the
+     * window it already has instead of sitting behind the loading dialog.
+     */
+    fun cancelFirstMessageJump() {
+        firstJumpCancelled = true
+        isJumpingToFirst = false
+    }
+
     /** True once the list sits at its restored position; gates the first frame. */
     var isReady by mutableStateOf(startReady)
         internal set
+
+    /**
+     * True once the list is actually shown on its restored anchor. Only this
+     * flag lets a settled position be persisted, so a landing frame that is
+     * still being corrected cannot save a wrong anchor.
+     */
+    internal var tracksPosition = false
+
+    /** Starts persisting the position; the screen calls it once revealed. */
+    fun enablePositionTracking() {
+        tracksPosition = true
+    }
 
     internal var newestSeenId: Long? = startNewestId
     internal var isPaging = false
 
     private var queuedJumpMessageId: Long? = null
+
+    /** Set when the user dismisses the wait for the beginning. */
+    private var firstJumpCancelled = false
 
     /**
      * Scrolls to [messageId]. A message outside the window is fetched with a
@@ -128,33 +176,29 @@ class DialogMessageListState internal constructor(
     }
 
     /**
-     * Lands on the newest message with one scroll. The newest page is
-     * refreshed first only so messages that were never merged are included;
-     * the scroll itself is never animated across the whole gap.
+     * Lands on the newest message. The newest page is refreshed first only so
+     * messages that were never merged are included.
+     *
+     * The landing itself is a pin request instead of a scroll: the rows on
+     * screen may still be the previous window when this returns, and scrolling
+     * to an index of that window left the newest message alone at the top of
+     * the viewport.
      */
     suspend fun jumpToLatest() {
         if (isJumping) return
 
         isJumping = true
         hasNewMessages = false
+        isAtBottom = true
 
         try {
             // Reaching the end must not walk through messages that were never
-            // loaded: refresh the newest page (which also closes an
-            // undiscovered gap) and let it lay out before landing on the true
-            // end without any animation.
+            // loaded: refresh the newest page, which also closes an
+            // undiscovered gap and replaces a stale cached slice.
             refreshNewest().exceptionOrNull()?.let(onError)
 
-            withFrameNanos { }
-            withFrameNanos { }
-
-            val messages = displayMessages()
-            if (messages.isNotEmpty()) {
-                listState.scrollToItem(messages.lastIndex, Int.MAX_VALUE)
-            }
-
+            requestBottomPin()
             newestSeenId = history().newestMessageId
-            isAtBottom = true
         } finally {
             isJumping = false
         }
@@ -169,9 +213,17 @@ class DialogMessageListState internal constructor(
         if (isJumping) return
 
         isJumping = true
+        isJumpingToFirst = true
+        firstJumpCancelled = false
 
         try {
             val result = requestBeginning()
+
+            // Finding the beginning has no deadline: the loading dialog lets
+            // the user cancel it, so this answer may arrive late and is then
+            // ignored instead of moving the viewport.
+            if (firstJumpCancelled) return
+
             val throwable = result.exceptionOrNull()
 
             if (throwable != null) {
@@ -180,9 +232,18 @@ class DialogMessageListState internal constructor(
             }
 
             if (result.getOrNull() == true) {
-                listState.scrollToItem(0)
+                // Recorded while the skeleton still covers the list, so its
+                // first frame is already the first page instead of the old
+                // anchor. A plain index scroll here landed the first message
+                // at the top of an empty viewport.
+                listState.requestScrollToItem(0)
+                isAtBottom = false
+                // The jump owns the position now: the first-fill effect must
+                // not land the freshly loaded beginning at the newest row.
+                isReady = true
             }
         } finally {
+            isJumpingToFirst = false
             isJumping = false
         }
     }
@@ -201,6 +262,8 @@ fun rememberDialogMessageListState(
     loadUntilLoaded: suspend (Long) -> Result<Boolean>,
     loadAround: suspend (Long) -> Result<Boolean> = loadUntilLoaded,
     loadLatest: suspend () -> Result<Unit>,
+    /** Loads the next page towards the chat's end; null when unsupported. */
+    loadNewer: suspend () -> Result<Boolean>? = { null },
     onPositionChanged: (DialogScrollPosition) -> Unit,
     onError: (Throwable) -> Unit
 ): DialogMessageListState {
@@ -231,7 +294,7 @@ fun rememberDialogMessageListState(
                 if (index >= 0) index to saved.offset else null
             }
 
-            else -> messages.lastIndex to 0
+            else -> messages.lastIndex to Int.MAX_VALUE
         }
     }
 
@@ -248,6 +311,7 @@ fun rememberDialogMessageListState(
     val latestLoadUntilLoaded = rememberUpdatedState(loadUntilLoaded)
     val latestLoadAround = rememberUpdatedState(loadAround)
     val latestLoadLatest = rememberUpdatedState(loadLatest)
+    val latestLoadNewer = rememberUpdatedState(loadNewer)
     val latestOnPositionChanged = rememberUpdatedState(onPositionChanged)
     val latestOnError = rememberUpdatedState(onError)
 
@@ -272,6 +336,7 @@ fun rememberDialogMessageListState(
             requestMessage = { messageId -> latestLoadUntilLoaded.value(messageId) },
             requestAround = { messageId -> latestLoadAround.value(messageId) },
             refreshNewest = { latestLoadLatest.value() },
+            requestNewerPage = { latestLoadNewer.value() },
             onError = { throwable -> latestOnError.value(throwable) }
         )
     }
@@ -368,7 +433,10 @@ fun rememberDialogMessageListState(
         val messages = latestDisplayMessages.value
         if (messages.isEmpty()) return@LaunchedEffect
 
-        listState.requestScrollToItem(messages.lastIndex)
+        // The offset matters: without it the newest row is placed at the *top*
+        // of the viewport and the chat is revealed with a single message on
+        // screen, then corrected by a jump.
+        listState.requestScrollToItem(messages.lastIndex, Int.MAX_VALUE)
         state.newestSeenId = latestHistory.value.newestMessageId
         state.isReady = true
     }
@@ -385,6 +453,12 @@ fun rememberDialogMessageListState(
 
         if (previous == null || previous == newest) return@LaunchedEffect
 
+        // A jump replaces the whole window, so its last row can be older
+        // than the one that was on screen. Only a message that is actually
+        // newer may pull the viewport down; otherwise finding the
+        // beginning bounced straight back to the newest message.
+        if (newest < previous) return@LaunchedEffect
+
         val index = latestDisplayMessages.value.lastIndex
         if (index < 0) return@LaunchedEffect
 
@@ -394,40 +468,97 @@ fun rememberDialogMessageListState(
         // fight with.
         val laidOut = listState.layoutInfo.visibleItemsInfo.isNotEmpty()
 
-        if (state.isAtBottom && laidOut && !listState.isScrollInProgress) {
-            listState.scrollToItem(index)
+        if (DialogViewportRules.shouldFollowNewest(
+                isAtBottom = state.isAtBottom,
+                laidOut = laidOut,
+                scrolling = listState.isScrollInProgress
+            )
+        ) {
+            // Pinning, not an index scroll: the new row must end up at the
+            // bottom, not at the top of the viewport.
+            state.requestBottomPin()
         } else {
             state.hasNewMessages = true
         }
     }
 
-    // Sending a message appends a pending row, and the composer's measured
-    // height changes when the keyboard opens. While the user is at the bottom,
-    // re-anchor after every such change so the newest row stays flush with the
-    // composer instead of drifting a few pixels up.
-    LaunchedEffect(
-        providerDialogId,
-        state.isReady,
-        latestDisplayMessages.value.size
-    ) {
-        if (!state.isReady) return@LaunchedEffect
-        if (!state.isAtBottom) return@LaunchedEffect
-        if (latestDisplayMessages.value.isEmpty()) return@LaunchedEffect
+    // A window that ends before the chat's end - a slice restored from the
+    // cache, or a block loaded around a jump target - has no gap row to page
+    // through. Reaching its bottom has to continue the chat downwards, which
+    // is what made the newest messages look missing until the chat was
+    // reopened.
+    LaunchedEffect(providerDialogId, listState, state.isReady) {
+        var pagesWhileAtEnd = 0
 
-        withFrameNanos { }
-        listState.scrollToItem(latestDisplayMessages.value.lastIndex, Int.MAX_VALUE)
+        snapshotFlow {
+            val current = latestHistory.value
+            val info = listState.layoutInfo
+            val last = info.visibleItemsInfo.lastOrNull()?.index ?: return@snapshotFlow -1
+
+            val shouldPage = DialogViewportRules.shouldPageNewer(
+                hasMoreNewer = current.hasMoreNewer,
+                hasUnloadedGap = current.hasUnloadedGap,
+                lastVisibleIndex = last,
+                totalItems = info.totalItemsCount,
+                canScrollForward = listState.canScrollForward
+            )
+
+            // The item count makes every appended page a new emission, so the
+            // chat keeps filling while the user rests at the bottom instead of
+            // dead-ending until the next gesture.
+            if (shouldPage) info.totalItemsCount else -1
+        }
+            .distinctUntilChanged()
+            .collect { count ->
+                if (count < 0) {
+                    // Leaving the end of the window restores the budget.
+                    pagesWhileAtEnd = 0
+                    return@collect
+                }
+
+                if (!state.isReady) return@collect
+                if (state.isJumping || state.isPaging) return@collect
+                if (pagesWhileAtEnd >= MaxNewerPagesAtBottom) return@collect
+
+                state.isPaging = true
+                pagesWhileAtEnd++
+
+                try {
+                    val result = latestLoadNewer.value() ?: return@collect
+                    result.exceptionOrNull()?.let { throwable ->
+                        // Stop for this visit; the next one may succeed.
+                        pagesWhileAtEnd = MaxNewerPagesAtBottom
+                        latestOnError.value(throwable)
+                    }
+                } finally {
+                    state.isPaging = false
+                }
+            }
     }
 
     LaunchedEffect(providerDialogId, listState) {
         snapshotFlow {
             val info = listState.layoutInfo
 
+            // Nothing is measured before the first layout. Reporting "not at
+            // the bottom" then showed the down button for a frame in a chat
+            // that opens right at its newest message.
+            if (info.visibleItemsInfo.isEmpty()) return@snapshotFlow null
+
             // canScrollForward already accounts for the bottom content
             // padding, which is the measured composer height. Comparing the
             // last item to viewportEndOffset marked the list "at bottom" while
             // the newest message was still behind the floating composer.
-            info.visibleItemsInfo.isNotEmpty() && !listState.canScrollForward
+            // A window that ends before the chat's end is not the bottom,
+            // even when it fits the screen: the next pages are still below,
+            // and following the newest from there dragged the reader down.
+            !latestHistory.value.hasMoreNewer &&
+                DialogViewportRules.isAtBottom(
+                    hasRows = true,
+                    canScrollForward = listState.canScrollForward
+                )
         }
+            .filterNotNull()
             .distinctUntilChanged()
             .collect { atBottom ->
                 state.isAtBottom = atBottom
@@ -438,32 +569,71 @@ fun rememberDialogMessageListState(
             }
     }
 
-    // Persist the visible anchor once scrolling settles. Tracking is disabled
-    // while search results are shown, so they cannot overwrite the real
-    // position of the dialog.
+    // The persisted anchor in one place: the settled-scroll flow below and the
+    // dispose hook both write through it. Tracking is disabled while search
+    // results are shown, so they cannot overwrite the real dialog position.
+    fun saveSettledPosition() {
+        if (!trackPosition || !state.isReady) return
+
+        // Until the list shows its restored anchor every index is a guess of
+        // the landing, and saving it reopened the chat somewhere else.
+        if (!state.tracksPosition) return
+
+        val current = latestHistory.value
+        if (current.messages.isEmpty()) return
+
+        val info = listState.layoutInfo
+        val first = info.visibleItemsInfo.firstOrNull() ?: return
+        val last = info.visibleItemsInfo.lastOrNull()
+        val shown = latestDisplayMessages.value
+        val anchor = shown.getOrNull(first.index) ?: return
+
+        // "At the bottom" means the newest row of the whole chat is on
+        // screen and nothing can scroll past it. A block loaded around a
+        // jump target can fit the screen while the chat continues below it,
+        // and that frame used to save atBottom=true over a position the
+        // reader had scrolled up, so the next visit jumped to the newest.
+        val atBottom = !listState.canScrollForward &&
+            !latestHistory.value.hasMoreNewer &&
+            last != null &&
+            last.index >= shown.lastIndex
+
+        latestOnPositionChanged.value(
+            DialogScrollPosition(
+                anchorMessageId = anchor.messageId,
+                offset = listState.firstVisibleItemScrollOffset,
+                atBottom = atBottom
+            )
+        )
+    }
+
+    // A jump can settle while the list has no laid-out rows yet, so the flow
+    // below may never see its anchor. Saving on the way out makes the restore
+    // independent of how the position was reached.
+    DisposableEffect(providerDialogId, trackPosition) {
+        onDispose { saveSettledPosition() }
+    }
+
     LaunchedEffect(providerDialogId, listState, trackPosition) {
         if (!trackPosition) return@LaunchedEffect
 
-        snapshotFlow { listState.isScrollInProgress }
+        snapshotFlow {
+            // A jump never toggles isScrollInProgress, and the first layout
+            // does not scroll at all. Both still move the anchor, so the
+            // settled index, the row count and the jump flags are part of the
+            // key: saving only on a scroll-end lost the position after
+            // "Scroll to first message" and reopening the chat went back to
+            // the place left before the jump.
+            Triple(
+                listState.isScrollInProgress || state.isJumping || state.isJumpingToFirst,
+                listState.firstVisibleItemIndex to listState.firstVisibleItemScrollOffset,
+                listState.layoutInfo.totalItemsCount
+            )
+        }
             .distinctUntilChanged()
-            .collect { scrolling ->
-                if (scrolling || !state.isReady) return@collect
-
-                val current = latestHistory.value
-                if (current.messages.isEmpty()) return@collect
-
-                val info = listState.layoutInfo
-                val first = info.visibleItemsInfo.firstOrNull() ?: return@collect
-                val anchor = latestDisplayMessages.value.getOrNull(first.index)
-                    ?: return@collect
-
-                latestOnPositionChanged.value(
-                    DialogScrollPosition(
-                        anchorMessageId = anchor.messageId,
-                        offset = listState.firstVisibleItemScrollOffset,
-                        atBottom = !listState.canScrollForward
-                    )
-                )
+            .collect { (busy, _, _) ->
+                if (busy) return@collect
+                saveSettledPosition()
             }
     }
 
@@ -477,20 +647,28 @@ fun rememberDialogMessageListState(
             val info = listState.layoutInfo
             val laidOut = info.totalItemsCount > 0 && info.visibleItemsInfo.isNotEmpty()
 
-            laidOut to (
-                listState.firstVisibleItemIndex == 0 &&
-                    listState.firstVisibleItemScrollOffset == 0
-                )
+            laidOut to DialogViewportRules.isAtOldestLoadedRow(
+                firstVisibleIndex = listState.firstVisibleItemIndex,
+                firstVisibleOffset = listState.firstVisibleItemScrollOffset
+            )
         }
             .distinctUntilChanged()
             .collect { (laidOut, atTop) ->
                 // Waiting for a real layout keeps the restore scroll position
                 // valid; paging before the list exists would shift its index.
-                if (!laidOut || !atTop || !state.isReady) return@collect
+                if (!state.isReady) return@collect
 
                 val current = latestHistory.value
-                if (current.messages.isEmpty() || !current.hasMoreOlder) return@collect
-                if (state.isJumping || state.isPaging) return@collect
+                if (!DialogViewportRules.shouldPageOlder(
+                        atOldestLoadedRow = atTop,
+                        hasMoreOlder = current.hasMoreOlder,
+                        laidOut = laidOut,
+                        hasRows = current.messages.isNotEmpty(),
+                        busy = state.isJumping || state.isPaging
+                    )
+                ) {
+                    return@collect
+                }
 
                 state.isPaging = true
 
@@ -544,3 +722,6 @@ fun rememberDialogMessageListState(
 }
 
 private const val MaxFirstMessagePages = 200
+
+/** Pages appended while the viewport rests at the end of a partial window. */
+private const val MaxNewerPagesAtBottom = 5

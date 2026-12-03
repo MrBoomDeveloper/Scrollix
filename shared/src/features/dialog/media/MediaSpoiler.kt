@@ -1,20 +1,20 @@
 package com.mrboomdev.scrollix.features.dialog.media
 
-import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.features.dialog.message.SpoilerDotsCover
+import com.mrboomdev.scrollix.systemReduceMotion
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.blur
 import androidx.compose.ui.graphics.Color
@@ -39,7 +39,14 @@ fun SpoilerOverlay(
             // away without darkening it as much as a full overlay would.
             .background(Color.Black.copy(alpha = 0.16f))
             .clickable(onClick = onReveal)
-    )
+    ) {
+        // The drifting particles are the spoiler itself in Telegram; without
+        // them a blurred photo reads as a loading state.
+        SpoilerDotsCover(
+            modifier = Modifier.matchParentSize(),
+            color = Color.White.copy(alpha = 0.65f)
+        )
+    }
 }
 
 /**
@@ -50,7 +57,7 @@ fun SpoilerOverlay(
  */
 @Composable
 fun Modifier.mediaSpoilerBlur(hidden: Boolean, radius: Dp = 22.dp): Modifier {
-    val settings by AppSettingsStore.state.collectAsState()
+    val reduceMotion = systemReduceMotion()
     val target = if (hidden) radius else 0.dp
     val eased by animateDpAsState(
         targetValue = target,
@@ -62,8 +69,8 @@ fun Modifier.mediaSpoilerBlur(hidden: Boolean, radius: Dp = 22.dp): Modifier {
     // second composition-level animation API.
     val wobble = remember { Animatable(0f) }
 
-    LaunchedEffect(hidden, settings.reduceMotion) {
-        if (!hidden || settings.reduceMotion) {
+    LaunchedEffect(hidden, reduceMotion) {
+        if (!hidden || reduceMotion) {
             wobble.snapTo(0f)
             return@LaunchedEffect
         }

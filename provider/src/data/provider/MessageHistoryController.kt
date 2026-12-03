@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withTimeoutOrNull
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageHistory
 import com.mrboomdev.scrollix.data.model.MessageSendState
@@ -56,8 +57,10 @@ fun interface MessagePageLoader {
  * The window is a contiguous range `[oldest, newest]` per block. Pagination
  * never walks the whole chat: [loadAround] replaces the window with a block
  * around an arbitrary message, and [loadLatest] resets it to the newest page.
- * Every page request is serialized, so a scroll trigger and a jump can never
- * fetch the same page twice or move the cursor backwards.
+ * Pages of one direction run one at a time; the two directions and window
+ * replacements never wait for each other. A page that started in a window
+ * which was replaced meanwhile is dropped by [MessageHistory.windowId] instead
+ * of being merged into the new range.
  */
 class MessageHistoryController(
     private val pageLoader: MessagePageLoader,
@@ -76,13 +79,42 @@ class MessageHistoryController(
     )
     val state: StateFlow<MessageHistory> = _state.asStateFlow()
 
-    private val pageMutex = Mutex()
+    /**
+     * Number of collectors of [state]. A window nobody watches can be dropped
+     * from the session's cache: only the screen that collects it can see its
+     * updates, and a reopened chat gets a fresh window seeded from the cache.
+     */
+    val observerCount: Int get() = _state.subscriptionCount.value
+
+    /**
+     * Older pages run one at a time. A jump or a refresh does not take this
+     * lock: it starts a new window instead, and the page it overtook is dropped
+     * by the window id.
+     */
+    private val olderMutex = Mutex()
+
+    /**
+     * Pages towards the chat end (including the undiscovered range) run one at
+     * a time, independently of older pages: after a jump both directions are
+     * due, and serializing them made "page newer" wait for a slow "page
+     * older".
+     */
+    private val newerMutex = Mutex()
+
+    /** Monotonic id of the loaded window, published as [MessageHistory.windowId]. */
+    private var windowSequence = 0L
+
+    /** Only called under [previewLock], which serializes window replacement. */
+    private fun nextWindowId(): Long {
+        windowSequence += 1
+        return windowSequence
+    }
 
     /**
      * Guards [isPreviewWindow], [pendingLive] and the state transitions that
-     * depend on them. Page requests are already serialized by [pageMutex];
-     * this lock additionally keeps live updates from landing in the middle
-     * of a preview-to-network handoff.
+     * depend on them. Page requests of one direction are serialized by their
+     * mutex; this lock additionally keeps live updates from landing in the
+     * middle of a preview-to-network handoff.
      */
     private val previewLock = Any()
 
@@ -116,13 +148,19 @@ class MessageHistoryController(
      */
     private val aliases = LinkedHashMap<Long, Long>()
 
-    /** Loads (or refreshes) the newest page and merges it into the window. */
-    suspend fun loadLatest(limit: Int = pageSize): Result<Unit> = pageMutex.withLock {
-        loadLatestLocked(limit)
-    }
+    /**
+     * Loads (or refreshes) the newest page and merges it into the window.
+     *
+     * It never waits for a page in flight: a reconnect or a "jump to latest"
+     * starts with this, and queueing it behind a slow older page made the jump
+     * look broken. A page that lands from the previous window is dropped by the
+     * window id instead.
+     */
+    suspend fun loadLatest(limit: Int = pageSize): Result<Unit> = loadLatestLocked(limit)
 
     private suspend fun loadLatestLocked(limit: Int): Result<Unit> {
         val hadMessages = synchronized(previewLock) { _state.value.messages.isNotEmpty() }
+        val wasPreview = synchronized(previewLock) { isPreviewWindow }
 
         if (!hadMessages) {
             _state.update { it.copy(isLoadingInitial = true) }
@@ -155,11 +193,20 @@ class MessageHistoryController(
 
                 // An undiscovered gap means the window is a far-away block
                 // that the newest page does not overlap: refreshing to the
-                // end has to replace it.
+                // end has to replace it. A cache preview is replaced as well:
+                // the server page is authoritative for its range, so edited
+                // rows are refreshed and rows deleted on the server disappear
+                // instead of lingering from the cache.
                 val replace = current.messages.isEmpty() ||
                     current.hasMoreNewer ||
                     current.hasUnloadedGap ||
+                    wasPreview ||
                     pageIsDetached
+
+                // A replacement starts a new window. Every page already in
+                // flight belongs to the old one; merging it into the new block
+                // would splice an unrelated range into it.
+                val windowId = if (replace) nextWindowId() else current.windowId
 
                 val fetchedNewest = fetched.lastOrNull()?.messageId
                 val replayed = pendingLive.values
@@ -189,6 +236,7 @@ class MessageHistoryController(
 
                     state.copy(
                         messages = messages,
+                        windowId = windowId,
                         isLoadingInitial = false,
                         isLoadingOlder = false,
                         hasMoreNewer = false,
@@ -210,6 +258,12 @@ class MessageHistoryController(
 
             Result.success(Unit)
         } catch (exception: CancellationException) {
+            // A cancelled first page must not leave the window claiming it is
+            // still loading: every screen that waits for that flag would hang
+            // on its skeleton forever.
+            synchronized(previewLock) {
+                _state.update { it.copy(isLoadingInitial = false) }
+            }
             throw exception
         } catch (exception: Exception) {
             // Keep the preview (and its buffered live messages) so a retry
@@ -226,8 +280,13 @@ class MessageHistoryController(
      *
      * @return whether there is still older history left after this page.
      */
-    suspend fun loadOlder(limit: Int = pageSize): Result<Boolean> = pageMutex.withLock {
+    suspend fun loadOlder(limit: Int = pageSize): Result<Boolean> = olderMutex.withLock {
         val current = _state.value
+
+        // The page must not merge into a window that replaced this one while
+        // it was in flight (a jump, a jump to the beginning, a refresh that
+        // left a different range).
+        val generation = current.windowId
 
         if (current.messages.isEmpty()) {
             return@withLock loadLatestLocked(limit)
@@ -306,13 +365,25 @@ class MessageHistoryController(
                 }
             }
 
-            synchronized(previewLock) {
-                mergeMessages(collected.values.toList(), replace = false)
+            val hasMore = !reachedStart
+
+            val applied = synchronized(previewLock) {
+                if (_state.value.windowId != generation) {
+                    // The window was replaced while this page was in flight: it
+                    // belongs to the old range and is dropped, not merged.
+                    _state.update { it.copy(isLoadingOlder = false) }
+                    false
+                } else {
+                    mergeMessages(collected.values.toList(), replace = false)
+                    trimWindow(dropNewest = true)
+                    _state.update { it.copy(hasMoreOlder = hasMore, isLoadingOlder = false) }
+                    true
+                }
             }
 
-            val hasMore = !reachedStart
-            _state.update { it.copy(hasMoreOlder = hasMore, isLoadingOlder = false) }
-            Result.success(hasMore)
+            // A stale page reports no progress: the caller must not page the
+            // new window from an answer about the old one.
+            Result.success(if (applied) hasMore else false)
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
@@ -330,16 +401,16 @@ class MessageHistoryController(
      * latest" must refresh before it can land on the newest message.
      */
     suspend fun loadAround(messageId: Long, radius: Int = pageSize): Result<Boolean> =
-        pageMutex.withLock {
+        run {
             if (radius <= 0) {
-                return@withLock Result.failure(
+                return@run Result.failure(
                     IllegalArgumentException("Radius must be positive")
                 )
             }
 
             val requestLimit = (radius + 1).coerceAtMost(100)
 
-            return@withLock try {
+            return@run try {
                 val page = pageLoader.load(fromMessageId = messageId, limit = requestLimit)
                     .getOrThrow()
                 val block = page.messages
@@ -360,7 +431,8 @@ class MessageHistoryController(
                             isLoadingInitial = false,
                             isLoadingOlder = false,
                             hasMoreNewer = true,
-                            totalCount = page.totalCount
+                            totalCount = page.totalCount,
+                            windowId = nextWindowId()
                         )
                     }
                     Result.success(block.any { message -> message.messageId == messageId })
@@ -381,12 +453,17 @@ class MessageHistoryController(
      * undiscovered gap in between.
      */
     suspend fun jumpToBeginning(limit: Int = pageSize): Result<Boolean> =
-        pageMutex.withLock {
+        run {
             val upper = synchronized(previewLock) { _state.value.newestMessageId }
-                ?: return@withLock Result.success(false)
+                ?: return@run Result.success(false)
 
-            return@withLock try {
+            return@run try {
+                // The search is a handful of one-message requests and it has
+                // no deadline: the loading dialog offers cancelling the wait,
+                // so a slow server cannot trap the chat in a skeleton that
+                // gives up before reaching the beginning.
                 val firstId = findFirstMessageId(upper)
+
                 val pageLimit = limit.coerceIn(2, 100)
                 val page = pageLoader.load(
                     fromMessageId = firstId,
@@ -402,7 +479,7 @@ class MessageHistoryController(
                     .sortedBy { message -> message.messageId }
 
                 if (head.isEmpty()) {
-                    return@withLock Result.success(false)
+                    return@run Result.success(false)
                 }
 
                 synchronized(previewLock) {
@@ -429,7 +506,8 @@ class MessageHistoryController(
                         hasMoreNewer = tail.isNotEmpty() || current.hasMoreNewer,
                         totalCount = page.totalCount ?: current.totalCount,
                         newerMessages = if (hasGap) tail else emptyList(),
-                        hasUnloadedGap = hasGap
+                        hasUnloadedGap = hasGap,
+                        windowId = nextWindowId()
                     )
                 }
 
@@ -443,14 +521,27 @@ class MessageHistoryController(
         }
 
     /**
-     * Loads one page of the undiscovered range. Scrolling to the gap calls
-     * this repeatedly until the head block meets the retained tail.
+     * Loads the next page towards the end of the chat.
+     *
+     * With an undiscovered gap it fills the range between the head block and
+     * the retained tail; scrolling calls it repeatedly until the two meet.
+     * Without a gap it still continues downwards: a window restored from the
+     * cache or loaded around a jump target ends before the chat's end, and
+     * without this the list could not scroll past it at all.
      */
-    suspend fun loadGap(limit: Int = pageSize): Result<Boolean> = pageMutex.withLock {
+    suspend fun loadGap(limit: Int = pageSize): Result<Boolean> = newerMutex.withLock {
         val snapshot = synchronized(previewLock) { _state.value }
 
+        // The page must not close a gap of a window that was replaced while it
+        // was in flight.
+        val generation = snapshot.windowId
+
         if (!snapshot.hasUnloadedGap || snapshot.newerMessages.isEmpty()) {
-            return@withLock Result.success(false)
+            return@withLock if (snapshot.hasMoreNewer && snapshot.messages.isNotEmpty()) {
+                loadNewerPage(limit)
+            } else {
+                Result.success(false)
+            }
         }
 
         val headNewest = snapshot.messages.lastOrNull()?.messageId
@@ -473,7 +564,10 @@ class MessageHistoryController(
             synchronized(previewLock) {
                 val current = _state.value
 
-                if (!current.hasUnloadedGap || current.newerMessages.isEmpty()) {
+                if (current.windowId != generation) {
+                    // The window was replaced while this page was in flight.
+                    Result.success(false)
+                } else if (!current.hasUnloadedGap || current.newerMessages.isEmpty()) {
                     Result.success(false)
                 } else {
                     val freshHeadNewest = current.messages.lastOrNull()?.messageId
@@ -550,6 +644,110 @@ class MessageHistoryController(
     }
 
     /**
+     * Appends the page that follows the newest loaded message, for a window
+     * that is not the newest block and has no retained tail to join.
+     */
+    private suspend fun loadNewerPage(limit: Int): Result<Boolean> {
+        val snapshot = synchronized(previewLock) { _state.value }
+        val newest = snapshot.newestMessageId ?: return Result.success(false)
+
+        // The page must not extend a window that was replaced meanwhile.
+        val generation = snapshot.windowId
+        val pageLimit = limit.coerceIn(2, 100)
+
+        return try {
+            val page = pageLoader.load(
+                fromMessageId = newest,
+                limit = pageLimit,
+                // The anchor comes back in the page, so ask for the messages
+                // after it in the same way the gap filler does.
+                offset = -(pageLimit - 1)
+            ).getOrThrow()
+
+            val fetched = page.messages
+                .filterNot { message -> message.messageId in deletedIds }
+                .filter { message -> message.sendState != MessageSendState.Failed }
+                .filter { message -> message.messageId > newest }
+                .sortedBy { message -> message.messageId }
+
+            synchronized(previewLock) {
+                val current = _state.value
+                val currentNewest = current.newestMessageId
+
+                if (current.windowId != generation) {
+                    // The window was replaced while this page was in flight.
+                    Result.success(false)
+                } else if (!current.hasMoreNewer || currentNewest == null) {
+                    Result.success(false)
+                } else {
+                    val applicable = fetched.filter { message ->
+                        message.messageId > currentNewest
+                    }
+
+                    // Only a page with nothing newer than the anchor proves
+                    // the end. A short page is not proof: TDLib answers with
+                    // fewer messages than asked while newer ones exist, and
+                    // treating that as the end of the chat is what left the
+                    // newest messages unreachable after a jump.
+                    val reachedEnd = page.messages.none { message ->
+                        message.messageId > newest
+                    }
+
+                    when {
+                        applicable.isEmpty() && !reachedEnd -> {
+                            // The page was not empty, but everything in it is
+                            // already loaded: a live update advanced the
+                            // window meanwhile. Keep the flag so the next
+                            // request starts from the newer anchor instead of
+                            // ending the chat forever.
+                            Result.success(false)
+                        }
+
+                        applicable.isEmpty() -> {
+                            // Nothing newer exists, so the window is the newest
+                            // block again and the updates buffered while it was
+                            // a slice can finally land above it.
+                            val tailNewest = current.messages.lastOrNull()?.messageId
+                            val replayed = pendingLive.values
+                                .filter { message ->
+                                    message.messageId !in deletedIds &&
+                                        message.messageId !in aliases &&
+                                        (
+                                            tailNewest == null ||
+                                                message.messageId > tailNewest
+                                            )
+                                }
+                                .sortedBy { message -> message.messageId }
+                            pendingLive.clear()
+
+                            _state.value = current.copy(
+                                messages = mergeLists(current.messages, replayed),
+                                hasMoreNewer = false,
+                                totalCount = page.totalCount ?: current.totalCount
+                            )
+                            Result.success(false)
+                        }
+
+                        else -> {
+                            _state.value = current.copy(
+                                messages = mergeLists(current.messages, applicable),
+                                hasMoreNewer = !reachedEnd,
+                                totalCount = page.totalCount ?: current.totalCount
+                            )
+                            trimWindow(dropNewest = false)
+                            Result.success(true)
+                        }
+                    }
+                }
+            }
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception)
+        }
+    }
+
+    /**
      * Binary-searches the first existing message id. `getChatHistory` returns
      * the anchor or the closest older message, so a midpoint without messages
      * proves the chat starts later. This costs a logarithmic number of tiny
@@ -572,7 +770,16 @@ class MessageHistoryController(
                 continue
             }
 
-            val page = pageLoader.load(fromMessageId = probe, limit = 1).getOrThrow()
+            // A probe that never answers must not freeze the whole jump; its
+            // failure is skipped instead and the final page load decides.
+            val page = pageLoader.load(fromMessageId = probe, limit = 1).getOrNull()
+
+            if (page == null) {
+                low = mid + 1
+                probes++
+                continue
+            }
+
             val closest = page.messages
                 .mapNotNull { message -> message.messageId.takeIf { id -> id in 1..mid } }
                 .maxOrNull()
@@ -654,7 +861,8 @@ class MessageHistoryController(
             _state.value = MessageHistory(
                 messages = restorable,
                 hasMoreOlder = true,
-                isLoadingInitial = false
+                isLoadingInitial = false,
+                windowId = nextWindowId()
             )
         }
     }
@@ -714,6 +922,49 @@ class MessageHistoryController(
                     mergeMessages(inWindow, replace = false)
                 }
             }
+        }
+    }
+
+    /**
+     * Keeps one window bounded while it is paged in a single direction.
+     *
+     * The far end from the viewport is dropped and the pagination flag on that
+     * side is turned back on: the window no longer reaches that end of the
+     * chat, so scrolling back pages it again instead of believing it is
+     * complete. Live messages above a window that no longer reaches the chat
+     * end are buffered by [merge] and replayed once newer paging lands there,
+     * so nothing is lost.
+     */
+    private fun trimWindow(dropNewest: Boolean, max: Int = MaxWindowMessages) {
+        _state.update { state ->
+            // The two-block gap keeps its own tail; trimming would split it.
+            if (state.hasUnloadedGap) return@update state
+
+            val excess = state.messages.size - max
+            if (excess <= 0) return@update state
+
+            state.copy(
+                messages = if (dropNewest) {
+                    state.messages.dropLast(excess)
+                } else {
+                    state.messages.drop(excess)
+                },
+                hasMoreNewer = state.hasMoreNewer || dropNewest,
+                hasMoreOlder = state.hasMoreOlder || !dropNewest
+            )
+        }
+    }
+
+    /**
+     * True when any message of the window — including the buffered live ones —
+     * matches [predicate]. Lets an update pass skip a window it cannot affect
+     * without walking and copying its messages.
+     */
+    fun anyMessage(predicate: (ChatMessage) -> Boolean): Boolean {
+        synchronized(previewLock) {
+            return _state.value.messages.any(predicate) ||
+                _state.value.newerMessages.any(predicate) ||
+                pendingLive.values.any(predicate)
         }
     }
 
@@ -884,6 +1135,9 @@ class MessageHistoryController(
     }
 
     private companion object {
+        /** Messages kept in one window; the far end is dropped beyond this. */
+        const val MaxWindowMessages = 400
+
         const val MaxDeletedIds = 4_096
         const val MaxAliases = 1_024
         const val MaxPendingLive = 256

@@ -31,14 +31,23 @@ object CacheStore {
         Media("Stickers, emoji and avatars")
     }
 
-    /** Only the newest messages are kept, older pages are fetched again. */
-    private const val MaxCachedMessages = 100
+    /**
+     * Exactly one page per chat is kept, enough to paint the conversation
+     * instantly while the server page is on its way. Older pages are fetched
+     * again when the user scrolls.
+     */
+    private const val MaxCachedMessages = 50
     private const val MediaDirectory = "cache/media"
 
     // Scanning the media tree after every sticker would be wasteful, so the
     // budget is checked after a few megabytes or a minute of caching.
     private const val MediaLimitCheckBytes = 4L * 1024 * 1024
     private const val MediaLimitCheckIntervalMillis = 60_000L
+
+    // A file on screen is read again on every recomposition, so a minute of
+    // protection is enough to cover the media the user is looking at.
+    private const val RecentMediaKeepMillis = 60_000L
+    private const val MaxRecentMedia = 512
     private var mediaBytesSinceLimitCheck = 0L
     private var lastLimitCheckMillis = 0L
 
@@ -47,6 +56,15 @@ object CacheStore {
      * still count toward the budget but are never selected for eviction.
      */
     private val protectedMedia = MutableStateFlow<Set<String>>(emptySet())
+
+    /**
+     * Media read recently, keyed by its path below the media directory, with
+     * the read time. The budget pass never deletes these: an image that is on
+     * screen must not vanish and re-download because a new sticker pushed the
+     * cache over the limit.
+     */
+    private val recentMedia = LinkedHashMap<String, Long>()
+    private val recentMediaLock = Any()
 
     private val json = Json {
         ignoreUnknownKeys = true
@@ -108,6 +126,10 @@ object CacheStore {
                 .filter { message -> message.sendState == MessageSendState.Sent }
                 .takeLast(limit)
                 .map { message -> migrateCachedMessage(message) }
+                // Older builds cached a placeholder for a content type TDLib
+                // could not decode. Telegram clients hide such messages, so
+                // they are dropped instead of restored.
+                .filterNot { message -> message.isUnsupportedPlaceholder() }
         } catch (exception: Exception) {
             println("Dropping unreadable message cache: ${exception.message}")
             runCatching { dao.deleteMessages(accountId, providerDialogId) }
@@ -174,7 +196,9 @@ object CacheStore {
 
         return runCatching {
             storage.readBytes(mediaPath(accountId, remoteUniqueId))
-        }.getOrNull()
+        }.getOrNull()?.also {
+            markMediaUsed("${safeName(accountId)}/${hexName(remoteUniqueId)}")
+        }
     }
 
     fun saveMedia(accountId: String, remoteUniqueId: String, bytes: ByteArray) {
@@ -274,7 +298,8 @@ object CacheStore {
         val evicted = selectMediaForEviction(
             entries = mediaEntries(),
             limitBytes = limitBytes,
-            protectedPaths = protectedMedia.value
+            // What is on screen right now is protected as well.
+            protectedPaths = protectedMedia.value + recentMediaPaths()
         )
         var freedBytes = 0L
 
@@ -364,6 +389,32 @@ object CacheStore {
         protectedMedia.update { paths ->
             paths.filterNot { path -> path.startsWith(accountPrefix) }.toSet()
         }
+
+        synchronized(recentMediaLock) {
+            recentMedia.keys.removeAll { path -> path.startsWith(accountPrefix) }
+        }
+    }
+
+    /** Records that a cached file was just read, so it survives eviction. */
+    internal fun markMediaUsed(relativePath: String, now: Long = currentTimeMillis()) {
+        synchronized(recentMediaLock) {
+            recentMedia.remove(relativePath)
+            recentMedia[relativePath] = now
+
+            while (recentMedia.size > MaxRecentMedia) {
+                recentMedia.remove(recentMedia.keys.first())
+            }
+        }
+    }
+
+    /** Media read recently enough that deleting it would blank the screen. */
+    internal fun recentMediaPaths(now: Long = currentTimeMillis()): Set<String> {
+        return synchronized(recentMediaLock) {
+            recentMedia.entries.removeAll { entry ->
+                now - entry.value > RecentMediaKeepMillis
+            }
+            recentMedia.keys.toSet()
+        }
     }
 
     private fun mediaPath(accountId: String, remoteUniqueId: String): String {
@@ -442,13 +493,25 @@ internal fun selectMediaForEviction(
     return evicted
 }
 
+/** Texts earlier builds wrote for a content type TDLib does not decode. */
+private val UnsupportedMessagePrefixes = listOf(
+    "This message is not supported",
+    "Unsupported message: this TDLib build cannot decode its type",
+    "This message type isn't supported"
+)
+
+/** True when the message is only a placeholder for undecodable content. */
+internal fun ChatMessage.isUnsupportedPlaceholder(): Boolean {
+    return UnsupportedMessagePrefixes.any { prefix -> text.startsWith(prefix) }
+}
+
 /**
  * Normalizes a message read from the cache. Older builds stored unsupported
  * content as text and kept avatar bitmaps; neither may leak Copy/Edit actions
  * or stale bytes into the restored history.
  */
 internal fun migrateCachedMessage(message: ChatMessage): ChatMessage {
-    val isLegacyUnsupported = message.text.startsWith("This message is not supported")
+    val isLegacyUnsupported = message.isUnsupportedPlaceholder()
 
     return message.copy(
         senderAvatar = message.senderAvatar?.copy(image = null),

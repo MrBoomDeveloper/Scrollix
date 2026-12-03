@@ -40,7 +40,13 @@ data class ChatMemberInfo(
     val name: String,
     val username: String? = null,
     val avatar: Avatar? = null,
-    val emojiStatusId: Long? = null
+    val emojiStatusId: Long? = null,
+    val role: ChatRole = ChatRole.Member,
+    /** Custom admin title such as `Moderator`. */
+    val customTitle: String? = null,
+    val isAnonymous: Boolean = false,
+    /** Rights of this member when [role] is [ChatRole.Administrator]. */
+    val permissions: ChatAdminPermissions? = null
 )
 
 data class ProfileTrack(

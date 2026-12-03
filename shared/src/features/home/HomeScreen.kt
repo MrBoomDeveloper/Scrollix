@@ -5,7 +5,9 @@ import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
+import com.mrboomdev.scrollix.ui.components.AppMenuItem
 import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
+import com.mrboomdev.scrollix.ui.icons.add_icon
 import com.mrboomdev.scrollix.ui.components.ReorderDialog
 import com.mrboomdev.scrollix.ui.components.ReorderItem
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
@@ -83,6 +85,7 @@ internal fun HomeScreen(
     onOpenDraftsScreen: () -> Unit,
     onScanQr: () -> Unit,
     onOpenNotifications: () -> Unit = {},
+    onCreateChat: (() -> Unit)? = null,
     onOpenDialog: (AccountDialogEntry) -> Unit,
     selectedDialogAccountId: String? = null,
     selectedDialogProviderDialogId: String? = null,
@@ -242,7 +245,18 @@ internal fun HomeScreen(
                                 onOpenDrafts = onOpenDraftsScreen,
                                 onOpenSettings = onOpenSettingsScreen,
                                 onScanQr = onScanQr,
-                                onOpenNotifications = onOpenNotifications
+                                onOpenNotifications = onOpenNotifications,
+                                extra = if (onCreateChat == null) {
+                                    emptyList()
+                                } else {
+                                    listOf(
+                                        AppMenuItem(
+                                            title = "New group or channel",
+                                            icon = add_icon,
+                                            onClick = onCreateChat
+                                        )
+                                    )
+                                }
                             )
                         )
                     }

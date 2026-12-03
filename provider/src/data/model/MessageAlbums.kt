@@ -68,7 +68,19 @@ private fun mergeAlbum(messages: List<ChatMessage>): ChatMessage {
         mediaItems = media,
         text = caption.text,
         customEmojis = caption.customEmojis,
+        formatting = caption.formatting,
         richBlocks = caption.richBlocks,
+        // A forward header can arrive on any member of the album, not only on
+        // the base message that carries the row identity.
+        forwardedFromName = messages.firstNotNullOfOrNull { message ->
+            message.forwardedFromName?.takeIf { name -> name.isNotBlank() }
+        },
+        forwardedFromAvatar = messages.firstNotNullOfOrNull { message ->
+            message.forwardedFromAvatar
+        },
+        forwardedFromDialogId = messages.firstNotNullOfOrNull { message ->
+            message.forwardedFromDialogId
+        },
         replyTo = messages.firstNotNullOfOrNull { message -> message.replyTo },
         reactions = messages
             .firstOrNull { message -> message.reactions.isNotEmpty() }

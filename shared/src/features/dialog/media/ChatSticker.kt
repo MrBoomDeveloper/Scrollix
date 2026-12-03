@@ -15,6 +15,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.CircularProgressIndicator
@@ -41,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private val StickerSize = 200.dp
+private val StickerMaxSize = 260.dp
 
 @Composable
 internal fun ChatSticker(
@@ -99,9 +101,7 @@ internal fun ChatSticker(
     }
     // Keep the box at the sticker's own aspect ratio: capping the width
     // without shrinking the height would squish landscape WebM stickers.
-    val maxWidth = 260.dp
-    val width = (StickerSize * aspectRatio).coerceAtMost(maxWidth)
-    val height = width / aspectRatio
+    val preferredWidth = (StickerSize * aspectRatio).coerceAtMost(StickerMaxSize)
 
     val emoji = remember(
         fileId,
@@ -136,70 +136,78 @@ internal fun ChatSticker(
         label = "stickerFadeIn"
     )
 
-    Box(
-        modifier = Modifier
-            .size(width, height)
-            .then(
-                if (onClick != null) {
-                    Modifier.clickable(onClick = onClick)
-                } else {
-                    Modifier
-                }
-            ),
-        contentAlignment = Alignment.Center
-    ) {
-        when {
-            lottieAnimation != null -> LottieSticker(
-                json = lottieAnimation,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(contentAlpha)
-            )
+    // A sticker may never be wider than the space it is drawn in. A fixed
+    // width overflowed a narrow chat bubble, which both cropped the artwork
+    // and made it look shifted away from its own side.
+    BoxWithConstraints {
+        val width = preferredWidth.coerceAtMost(maxWidth)
+        val height = if (aspectRatio > 0f) width / aspectRatio else width
 
-            decoded != null -> Image(
-                bitmap = decoded,
-                contentDescription = null,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .alpha(contentAlpha),
-                contentScale = ContentScale.Fit
-            )
-
-            media.stickerFormat == MessageStickerFormat.Webm && animationData != null -> {
-                WebmSticker(
-                    stickerId = fileId?.toLong() ?: 0L,
-                    data = animationData,
-                    width = width,
-                    height = height,
+        Box(
+            modifier = Modifier
+                .size(width, height)
+                .then(
+                    if (onClick != null) {
+                        Modifier.clickable(onClick = onClick)
+                    } else {
+                        Modifier
+                    }
+                ),
+            contentAlignment = Alignment.Center
+        ) {
+            when {
+                lottieAnimation != null -> LottieSticker(
+                    json = lottieAnimation,
                     modifier = Modifier
                         .fillMaxSize()
                         .alpha(contentAlpha)
-                ) {
-                    // An empty fallback: no emoji placeholder, just the blank
-                    // reserved space until the animation is ready.
+                )
+
+                decoded != null -> Image(
+                    bitmap = decoded,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .alpha(contentAlpha),
+                    contentScale = ContentScale.Fit
+                )
+
+                media.stickerFormat == MessageStickerFormat.Webm && animationData != null -> {
+                    WebmSticker(
+                        stickerId = fileId?.toLong() ?: 0L,
+                        data = animationData,
+                        width = width,
+                        height = height,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(contentAlpha)
+                    ) {
+                        // An empty fallback: no emoji placeholder, just the
+                        // blank reserved space until the animation is ready.
+                    }
                 }
+
+                data != null || media.minithumbnail != null -> FolderEmojiImage(
+                    emoji = emoji,
+                    animate = true,
+                    size = height,
+                    color = Color.Unspecified,
+                    contentModifier = Modifier
+                        .fillMaxSize()
+                        .alpha(contentAlpha),
+                    showFallback = false
+                )
+
+                // While the bytes are on their way the reserved space stays
+                // empty; the sticker itself fades in when it arrives.
+                isLoading -> Unit
+
+                else -> Text(
+                    text = "Sticker",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.secondary
+                )
             }
-
-            data != null || media.minithumbnail != null -> FolderEmojiImage(
-                emoji = emoji,
-                animate = true,
-                size = height,
-                color = Color.Unspecified,
-                contentModifier = Modifier
-                    .fillMaxSize()
-                    .alpha(contentAlpha),
-                showFallback = false
-            )
-
-            // While the bytes are on their way the reserved space stays
-            // empty; the sticker itself fades in when it arrives.
-            isLoading -> Unit
-
-            else -> Text(
-                text = "Sticker",
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary
-            )
         }
     }
 }

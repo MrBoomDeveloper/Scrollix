@@ -39,6 +39,16 @@ import com.mrboomdev.scrollix.data.model.ChatPrivacyKey
 import com.mrboomdev.scrollix.data.model.LastSeenVisibility
 import com.mrboomdev.scrollix.data.model.PrivacyValue
 import com.mrboomdev.scrollix.data.model.TwoStepVerificationState
+import com.mrboomdev.scrollix.data.model.ChatMemberInfo
+import com.mrboomdev.scrollix.data.model.ChatAdminPermissions
+import com.mrboomdev.scrollix.data.model.ChatDefaultPermissions
+import com.mrboomdev.scrollix.data.model.ChatEventInfo
+import com.mrboomdev.scrollix.data.model.ChatInviteLinkInfo
+import com.mrboomdev.scrollix.data.model.ChatJoinRequestInfo
+import com.mrboomdev.scrollix.data.model.ChatManageInfo
+import com.mrboomdev.scrollix.data.model.ChatMembersFilter
+import com.mrboomdev.scrollix.data.model.ChatMembersPage
+import com.mrboomdev.scrollix.data.model.ChatRole
 
 /** Sessions without a live transport are always considered connected. */
 private val AlwaysConnected = MutableStateFlow(true)
@@ -1001,6 +1011,29 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         )
     )
     suspend fun loadPinnedMessageId(providerDialogId: String): Result<Long?>
+    /** Whether this provider can change the account's own name, bio and photo. */
+    val supportsProfileEditing: Boolean
+        get() = false
+
+    /** Saves the account's name and bio; an empty bio clears it. */
+    suspend fun saveOwnProfile(
+        firstName: String,
+        lastName: String,
+        bio: String
+    ): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Profile editing is not supported by this provider")
+    )
+
+    /** Claims the account's username; an empty name releases it. */
+    suspend fun setOwnUsername(username: String): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Usernames are not supported by this provider")
+    )
+
+    /** Uploads the square photo at [path] as the account's profile photo. */
+    suspend fun setOwnProfilePhoto(path: String): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Profile photos are not supported by this provider")
+    )
+
     /** Whether the account has a server-side device list to manage. */
     val supportsSessionManagement: Boolean
         get() = false
@@ -1033,6 +1066,405 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         Result.failure(
             UnsupportedOperationException("Data usage presets are not supported by this provider")
         )
+
+    /** Whether this provider can create and manage groups and channels. */
+    val supportsChatManagement: Boolean
+        get() = false
+
+    /**
+     * Creates a group owned by this account. [userIds] are added as members;
+     * an empty list creates a group with only the account itself in it.
+     * Returns the provider id of the new chat.
+     */
+    suspend fun createGroup(
+        title: String,
+        userIds: List<Long> = emptyList()
+    ): Result<String> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Creating groups is not supported"
+        )
+    )
+
+    /** Creates a channel owned by this account and returns its provider id. */
+    suspend fun createChannel(
+        title: String,
+        description: String = "",
+        isPublic: Boolean = false
+    ): Result<String> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Creating channels is not supported"
+        )
+    )
+
+    /** Members of a group or channel, newest first. */
+    suspend fun loadChatMembers(
+        providerDialogId: String
+    ): Result<List<ChatMemberInfo>> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat members are not supported"
+        )
+    )
+
+    /** Adds users to a group or channel by their provider user ids. */
+    suspend fun addChatMembers(
+        providerDialogId: String,
+        userIds: List<Long>
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported"
+        )
+    )
+
+    /** Removes one member from a group or channel. */
+    suspend fun removeChatMember(
+        providerDialogId: String,
+        userId: Long
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported"
+        )
+    )
+
+    /** Renames a group or channel on the server. */
+    suspend fun setChatTitle(
+        providerDialogId: String,
+        title: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Renaming chats is not supported"
+        )
+    )
+
+    /** Replaces the description shown in the chat's profile. */
+    suspend fun setChatDescription(
+        providerDialogId: String,
+        description: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat descriptions are not supported"
+        )
+    )
+
+    /** The description shown in a group's or channel's profile. */
+    suspend fun loadChatDescription(
+        providerDialogId: String
+    ): Result<String> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat descriptions are not supported"
+        )
+    )
+
+    /** A shareable invite link of a group or channel, when it has one. */
+    suspend fun loadChatInviteLink(
+        providerDialogId: String
+    ): Result<String> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Invite links are not supported"
+        )
+    )
+
+    /**
+     * Everything the management screen shows: role, rights, settings and the
+     * invite links of one group or channel.
+     */
+    suspend fun loadChatManageInfo(
+        providerDialogId: String
+    ): Result<ChatManageInfo> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat management is not supported by this provider"
+        )
+    )
+
+    /** Makes a supergroup public under [username] or private when blank. */
+    suspend fun setChatPublic(
+        providerDialogId: String,
+        isPublic: Boolean,
+        username: String? = null
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Public chats are not supported by this provider"
+        )
+    )
+
+    /** Whether [username] is free for the given group or channel. */
+    suspend fun checkChatUsername(
+        providerDialogId: String,
+        username: String
+    ): Result<Boolean> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat usernames are not supported by this provider"
+        )
+    )
+
+    /** Replaces the chat photo with the bytes of a square image. */
+    suspend fun setChatPhoto(
+        providerDialogId: String,
+        bytes: ByteArray
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat photos are not supported by this provider"
+        )
+    )
+
+    /** Removes the chat photo, falling back to the default one. */
+    suspend fun deleteChatPhoto(
+        providerDialogId: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat photos are not supported by this provider"
+        )
+    )
+
+    /** Seconds between two messages of a regular member; `0` disables it. */
+    suspend fun setChatSlowMode(
+        providerDialogId: String,
+        seconds: Int
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Slow mode is not supported by this provider"
+        )
+    )
+
+    /** Auto-delete timer of new messages, in seconds; `0` disables it. */
+    suspend fun setChatAutoDeleteTime(
+        providerDialogId: String,
+        seconds: Int
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Auto-delete is not supported by this provider"
+        )
+    )
+
+    /** Whether people who join later can read the history above their join. */
+    suspend fun setChatHistoryVisibleToNewMembers(
+        providerDialogId: String,
+        visible: Boolean
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat history settings are not supported by this provider"
+        )
+    )
+
+    /** Whether channel posts carry the channel name as their author. */
+    suspend fun setChannelSignMessages(
+        providerDialogId: String,
+        enabled: Boolean
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Channel signatures are not supported by this provider"
+        )
+    )
+
+    /** Links a discussion group to a channel; `null` unlinks it. */
+    suspend fun setChatDiscussionGroup(
+        providerDialogId: String,
+        discussionDialogId: String?
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Discussion groups are not supported by this provider"
+        )
+    )
+
+    /** Default permissions of regular members in a group. */
+    suspend fun setDefaultChatPermissions(
+        providerDialogId: String,
+        permissions: ChatDefaultPermissions
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Default permissions are not supported by this provider"
+        )
+    )
+
+    /** One page of the member list, optionally narrowed to a role. */
+    suspend fun loadChatMembersPage(
+        providerDialogId: String,
+        filter: ChatMembersFilter = ChatMembersFilter.Recent,
+        offset: Int = 0,
+        limit: Int = 100
+    ): Result<ChatMembersPage> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat members are not supported by this provider"
+        )
+    )
+
+    /** Grants [userId] the administrator role with [permissions]. */
+    suspend fun promoteChatMember(
+        providerDialogId: String,
+        userId: Long,
+        permissions: ChatAdminPermissions
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported by this provider"
+        )
+    )
+
+    /** Removes the administrator role, keeping [userId] in the chat. */
+    suspend fun demoteChatMember(
+        providerDialogId: String,
+        userId: Long
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported by this provider"
+        )
+    )
+
+    /** Keeps [userId] in the chat but limits what they may do. */
+    suspend fun restrictChatMember(
+        providerDialogId: String,
+        userId: Long,
+        permissions: ChatDefaultPermissions
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported by this provider"
+        )
+    )
+
+    /** Lifts a ban or a restriction from [userId]. */
+    suspend fun unbanChatMember(
+        providerDialogId: String,
+        userId: Long
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Managing chat members is not supported by this provider"
+        )
+    )
+
+    /** All invite links of the chat, the primary one included. */
+    suspend fun loadChatInviteLinks(
+        providerDialogId: String
+    ): Result<List<ChatInviteLinkInfo>> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Invite links are not supported by this provider"
+        )
+    )
+
+    suspend fun createChatInviteLink(
+        providerDialogId: String,
+        name: String = "",
+        expireDate: Long = 0,
+        memberLimit: Int = 0,
+        requiresApproval: Boolean = false
+    ): Result<ChatInviteLinkInfo> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Invite links are not supported by this provider"
+        )
+    )
+
+    suspend fun editChatInviteLink(
+        providerDialogId: String,
+        url: String,
+        name: String = "",
+        expireDate: Long = 0,
+        memberLimit: Int = 0,
+        requiresApproval: Boolean = false
+    ): Result<ChatInviteLinkInfo> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Invite links are not supported by this provider"
+        )
+    )
+
+    suspend fun revokeChatInviteLink(
+        providerDialogId: String,
+        url: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Invite links are not supported by this provider"
+        )
+    )
+
+    suspend fun loadChatJoinRequests(
+        providerDialogId: String,
+        offset: Int = 0,
+        limit: Int = 100
+    ): Result<List<ChatJoinRequestInfo>> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Join requests are not supported by this provider"
+        )
+    )
+
+    suspend fun processChatJoinRequest(
+        providerDialogId: String,
+        userId: Long,
+        approve: Boolean
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Join requests are not supported by this provider"
+        )
+    )
+
+    /** Administrators' action log, newest first. */
+    suspend fun loadChatEventLog(
+        providerDialogId: String,
+        fromEventId: Long = 0,
+        limit: Int = 50
+    ): Result<List<ChatEventInfo>> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Chat events are not supported by this provider"
+        )
+    )
+
+    suspend fun transferChatOwnership(
+        providerDialogId: String,
+        userId: Long,
+        password: String? = null
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Ownership transfer is not supported by this provider"
+        )
+    )
+
+    /** Deletes a chat for every member; requires owner rights. */
+    suspend fun deleteChatForEveryone(
+        providerDialogId: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Deleting chats is not supported by this provider"
+        )
+    )
+
+    /** Leaves a group or channel without deleting it for the others. */
+    suspend fun leaveChat(
+        providerDialogId: String
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Leaving chats is not supported by this provider"
+        )
+    )
 
     suspend fun logout()
     suspend fun close()

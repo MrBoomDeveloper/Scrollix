@@ -707,6 +707,10 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
                 message = lastMessage,
                 preview = messagePreview(lastMessage)
             ),
+            previewFormatting = messagePreviewFormatting(
+                message = lastMessage,
+                preview = messagePreview(lastMessage)
+            ),
             lastMessageMedia = lastMessage?.let { message ->
                 mapMedia(message.content)
             },
@@ -720,6 +724,12 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
             unreadReactionCount = entry.unreadReactionCount,
             draftText = entry.draftText,
             memberCount = _memberCounts.value[identity.remoteId]?.takeIf { it > 0 },
+            role = _chatRoles.value[identity.remoteId]?.role,
+            canManageChat = _chatRoles.value[identity.remoteId]
+                ?.permissions
+                ?.canManageChat == true,
+            messageAutoDeleteTime = entry.messageAutoDeleteTime,
+            canBeDeletedForAllUsers = entry.canBeDeletedForAllUsers,
             pinnedMessageId = _pinnedMessageIds.value[entry.chatId]?.takeIf { it > 0 },
         canSendMessages = entry.permissions.canSendBasicMessages ||
             (isChannelChat && _channelPostRights.value[entry.chatId] == true),

@@ -56,4 +56,13 @@ sealed interface Route: NavKey {
 
     @Serializable
     data class OwnProfile(val accountId: String) : Route
+
+    @Serializable
+    data class CreateChat(val accountId: String) : Route
+
+    @Serializable
+    data class ChatManage(
+        val accountId: String,
+        val providerDialogId: String
+    ) : Route
 }

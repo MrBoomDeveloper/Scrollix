@@ -33,6 +33,7 @@ import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.Placeholder
 import androidx.compose.ui.text.PlaceholderVerticalAlign
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -72,7 +73,9 @@ internal fun CustomEmojiMessageText(
     onHashtagClick: ((String) -> Unit)? = null,
     mentionAvatars: Map<String, Avatar> = emptyMap(),
     /** Query of the active in-chat search; its matches are marked. */
-    highlightQuery: String? = null
+    highlightQuery: String? = null,
+    /** Dialog previews keep spoilers masked and have no tap-to-reveal. */
+    spoilersPermanentlyHidden: Boolean = false
 ) {
     val spans = emojis
         .filter { span ->
@@ -113,7 +116,32 @@ internal fun CustomEmojiMessageText(
     // and resets when a different text is rendered in this slot.
     var revealedSpoilers by remember(text) { mutableStateOf(false) }
 
-    val annotated = buildAnnotatedString {
+    // Rebuilding the whole annotated string on every recomposition is wasted
+    // work: a message recomposes when it is selected, when playback starts or
+    // when the trailing width is measured, none of which changes the text.
+    val highlightColor = MaterialTheme.colorScheme.tertiaryContainer
+    val spoilerBlockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+
+    val (annotated, hiddenSpoilerRanges) = remember(
+        text,
+        spans,
+        formatting,
+        trailingContent != null,
+        onMentionClick,
+        onPhoneClick,
+        onHashtagClick,
+        mentionAvatars,
+        linkColor,
+        highlightQuery,
+        spoilersPermanentlyHidden,
+        revealedSpoilers,
+        highlightColor,
+        spoilerBlockColor
+    ) {
+    // Background strips the animated particle layer has to cover.
+    val hiddenRanges = mutableListOf<IntRange>()
+
+    val built = buildAnnotatedString {
         if (spans.isEmpty()) {
             // Most messages have no custom emoji, so this is the path that
             // decides whether mentions, links and phone numbers are tappable.
@@ -169,7 +197,7 @@ internal fun CustomEmojiMessageText(
 
         if (highlightRanges.isNotEmpty()) {
             val highlightStyle = SpanStyle(
-                background = MaterialTheme.colorScheme.tertiaryContainer
+                background = highlightColor
             )
 
             highlightRanges.forEach { range ->
@@ -183,14 +211,17 @@ internal fun CustomEmojiMessageText(
 
             if (start >= end) return@forEach
 
-            val hidden = format.spoiler && !revealedSpoilers
+            val hidden = format.spoiler &&
+                (spoilersPermanentlyHidden || !revealedSpoilers)
 
             addStyle(
                 style = format.spanStyle(
                     linkColor = linkColor,
-                    spoilerColor = MaterialTheme.colorScheme.onSurface.copy(alpha = 0.85f),
+                    // A text spoiler is a speckle over the bubble itself, not
+                    // a solid block; the particle layer hides the glyphs.
+                    spoilerColor = Color.Transparent,
                     spoilerHidden = hidden,
-                    blockColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
+                    blockColor = spoilerBlockColor
                 ),
                 start = start,
                 end = end
@@ -218,16 +249,23 @@ internal fun CustomEmojiMessageText(
             }
 
             if (hidden) {
-                addLink(
-                    clickable = LinkAnnotation.Clickable(
-                        tag = "spoiler:$start:$end",
-                        linkInteractionListener = { revealedSpoilers = true }
-                    ),
-                    start = start,
-                    end = end
-                )
+                hiddenRanges += start until end
+
+                if (!spoilersPermanentlyHidden) {
+                    addLink(
+                        clickable = LinkAnnotation.Clickable(
+                            tag = "spoiler:$start:$end",
+                            linkInteractionListener = { revealedSpoilers = true }
+                        ),
+                        start = start,
+                        end = end
+                    )
+                }
             }
         }
+    }
+
+    built to hiddenRanges
     }
 
     val inlineContent = spans.associate { span ->
@@ -260,16 +298,47 @@ internal fun CustomEmojiMessageText(
         }
     }
 
-    Text(
-        modifier = modifier,
-        style = style,
-        color = color,
-        lineHeight = lineHeight,
-        maxLines = maxLines,
-        overflow = overflow,
-        text = annotated,
-        inlineContent = inlineContent
-    )
+    if (hiddenSpoilerRanges.isEmpty()) {
+        Text(
+            modifier = modifier,
+            style = style,
+            color = color,
+            lineHeight = lineHeight,
+            maxLines = maxLines,
+            overflow = overflow,
+            text = annotated,
+            inlineContent = inlineContent
+        )
+
+        return
+    }
+
+    // A hidden spoiler keeps its solid background from the span style; the
+    // particle layer above it gives the Telegram look and stays out of the
+    // way of taps.
+    var spoilerLayout by remember(text) { mutableStateOf<TextLayoutResult?>(null) }
+
+    Box(modifier = modifier) {
+        Text(
+            style = style,
+            color = color,
+            lineHeight = lineHeight,
+            maxLines = maxLines,
+            overflow = overflow,
+            text = annotated,
+            inlineContent = inlineContent,
+            onTextLayout = { result -> spoilerLayout = result }
+        )
+
+        SpoilerNoiseOverText(
+            modifier = Modifier.matchParentSize(),
+            layout = spoilerLayout,
+            ranges = hiddenSpoilerRanges,
+            // Follow the message's own content color: dark particles vanish
+            // on an outgoing bubble, while white ones vanish on a light one.
+            color = color.copy(alpha = 0.92f)
+        )
+    }
 }
 
 /**

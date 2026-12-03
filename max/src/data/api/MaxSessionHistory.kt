@@ -28,6 +28,7 @@ import com.mrboomdev.scrollix.data.model.asSessionException
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageReactionInfo
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
+import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
 import com.mrboomdev.scrollix.data.storage.CacheStore
@@ -35,7 +36,11 @@ import com.mrboomdev.scrollix.data.storage.CacheStore
 internal fun MaxSession.historyFor(providerDialogId: String): MessageHistoryController? {
     val chatId = providerDialogId.toLongOrNull() ?: return null
 
-    histories.value[providerDialogId]?.let { return it }
+    histories.value[providerDialogId]?.let { existing ->
+        // The access order decides which window is dropped below.
+        histories.recordHistoryUse(providerDialogId)
+        return existing
+    }
 
     val created = MessageHistoryController(
         pageLoader = object : MessagePageLoader {
@@ -61,6 +66,9 @@ internal fun MaxSession.historyFor(providerDialogId: String): MessageHistoryCont
             existing + (providerDialogId to created)
         }
     }
+
+    // Bounds the number of live windows; only windows nobody collects drop.
+    histories.recordHistoryUse(providerDialogId)
 
     val winner = histories.value[providerDialogId] ?: return null
     if (winner !== created) return winner

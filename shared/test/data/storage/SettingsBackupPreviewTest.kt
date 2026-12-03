@@ -97,17 +97,6 @@ class SettingsBackupPreviewTest {
     }
 
     @Test
-    fun `the reduce motion switch is part of the preview`() {
-        val imported = AppSettings().copy(settingsVersion = 1, reduceMotion = true)
-
-        val ready = assertIs<SettingsImportPreview.Ready>(
-            previewSettingsBackup(json, encode(imported), AppSettings())
-        )
-
-        assertEquals(listOf("Reduce motion: false → true"), ready.changes)
-    }
-
-    @Test
     fun `the data saver switches are part of the preview`() {
         val imported = AppSettings().copy(
             settingsVersion = 1,

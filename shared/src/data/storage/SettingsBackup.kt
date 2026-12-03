@@ -110,7 +110,6 @@ internal fun settingsChanges(current: AppSettings, imported: AppSettings): List<
         imported.dataSaving.videoNotes
     )
     compare("Compress photos", current.compressPhotos, imported.compressPhotos)
-    compare("Reduce motion", current.reduceMotion, imported.reduceMotion)
 
     return changes
 }

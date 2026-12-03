@@ -18,16 +18,28 @@ class MediaGroupLayoutTest {
     private val gap = 2.dp
 
     @Test
-    fun `two and three photos make one row, four make a 2x2`() {
+    fun `two photos make one row, three make 2 plus 1, four make a 2x2`() {
         assertEquals(listOf(listOf(0, 1)), groupIndices(2))
-        assertEquals(listOf(listOf(0, 1, 2)), groupIndices(3))
+        assertEquals(listOf(listOf(0, 1), listOf(2)), groupIndices(3))
         assertEquals(listOf(listOf(0, 1), listOf(2, 3)), groupIndices(4))
     }
 
     @Test
-    fun `a trailing single photo is folded into the previous row`() {
-        assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4, 5, 6)), groupIndices(7))
+    fun `a trailing single photo is paired with one from the previous row`() {
+        // A row of four tiles read as "everything squeezed into one line".
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4), listOf(5, 6)), groupIndices(7))
         assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4)), groupIndices(5))
+        assertEquals(listOf(listOf(0, 1, 2), listOf(3, 4, 5)), groupIndices(6))
+    }
+
+    @Test
+    fun `no row ever holds more than three tiles`() {
+        for (count in 1..12) {
+            assertTrue(
+                groupIndices(count).all { row -> row.size <= 3 },
+                "a group of $count photos produced a row wider than three tiles"
+            )
+        }
     }
 
     @Test

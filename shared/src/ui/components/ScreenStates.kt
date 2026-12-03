@@ -1,9 +1,10 @@
 package com.mrboomdev.scrollix.ui.components
 
+import com.mrboomdev.scrollix.systemReduceMotion
+
 import com.mrboomdev.scrollix.data.AppInfo
 import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.diagnostics.DiagnosticsFacts
-import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.getPlatform
 import com.mrboomdev.scrollix.ui.icons.info_icon
@@ -177,8 +178,7 @@ fun SkeletonList(
     modifier: Modifier = Modifier,
     rows: Int = 6
 ) {
-    val settings by AppSettingsStore.state.collectAsState()
-    val reduceMotion = settings.reduceMotion
+    val reduceMotion = systemReduceMotion()
 
     val alpha = if (reduceMotion) {
         0.35f

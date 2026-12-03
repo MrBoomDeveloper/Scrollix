@@ -18,11 +18,10 @@ import com.mrboomdev.scrollix.ui.components.MediaViewer
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -40,6 +39,41 @@ import androidx.compose.ui.unit.dp
 
 /** Corner radius of photos, videos and GIFs, matching Telegram's bubble. */
 internal val MediaCornerRadius = 16.dp
+
+/**
+ * The longest edge of a photo or video bubble. Telegram sizes a media bubble
+ * from the picture and stops at roughly this size; without the cap a photo
+ * filled the whole bubble and grew with the window.
+ */
+internal val MediaBubbleMaxSize = 320.dp
+
+/**
+ * Sizes a media bubble from its aspect ratio: the longest edge stops at
+ * [MediaBubbleMaxSize], and the shorter one follows the ratio. The bubble then
+ * shrinks to the picture instead of filling the chat, so an outgoing photo sits
+ * against the right edge and no media spills past the window on a wide screen.
+ */
+@Composable
+internal fun MediaBubbleBox(
+    aspectRatio: Float,
+    modifier: Modifier = Modifier,
+    contentAlignment: Alignment = Alignment.Center,
+    content: @Composable BoxScope.() -> Unit
+) {
+    BoxWithConstraints {
+        val width = maxWidth
+            .coerceAtMost(MediaBubbleMaxSize)
+            .coerceAtMost(MediaBubbleMaxSize * aspectRatio)
+
+        Box(
+            modifier = modifier
+                .width(width)
+                .height(width / aspectRatio),
+            contentAlignment = contentAlignment,
+            content = content
+        )
+    }
+}
 
 
 @Composable
@@ -69,21 +103,14 @@ internal fun MessageImagePreview(
         4f / 3f
     }
 
-    Box(
+    MediaBubbleBox(
+        aspectRatio = aspectRatio,
         modifier = Modifier
-            // Telegram sizes a photo from the bubble width, caps the height
-            // at about a third of the screen and crops what does not fit
-            // (`ChatMessageCell` caps the photo at `displaySize.y / 3` and
-            // keeps the width), so no photo is ever letterboxed.
-            .fillMaxWidth()
-            .heightIn(min = 60.dp, max = 320.dp)
-            .aspectRatio(aspectRatio)
             .clip(RoundedCornerShape(MediaCornerRadius))
             .background(MaterialTheme.colorScheme.surfaceContainer)
             .clickable(enabled = hasPreview) {
                 if (!revealed) revealed = true else onClick()
-            },
-        contentAlignment = Alignment.Center
+            }
     ) {
         if (minithumbnail != null) {
             BytesImage(
@@ -128,7 +155,9 @@ internal fun MessageImagePreview(
             )
         }
 
-        if (isLoading) {
+        // A minithumbnail is already a visible image; the spinner belongs only
+        // to the case where the box would otherwise stay empty.
+        if (isLoading && minithumbnail == null) {
             MediaLoadingIndicator()
         }
     }
