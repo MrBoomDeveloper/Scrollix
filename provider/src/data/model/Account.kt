@@ -1,7 +1,9 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 
+@Stable
 @Serializable
 data class AccountRecord(
     val id: String,

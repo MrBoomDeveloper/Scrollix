@@ -6,7 +6,6 @@ import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.provider.StickerSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.features.home.key
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -35,7 +34,6 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -58,6 +56,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -340,20 +339,20 @@ internal fun StickerTab(
     }
 
     if (clearRecents) {
-        ConfirmDeleteDialog(
-            title = "Clear recent stickers?",
-            message = "The recent sticker list is emptied on the server, so other " +
-                "clients see it empty too. Installed packs stay.",
-            confirmLabel = "Clear",
-            onConfirm = {
-                scope.launch {
-                    session.clearRecentStickers().onSuccess {
-                        recents = emptyList()
-                    }
-                }
-            },
-            onDismiss = { clearRecents = false }
-        )
+		ConfirmDeleteDialog(
+			title = "Clear recent stickers?",
+			message = "The recent sticker list is emptied on the server, so other " +
+					"clients see it empty too. Installed packs stay.",
+			confirmLabel = "Clear",
+			onConfirm = {
+				scope.launch {
+					session.clearRecentStickers().onSuccess {
+						recents = emptyList()
+					}
+				}
+			},
+			onDismiss = { clearRecents = false }
+		)
     }
 
     pendingRemoveSticker?.let { sticker ->
@@ -480,19 +479,19 @@ internal fun GifTab(
     }
 
     pendingRemoveGif?.let { gif ->
-        ConfirmDeleteDialog(
-            title = "Delete this GIF?",
-            message = "It is removed from the saved GIFs on the server, so other " +
-                "clients lose it too.",
-            onConfirm = {
-                scope.launch {
-                    gif.source.removeSavedAnimation(gif.media).onSuccess {
-                        gifs = gifs.filterNot { entry -> entry === gif }
-                    }
-                }
-            },
-            onDismiss = { pendingRemoveGif = null }
-        )
+		ConfirmDeleteDialog(
+			title = "Delete this GIF?",
+			message = "It is removed from the saved GIFs on the server, so other " +
+					"clients lose it too.",
+			onConfirm = {
+				scope.launch {
+					gif.source.removeSavedAnimation(gif.media).onSuccess {
+						gifs = gifs.filterNot { entry -> entry === gif }
+					}
+				}
+			},
+			onDismiss = { pendingRemoveGif = null }
+		)
     }
 }
 

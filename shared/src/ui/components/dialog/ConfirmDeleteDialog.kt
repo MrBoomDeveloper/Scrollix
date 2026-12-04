@@ -1,4 +1,4 @@
-package com.mrboomdev.scrollix.ui.components
+package com.mrboomdev.scrollix.ui.components.dialog
 
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme

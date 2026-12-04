@@ -1,52 +1,27 @@
 package com.mrboomdev.scrollix.features.search
 
-import com.mrboomdev.scrollix.data.model.AccountDialogEntry
-import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.model.ChatMessage
-import com.mrboomdev.scrollix.data.model.Dialog
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.data.model.PostSearchQuota
-import com.mrboomdev.scrollix.data.storage.DeviceDownloadedFile
-import com.mrboomdev.scrollix.data.storage.formatTime
-import com.mrboomdev.scrollix.data.storage.openFileWith
-import com.mrboomdev.scrollix.features.dialog.formatFileSize
-import com.mrboomdev.scrollix.features.home.key
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.icons.attach_file_icon
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.storage.DeviceDownloadedFile
+import com.mrboomdev.scrollix.data.storage.formatTime
+import com.mrboomdev.scrollix.data.storage.openFileWith
+import com.mrboomdev.scrollix.features.dialog.formatFileSize
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.icons.attach_file_icon
 import kotlinx.coroutines.flow.distinctUntilChanged
 
 @Composable
@@ -211,8 +186,8 @@ internal fun SearchDialogRow(entry: AccountDialogEntry, onClick: () -> Unit) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         AvatarImage(
-            avatar = entry.dialog.avatar ?: Avatar.fromName(entry.dialog.title),
-            size = 44.dp
+			modifier = Modifier.size(44.dp),
+            avatar = entry.dialog.avatar ?: Avatar.fromName(entry.dialog.title)
         )
 
         Column(
@@ -321,8 +296,8 @@ internal fun PostResults(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(
-                    avatar = dialog?.avatar ?: Avatar.fromName(dialog?.title ?: "Post"),
-                    size = 44.dp
+					modifier = Modifier.size(44.dp),
+                    avatar = dialog?.avatar ?: Avatar.fromName(dialog?.title ?: "Post")
                 )
 
                 Column(

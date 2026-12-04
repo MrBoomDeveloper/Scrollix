@@ -1,62 +1,12 @@
 package com.mrboomdev.scrollix.features.home
 
-import com.mrboomdev.scrollix.data.api.ApiManager
-import com.mrboomdev.scrollix.data.model.AccountDialogEntry
-import com.mrboomdev.scrollix.data.model.AuthState
-import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
-import com.mrboomdev.scrollix.ui.components.AppMenuItem
-import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
-import com.mrboomdev.scrollix.ui.icons.add_icon
-import com.mrboomdev.scrollix.ui.components.ReorderDialog
-import com.mrboomdev.scrollix.ui.components.ReorderItem
-import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
-import com.mrboomdev.scrollix.ui.icons.account_circle_icon
-import com.mrboomdev.scrollix.ui.icons.brand_awareness_icon
-import com.mrboomdev.scrollix.ui.components.appMenuItems
-import com.mrboomdev.scrollix.ui.icons.group_icon
-import com.mrboomdev.scrollix.ui.icons.home_icon
-import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
-import com.mrboomdev.scrollix.ui.icons.smart_toy_icon
-
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalFlexBoxApi
-import androidx.compose.foundation.layout.FlexBox
-import androidx.compose.foundation.layout.FlexWrap
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
-import androidx.compose.material3.LocalMinimumInteractiveComponentSize
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateMapOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -64,12 +14,23 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.layout.positionInWindow
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mrboomdev.scrollix.ui.icons.scrollix_icon
+import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.AuthState
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
+import com.mrboomdev.scrollix.ui.components.AppMenuItem
+import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
+import com.mrboomdev.scrollix.ui.components.ScrollixLogo
+import com.mrboomdev.scrollix.ui.components.appMenuItems
+import com.mrboomdev.scrollix.ui.components.dialog.ReorderDialog
+import com.mrboomdev.scrollix.ui.components.dialog.ReorderItem
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
+import com.mrboomdev.scrollix.ui.icons.*
 
 internal const val TAB_ALL = 0
 internal const val TAB_DIRECT = 1
@@ -204,20 +165,7 @@ internal fun HomeScreen(
                         ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        modifier = Modifier.size(32.dp),
-                        tint = MaterialTheme.colorScheme.onSurface,
-                        imageVector = scrollix_icon,
-                        contentDescription = null
-                    )
-
-                    Text(
-                        modifier = Modifier.padding(start = 4.dp),
-                        text = "Scrollix",
-                        fontWeight = FontWeight.Medium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        style = MaterialTheme.typography.titleLarge
-                    )
+                    ScrollixLogo()
 
                     Spacer(Modifier.weight(1f))
 

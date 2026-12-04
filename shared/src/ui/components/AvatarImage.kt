@@ -1,36 +1,28 @@
 package com.mrboomdev.scrollix.ui.components
 
 import androidx.compose.foundation.Image
-import androidx.compose.runtime.LaunchedEffect
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import com.mrboomdev.scrollix.data.model.Avatar
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.model.Avatar
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 @Composable
 fun AvatarImage(
-    avatar: Avatar?,
-    size: Dp,
-    modifier: Modifier = Modifier
+	modifier: Modifier,
+    avatar: Avatar?
 ) {
     val bytes = avatar?.image
     var loaded by remember(bytes) { mutableStateOf(false) }
@@ -47,7 +39,9 @@ fun AvatarImage(
     LaunchedEffect(cacheKey, bytes) {
         if (bitmap != null || bytes == null || cacheKey == null) return@LaunchedEffect
 
-        val decoded = withContext(Dispatchers.Default) { decodeImageBitmap(bytes) }
+        val decoded = withContext(Dispatchers.Default) {
+			decodeImageBitmap(bytes)
+		}
 
         if (decoded != null) {
             AvatarBitmapCache.put(cacheKey, decoded)
@@ -57,7 +51,7 @@ fun AvatarImage(
 
     Box(
         modifier = modifier
-            .size(size)
+			.defaultMinSize(48.dp, 48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(avatarColor(avatar?.colorSeed ?: 0)),
         contentAlignment = Alignment.Center

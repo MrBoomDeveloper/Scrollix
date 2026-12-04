@@ -9,6 +9,7 @@ repositories:
 dependencies:
   - //provider
   - $kotlin.serialization.json
+  - org.jetbrains.kotlinx:kotlinx-collections-immutable:0.5.2
   - $kotlin.reflect
   - $compose.runtime
   - $compose.foundation
@@ -36,9 +37,9 @@ dependencies:
   - org.jetbrains.kotlinx:kotlinx-datetime:0.8.0
   - $libs.androidx.room3.runtime
   - $libs.androidx.sqlite.bundled
+  - $compose.uiTooling
 
 dependencies@android:
-  - $compose.uiTooling
   - $libs.androidx.activity.compose
   # The fused provider picks the right radio; the platform LocationManager
   # stays as the fallback where Play services is missing.
@@ -82,8 +83,10 @@ settings:
       # Generate public accessors so other modules (and previews) can use Res.*
       exposedAccessors: true
   kotlin: 
-    serialization: enabled
-    # Room generates its database implementations per platform through KSP.
+    serialization:
+        enabled: true
+        version: 1.13.0
+      # Room generates its database implementations per platform through KSP.
     ksp:
       processors:
         - $libs.androidx.room3.compiler

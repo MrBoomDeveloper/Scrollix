@@ -1,14 +1,17 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.Transient
 
+@Stable
 @Serializable
 data class DialogIdentity(
     val providerId: String,
     val remoteId: String
 )
 
+@Stable
 @Serializable
 enum class DialogKind(
     val isPeer: Boolean
@@ -20,6 +23,7 @@ enum class DialogKind(
     Secret(isPeer = true)
 }
 
+@Stable
 @Serializable
 data class ChatWallpaper(
     val fileId: Int? = null,
@@ -37,6 +41,7 @@ data class ChatWallpaper(
     val darkThemeDimming: Int = 0
 )
 
+@Stable
 @Serializable
 data class DialogFolderPosition(
     val folderId: Int,
@@ -44,6 +49,7 @@ data class DialogFolderPosition(
     val isPinned: Boolean = false
 )
 
+@Stable
 @Serializable
 data class Dialog(
     val providerId: String,
@@ -110,6 +116,7 @@ data class Dialog(
     val avatar: Avatar? = null
 )
 
+@Stable
 data class AccountDialogEntry(
     val account: AccountRecord,
     val dialog: Dialog,

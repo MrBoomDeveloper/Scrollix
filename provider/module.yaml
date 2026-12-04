@@ -1,11 +1,13 @@
 product:
-  type: kmp/lib
-  platforms: [android, jvm]
+    type: kmp/lib
+    platforms: [android, jvm]
 
 dependencies:
-  - $kotlin.serialization.json
-  - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
+    - $kotlin.serialization.json
+    - org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0
+    - $compose.runtime
 
 settings:
-  kotlin:
-    serialization: enabled
+    kotlin:
+        serialization: enabled
+    compose: enabled

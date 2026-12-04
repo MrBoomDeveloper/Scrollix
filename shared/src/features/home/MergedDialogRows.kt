@@ -1,45 +1,16 @@
 package com.mrboomdev.scrollix.features.home
 
-import com.mrboomdev.scrollix.data.api.ApiManager
-import com.mrboomdev.scrollix.data.model.AccountDialogEntry
-import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.storage.formatTime
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
-import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-import com.mrboomdev.scrollix.ui.icons.check_icon
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
-import com.mrboomdev.scrollix.ui.icons.verified_icon
-import com.mrboomdev.scrollix.onSecondaryClick
-
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -47,6 +18,18 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.storage.formatTime
+import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
+import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
+import com.mrboomdev.scrollix.ui.icons.check_icon
+import com.mrboomdev.scrollix.ui.icons.done_all_icon
+import com.mrboomdev.scrollix.ui.icons.verified_icon
+import kotlinx.collections.immutable.ImmutableList
 
 /**
  * One row for a chat that several accounts share. Tapping it expands the row
@@ -57,10 +40,9 @@ import androidx.compose.ui.unit.dp
  *
  * While open the whole block is tinted, so the copies read as one group.
  */
-@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MergedDialogItem(
-    entries: List<AccountDialogEntry>,
+    entries: ImmutableList<AccountDialogEntry>,
     isSelected: Boolean,
     onOpenDialog: (AccountDialogEntry) -> Unit
 ) {
@@ -73,8 +55,6 @@ internal fun MergedDialogItem(
     // keying on it folded a row the user had just opened.
     var expanded by rememberSaveable { mutableStateOf(false) }
 
-    val groupTint = MaterialTheme.colorScheme.primary.copy(alpha = 0.07f)
-
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -85,7 +65,6 @@ internal fun MergedDialogItem(
             .onSecondaryClick { expanded = !expanded },
         color = when {
             isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            expanded -> groupTint
             else -> Color.Transparent
         }
     ) {
@@ -96,35 +75,37 @@ internal fun MergedDialogItem(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (dialog.isSavedMessages) {
-                        SavedMessagesAvatar(size = 48.dp)
-                    } else {
-                        AvatarImage(
-                            avatar = dialog.avatar ?: Avatar.fromName(dialog.title),
-                            size = 48.dp
-                        )
-                    }
+					Box {
+						if (dialog.isSavedMessages) {
+							SavedMessagesAvatar(size = 48.dp)
+						} else {
+							AvatarImage(
+								modifier = Modifier.size(48.dp),
+								avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
+							)
+						}
 
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(2.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally
-                    ) {
-                        entries.take(4).forEach { entry ->
-                            AvatarImage(
-                                avatar = entry.account.avatar
-                                    ?: Avatar.fromName(entry.account.displayName),
-                                size = 16.dp
-                            )
-                        }
-
-                        if (entries.size > 4) {
-                            Text(
-                                text = "+${entries.size - 4}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-                    }
+						Column(
+							modifier = Modifier
+								.align(Alignment.BottomEnd)
+								.offset(x = 8.dp, y = 8.dp)
+						) {
+							entries.forEach { entry ->
+								Box(
+									modifier = Modifier
+										.size(18.dp)
+										.clip(CircleShape)
+										.background(MaterialTheme.colorScheme.background)
+										.padding(1.5.dp)
+								) {
+									AvatarImage(
+										modifier = Modifier.size(15.dp),
+										avatar = entry.account.avatar ?: Avatar.fromName(entry.account.displayName)
+									)
+								}
+							}
+						}
+					}
                 }
 
                 Column(
@@ -210,7 +191,6 @@ internal fun MergedDialogItem(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(groupTint)
                         .padding(bottom = 4.dp)
                 ) {
                     entries.forEach { entry ->
@@ -252,8 +232,8 @@ private fun MergedEntryRow(
                     SavedMessagesAvatar(size = 40.dp)
                 } else {
                     AvatarImage(
-                        avatar = dialog.avatar ?: Avatar.fromName(dialog.title),
-                        size = 40.dp
+						modifier = Modifier.size(40.dp),
+                        avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
                     )
                 }
 
@@ -267,9 +247,8 @@ private fun MergedEntryRow(
                         .padding(1.5.dp)
                 ) {
                     AvatarImage(
-                        avatar = entry.account.avatar
-                            ?: Avatar.fromName(entry.account.displayName),
-                        size = 14.dp
+						modifier = Modifier.size(14.dp),
+                        avatar = entry.account.avatar ?: Avatar.fromName(entry.account.displayName)
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 
 @Serializable
@@ -14,6 +15,7 @@ enum class MessageMediaKind {
     Animation
 }
 
+@Stable
 @Serializable
 data class CustomEmojiSpan(
     val start: Int,

@@ -1,18 +1,12 @@
 package com.mrboomdev.scrollix.ui.components
 
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.vector.ImageVector
 import com.mrboomdev.scrollix.ui.icons.draft_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
 import com.mrboomdev.scrollix.ui.icons.qr_code_scanner_icon
 import com.mrboomdev.scrollix.ui.icons.settings_icon
-
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.vector.ImageVector
-import androidx.compose.ui.unit.dp
 
 /** One entry of the app's overflow menu. */
 internal data class AppMenuItem(
@@ -37,9 +31,7 @@ internal fun appMenuItems(
     onScanQr: () -> Unit,
     onOpenNotifications: (() -> Unit)? = null,
     extra: List<AppMenuItem> = emptyList()
-): List<AppMenuItem> = buildList {
-    add(AppMenuItem(title = "Drafts", icon = draft_icon, onClick = onOpenDrafts))
-
+): List<AppMenuItem> = extra + buildList {
     if (onOpenNotifications != null) {
         add(
             AppMenuItem(
@@ -50,11 +42,10 @@ internal fun appMenuItems(
         )
     }
 
-    // Storage usage lives in Settings → Storage; the menu only carries actions
-    // that are not a part of a settings section.
+	add(AppMenuItem(title = "Drafts", icon = draft_icon, onClick = onOpenDrafts))
+	add(AppMenuItem(title = "Scan QR", icon = qr_code_scanner_icon, onClick = onScanQr))
     add(AppMenuItem(title = "Settings", icon = settings_icon, onClick = onOpenSettings))
-    add(AppMenuItem(title = "Scan QR", icon = qr_code_scanner_icon, onClick = onScanQr))
-} + extra
+}
 
 /** Renders [items]; the caller owns the expanded state of its own menu. */
 @Composable
@@ -66,7 +57,7 @@ internal fun AppOverflowMenu(
     DropdownMenu(
         expanded = expanded,
         onDismissRequest = onDismissRequest,
-        shape = RoundedCornerShape(16.dp)
+        shape = MaterialTheme.shapes.extraLarge
     ) {
         items.forEach { item ->
             val icon = item.icon

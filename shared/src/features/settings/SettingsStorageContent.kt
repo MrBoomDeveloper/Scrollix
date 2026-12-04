@@ -1,7 +1,5 @@
 package com.mrboomdev.scrollix.features.settings
 
-import com.mrboomdev.scrollix.data.model.StickerPackKind
-import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.CacheStore
 import com.mrboomdev.scrollix.data.storage.MediaCacheLimitOptionsMb
@@ -11,13 +9,8 @@ import com.mrboomdev.scrollix.data.storage.readFileBytes
 import com.mrboomdev.scrollix.data.storage.clearTemporaryFiles
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.data.storage.temporaryFilesBytes
-import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.platform.files.rememberFilePicker
-import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
-import com.mrboomdev.scrollix.ui.components.PickerSticker
-import com.mrboomdev.scrollix.ui.components.ReorderDialog
-import com.mrboomdev.scrollix.ui.components.ReorderItem
-import com.mrboomdev.scrollix.ui.components.orderedStickerPacks
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.storage_icon
 
 import androidx.compose.foundation.rememberScrollState
@@ -28,11 +21,8 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton

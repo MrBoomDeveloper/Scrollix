@@ -1,68 +1,38 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.model.ChatMessage
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.data.model.MessageButton
-import com.mrboomdev.scrollix.data.model.MessageMedia
-import com.mrboomdev.scrollix.data.model.MessageMediaKind
-import com.mrboomdev.scrollix.data.model.MessageReactionInfo
-import com.mrboomdev.scrollix.data.model.MessageReactionOption
-import com.mrboomdev.scrollix.data.model.MessageReply
-import com.mrboomdev.scrollix.data.model.MessageRichBlock
-import com.mrboomdev.scrollix.data.model.MessageSendState
-import com.mrboomdev.scrollix.data.model.StickerPack
-import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.features.dialog.MediaBubbleMaxSize
-import com.mrboomdev.scrollix.features.dialog.media.LocationMessageCard
-import com.mrboomdev.scrollix.features.dialog.messageTranslationToShow
-import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
-import com.mrboomdev.scrollix.features.settings.icon
-import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
-
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.text.selection.SelectionContainer
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.RectangleShape
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.withTimeoutOrNull
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.features.dialog.MediaBubbleMaxSize
+import com.mrboomdev.scrollix.features.dialog.media.LocationMessageCard
+import com.mrboomdev.scrollix.features.dialog.messageTranslationToShow
+import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
 import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 
 enum class MessageBubbleConnection {
     NONE,
@@ -268,7 +238,7 @@ fun MessageBubble(
                             } else {
                                 Modifier
                             }
-                        ),
+                        ).size(40.dp),
                     // In Saved Messages the sender is the owner, so the row
                     // still belongs to the forward source: the avatar must be
                     // the author's, never the reader's own picture.
@@ -283,8 +253,7 @@ fun MessageBubble(
                             else -> message.senderAvatar
                                 ?: Avatar.fromName(message.senderName ?: "Group member")
                         }
-                    },
-                    size = 40.dp
+                    }
                 )
             }
 
@@ -487,9 +456,8 @@ fun MessageBubble(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                                     ) {
                                         AvatarImage(
-                                            avatar = message.forwardedFromAvatar
-                                                ?: Avatar.fromName(name),
-                                            size = 20.dp
+											modifier = Modifier.size(20.dp),
+                                            avatar = message.forwardedFromAvatar ?: Avatar.fromName(name)
                                         )
 
                                         Text(

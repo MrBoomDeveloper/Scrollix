@@ -4,7 +4,7 @@ import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageScheduling
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
-import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.delete_icon
 
 import androidx.compose.foundation.clickable

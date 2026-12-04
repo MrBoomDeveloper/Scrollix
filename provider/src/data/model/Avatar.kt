@@ -1,7 +1,9 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 
+@Stable
 @Serializable
 data class Avatar(
     val initials: String,
@@ -43,4 +45,26 @@ data class Avatar(
             }
         }
     }
+
+	override fun equals(other: Any?): Boolean {
+		if(this === other) return true
+		if(javaClass != other?.javaClass) return false
+
+		other as Avatar
+
+		if(colorSeed != other.colorSeed) return false
+		if(initials != other.initials) return false
+		if(!image.contentEquals(other.image)) return false
+		if(url != other.url) return false
+
+		return true
+	}
+
+	override fun hashCode(): Int {
+		var result = colorSeed
+		result = 31 * result + initials.hashCode()
+		result = 31 * result + (image?.contentHashCode() ?: 0)
+		result = 31 * result + url.hashCode()
+		return result
+	}
 }

@@ -1,57 +1,13 @@
 package com.mrboomdev.scrollix.features.chat
 
-import com.mrboomdev.scrollix.data.api.ApiManager
-import com.mrboomdev.scrollix.data.storage.readFileBytes
-import com.mrboomdev.scrollix.data.model.ChatAdminPermissions
-import com.mrboomdev.scrollix.data.model.ChatDefaultPermissions
-import com.mrboomdev.scrollix.data.model.ChatEventInfo
-import com.mrboomdev.scrollix.data.model.ChatInviteLinkInfo
-import com.mrboomdev.scrollix.data.model.ChatJoinRequestInfo
-import com.mrboomdev.scrollix.data.model.ChatManageInfo
-import com.mrboomdev.scrollix.data.model.ChatMemberInfo
-import com.mrboomdev.scrollix.data.model.ChatMembersFilter
-import com.mrboomdev.scrollix.data.model.ChatRole
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
-import com.mrboomdev.scrollix.platform.files.rememberFilePicker
-import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Switch
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -59,13 +15,20 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.datetime.Instant
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
+import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.storage.readFileBytes
+import com.mrboomdev.scrollix.platform.files.rememberFilePicker
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.datetime.Instant
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
 
 /**
  * Management of one group or channel: rename it, edit its description, invite
@@ -936,8 +899,8 @@ fun ChatManageScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(
-                    avatar = dialog?.avatar,
-                    size = 56.dp
+					modifier = Modifier.size(56.dp),
+                    avatar = dialog?.avatar
                 )
 
                 Column(Modifier.weight(1f)) {
@@ -1582,7 +1545,10 @@ fun ChatManageScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    AvatarImage(avatar = request.avatar, size = 36.dp)
+                    AvatarImage(
+						modifier = Modifier.size(36.dp),
+						avatar = request.avatar
+					)
 
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -1694,7 +1660,10 @@ fun ChatManageScreen(
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalAlignment = Alignment.Top
                 ) {
-                    AvatarImage(avatar = event.actorAvatar, size = 32.dp)
+                    AvatarImage(
+						modifier = Modifier.size(size = 32.dp),
+						avatar = event.actorAvatar
+					)
 
                     Column(Modifier.weight(1f)) {
                         Text(
@@ -1807,8 +1776,8 @@ fun ChatManageScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 AvatarImage(
-                    avatar = member.avatar,
-                    size = 36.dp
+					modifier = Modifier.size(36.dp),
+                    avatar = member.avatar
                 )
 
                 Column(Modifier.weight(1f)) {

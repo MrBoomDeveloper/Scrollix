@@ -1,13 +1,7 @@
 package com.mrboomdev.scrollix.features.search
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.CircularProgressIndicator
@@ -20,8 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.delay
-
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.ChatMessage
@@ -30,6 +22,7 @@ import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.ErrorState
 import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.icons.search_icon
+import kotlinx.coroutines.delay
 
 /**
  * Everything the global message tab renders, so the panel stays a plain shell.
@@ -197,8 +190,8 @@ private fun MessageResultRow(
         verticalAlignment = Alignment.CenterVertically
     ) {
         AvatarImage(
-            avatar = entry?.dialog?.avatar ?: Avatar.fromName(title),
-            size = 44.dp
+			modifier = Modifier.size(44.dp),
+            avatar = entry?.dialog?.avatar ?: Avatar.fromName(title)
         )
 
         Column(

@@ -1,110 +1,44 @@
 package com.mrboomdev.scrollix.features.dialog
 
-import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
-import com.mrboomdev.scrollix.features.dialog.search.DialogSearchBar
-import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
-import com.mrboomdev.scrollix.features.dialog.viewmodel.activeLiveLocation
-import com.mrboomdev.scrollix.features.dialog.viewmodel.addAttachments
-import com.mrboomdev.scrollix.features.dialog.viewmodel.begin
-import com.mrboomdev.scrollix.features.dialog.viewmodel.beginRecording
-import com.mrboomdev.scrollix.features.dialog.viewmodel.canDeleteSelection
-import com.mrboomdev.scrollix.features.dialog.viewmodel.canForwardSelection
-import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelPendingMessage
-import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelRecording
-import com.mrboomdev.scrollix.features.dialog.viewmodel.insertIntoComposer
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadAround
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadNewerMessages
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadBeginning
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadLatest
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadOlderMessages
-import com.mrboomdev.scrollix.features.dialog.viewmodel.loadUntilLoaded
-import com.mrboomdev.scrollix.features.dialog.viewmodel.markDialogUnread
-import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
-import com.mrboomdev.scrollix.features.dialog.viewmodel.pinMessage
-import com.mrboomdev.scrollix.features.dialog.viewmodel.pinnedPreview
-import com.mrboomdev.scrollix.features.dialog.viewmodel.reportError
-import com.mrboomdev.scrollix.features.dialog.viewmodel.requestDelete
-import com.mrboomdev.scrollix.features.dialog.viewmodel.selectedMessageCount
-import com.mrboomdev.scrollix.features.dialog.viewmodel.selectionCopyText
-import com.mrboomdev.scrollix.features.dialog.viewmodel.startRecording
-import com.mrboomdev.scrollix.features.dialog.viewmodel.stopLiveLocation
-import com.mrboomdev.scrollix.features.dialog.viewmodel.stopRecording
-import com.mrboomdev.scrollix.features.dialog.viewmodel.takeScrollRequest
-import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
-import com.mrboomdev.scrollix.features.dialog.message.MessageActionOverlayHost
-import com.mrboomdev.scrollix.isTwoPaneLayout
-import com.mrboomdev.scrollix.screenBlur
-import com.mrboomdev.scrollix.openDialer
-import com.mrboomdev.scrollix.platform.PlatformBackHandler
-import com.mrboomdev.scrollix.platform.files.rememberFilePicker
-import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
-import com.mrboomdev.scrollix.platform.media.rememberMediaRecorder
-import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
-import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
-import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-import com.mrboomdev.scrollix.ui.icons.call_icon
-import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
-import com.mrboomdev.scrollix.ui.icons.close_icon
-import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
-import com.mrboomdev.scrollix.ui.icons.search_icon
-import com.mrboomdev.scrollix.ui.icons.verified_icon
-
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.defaultMinSize
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.input.TextFieldLineLimits
 import androidx.compose.foundation.text.input.clearText
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
+import com.mrboomdev.scrollix.features.dialog.message.MessageActionOverlayHost
+import com.mrboomdev.scrollix.features.dialog.search.DialogSearchBar
+import com.mrboomdev.scrollix.features.dialog.viewmodel.*
+import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
+import com.mrboomdev.scrollix.isTwoPaneLayout
+import com.mrboomdev.scrollix.openDialer
+import com.mrboomdev.scrollix.platform.PlatformBackHandler
+import com.mrboomdev.scrollix.platform.files.rememberFilePicker
+import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
+import com.mrboomdev.scrollix.platform.media.rememberMediaRecorder
+import com.mrboomdev.scrollix.screenBlur
+import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
+import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.coroutines.launch
 
 /**
@@ -495,10 +429,10 @@ private fun DialogHeader(
             SavedMessagesAvatar(size = 40.dp)
         } else {
             AvatarImage(
+				modifier = Modifier.size(40.dp),
                 avatar = dialog?.avatar ?: com.mrboomdev.scrollix.data.model.Avatar.fromName(
                     dialog?.title ?: "Dialog"
-                ),
-                size = 40.dp
+                )
             )
         }
 
@@ -610,9 +544,16 @@ private fun DialogHeader(
             DropdownMenu(
                 expanded = showMoreMenu,
                 onDismissRequest = { showMoreMenu = false },
-                shape = RoundedCornerShape(16.dp)
+                shape = MaterialTheme.shapes.extraLarge
             ) {
                 DropdownMenuItem(
+					leadingIcon = {
+						Icon(
+							modifier = Modifier.rotate(180f),
+							imageVector = arrow_downward_icon,
+							contentDescription = null
+						)
+					},
                     text = { Text("Scroll to first message") },
                     onClick = {
                         showMoreMenu = false
@@ -620,22 +561,14 @@ private fun DialogHeader(
                     }
                 )
 
-                if (supportsMarkAsUnread && dialog?.isSavedMessages != true) {
-                    val isMarkedUnread = dialog?.isMarkedAsUnread == true
-
-                    DropdownMenuItem(
-                        text = {
-                            Text(if (isMarkedUnread) "Mark as read" else "Mark as unread")
-                        },
-                        onClick = {
-                            showMoreMenu = false
-                            markDialogUnread(!isMarkedUnread)
-                        }
-                    )
-                }
-
                 if (session?.supportsScheduling == true && dialog?.isSavedMessages != true) {
                     DropdownMenuItem(
+						leadingIcon = {
+							Icon(
+								imageVector = schedule_icon,
+								contentDescription = null
+							)
+						},
                         text = { Text("Scheduled messages") },
                         onClick = {
                             showMoreMenu = false
@@ -644,21 +577,14 @@ private fun DialogHeader(
                     )
                 }
 
-                if (
-                    session?.supportsMessageAutoDelete == true &&
-                    dialog?.isSavedMessages != true
-                ) {
-                    DropdownMenuItem(
-                        text = { Text("Auto-delete messages") },
-                        onClick = {
-                            showMoreMenu = false
-                            showAutoDeleteTime = true
-                        }
-                    )
-                }
-
                 if (session?.supportsTranslation == true) {
                     DropdownMenuItem(
+						leadingIcon = {
+							Icon(
+								imageVector = translate_icon,
+								contentDescription = null
+							)
+						},
                         text = { Text("Translate chat") },
                         onClick = {
                             showMoreMenu = false
@@ -684,6 +610,25 @@ private fun DialogHeader(
                         }
                     )
                 }
+
+				if (
+					session?.supportsMessageAutoDelete == true &&
+					dialog?.isSavedMessages != true
+				) {
+					DropdownMenuItem(
+						leadingIcon = {
+							Icon(
+								imageVector = auto_delete_icon,
+								contentDescription = null
+							)
+						},
+						text = { Text("Auto-delete messages") },
+						onClick = {
+							showMoreMenu = false
+							showAutoDeleteTime = true
+						}
+					)
+				}
 
                 if (
                     onManageChat != null &&

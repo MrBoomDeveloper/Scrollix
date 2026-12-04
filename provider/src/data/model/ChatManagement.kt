@@ -1,8 +1,10 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 
 /** What this account is inside a group or channel. */
+@Stable
 @Serializable
 enum class ChatRole {
     Owner,

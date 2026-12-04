@@ -25,7 +25,7 @@ import androidx.compose.ui.unit.dp
  * landscape and a small desktop window behave the same way.
  *
  * Confirmations that ask about a destructive action do not use this: they are
- * always [ConfirmDeleteDialog], which stays a dialog everywhere.
+ * always [com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog], which stays a dialog everywhere.
  *
  * The sheet opens fully expanded and its content decides the height, so a
  * sheet with enough content covers the whole screen.

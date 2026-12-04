@@ -1,4 +1,4 @@
-package com.mrboomdev.scrollix.ui.components
+package com.mrboomdev.scrollix.ui.components.dialog
 
 import com.mrboomdev.scrollix.platform.media.EditableSource
 import com.mrboomdev.scrollix.platform.media.deleteEditorFile

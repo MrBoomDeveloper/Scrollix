@@ -14,9 +14,8 @@ import com.mrboomdev.scrollix.features.settings.SettingsTwoStepContent
 import com.mrboomdev.scrollix.features.settings.SettingsSessionsContent
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-import com.mrboomdev.scrollix.ui.icons.data_usage_icon
 import com.mrboomdev.scrollix.ui.icons.delete_icon
 import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.devices_icon
@@ -355,8 +354,8 @@ private fun AccountOverview(
             verticalAlignment = Alignment.CenterVertically
         ) {
             AvatarImage(
-                avatar = account.avatar ?: Avatar.fromName(account.displayName),
-                size = 56.dp
+				modifier = Modifier.size(56.dp),
+                avatar = account.avatar ?: Avatar.fromName(account.displayName)
             )
 
             Column(

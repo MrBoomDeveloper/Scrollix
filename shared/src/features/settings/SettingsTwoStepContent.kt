@@ -2,7 +2,7 @@ package com.mrboomdev.scrollix.features.settings
 
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.TwoStepVerificationState
-import com.mrboomdev.scrollix.ui.components.ConfirmDeleteDialog
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.visibility_icon
 
 import androidx.compose.foundation.layout.Arrangement

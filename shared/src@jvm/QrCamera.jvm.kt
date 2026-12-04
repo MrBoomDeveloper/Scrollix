@@ -1,4 +1,4 @@
-package com.mrboomdev.scrollix.ui.components
+package com.mrboomdev.scrollix.ui.components.dialog
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Box

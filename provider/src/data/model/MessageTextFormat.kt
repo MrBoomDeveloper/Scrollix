@@ -1,8 +1,10 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
 import kotlinx.serialization.Serializable
 
 /** Block-level formatting that covers whole lines of a message. */
+@Stable
 @Serializable
 enum class MessageTextBlock {
     /** Rendered as a quote with a left rail. */
@@ -19,6 +21,7 @@ enum class MessageTextBlock {
  * Entries may overlap: a bold word inside a quote is two entries. Every flag is
  * independent so a received entity never has to be merged with another one.
  */
+@Stable
 @Serializable
 data class MessageTextFormat(
     val start: Int,

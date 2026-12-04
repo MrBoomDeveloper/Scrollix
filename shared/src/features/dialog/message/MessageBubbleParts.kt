@@ -1,40 +1,13 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import com.mrboomdev.scrollix.data.model.ChatMessage
-import com.mrboomdev.scrollix.data.model.CustomEmojiAsset
-import com.mrboomdev.scrollix.data.model.MessageLinkPreview
-import com.mrboomdev.scrollix.data.model.MessageReactionInfo
-import com.mrboomdev.scrollix.data.model.MessageReactionOption
-import com.mrboomdev.scrollix.data.model.MessageReply
-import com.mrboomdev.scrollix.data.model.MessageSendState
-import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.features.dialog.formatAutoDeleteRemaining
-import com.mrboomdev.scrollix.features.home.FolderEmojiImage
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.icons.check_icon
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
-import com.mrboomdev.scrollix.ui.icons.schedule_icon
-import com.mrboomdev.scrollix.ui.icons.share_icon
-import com.mrboomdev.scrollix.ui.icons.visibility_icon
-
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,6 +16,12 @@ import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.features.dialog.formatAutoDeleteRemaining
+import com.mrboomdev.scrollix.features.home.FolderEmojiImage
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -200,7 +179,10 @@ internal fun MessageReactionsRow(
                             reaction.reactorAvatars
                                 .take(reaction.count)
                                 .forEach { avatar ->
-                                    AvatarImage(avatar = avatar, size = 16.dp)
+                                    AvatarImage(
+										modifier = Modifier.size(16.dp),
+										avatar = avatar
+									)
                                 }
                         }
                     } else {

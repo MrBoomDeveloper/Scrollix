@@ -1,4 +1,4 @@
-package com.mrboomdev.scrollix.ui.components
+package com.mrboomdev.scrollix.ui.components.dialog
 
 import android.Manifest
 import android.content.pm.PackageManager

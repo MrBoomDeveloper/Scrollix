@@ -1,32 +1,27 @@
 package com.mrboomdev.scrollix.features.home
 
-import com.mrboomdev.scrollix.data.model.AccountDialogEntry
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.ui.components.EmptyState
-import com.mrboomdev.scrollix.ui.components.SkeletonList
-import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
-
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.DialogKind
+import com.mrboomdev.scrollix.ui.components.EmptyState
+import com.mrboomdev.scrollix.ui.components.SkeletonList
+import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
+import kotlinx.collections.immutable.ImmutableList
+import kotlinx.collections.immutable.persistentListOf
+import kotlinx.collections.immutable.toImmutableList
 
 internal fun HomePage.orderKey(): String = when (this) {
     HomePage.All -> "all"
@@ -46,7 +41,7 @@ internal fun HomePage.chipTitle(): String = when (this) {
 
 @Composable
 internal fun DialogList(
-    entries: List<AccountDialogEntry>,
+    entries: ImmutableList<AccountDialogEntry>,
     mergeDuplicates: Boolean = false,
     isDialogsLoading: Boolean,
     hasAccounts: Boolean,
@@ -57,24 +52,26 @@ internal fun DialogList(
     onReorderPinned: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    // Several accounts can each have a "Saved messages" chat. Without a badge
-    // the rows are indistinguishable, so every one of them shows its account.
-    val showSavedMessagesAccountBadge = remember(entries) {
-        entries.count { entry -> entry.dialog.isSavedMessages } > 1
-    }
-
-    val rows = remember(entries, mergeDuplicates) {
-        if (mergeDuplicates) groupDuplicateDialogs(entries) else entries.map(::listOf)
+	val rows = remember(entries, mergeDuplicates) {
+        if (mergeDuplicates) groupDuplicateDialogs(entries) else entries.map(::persistentListOf)
     }
 
     LazyColumn(modifier = modifier) {
         items(
             items = rows,
+
             key = { row ->
                 row.joinToString("|") { entry ->
                     "${entry.account.id}:${entry.dialog.providerDialogId}"
                 }
-            }
+            },
+
+			contentType = { row ->
+				when {
+					row.size == 1 -> "item"
+					else -> "item_merged"
+				}
+			}
         ) { row ->
             val isSelected = row.any { entry ->
                 entry.account.id == selectedDialogAccountId &&
@@ -87,8 +84,7 @@ internal fun DialogList(
                 DialogItem(
                     entry = entry,
                     isSelected = isSelected,
-                    showSavedMessagesAccountBadge = showSavedMessagesAccountBadge,
-                    onClick = { onOpenDialog(entry) },
+					onClick = { onOpenDialog(entry) },
                     onReorderPinned = onReorderPinned
                 )
             } else {
@@ -140,7 +136,7 @@ internal sealed interface HomePage {
 internal fun entriesForPage(
     page: HomePage?,
     entries: List<AccountDialogEntry>
-): List<AccountDialogEntry> {
+): ImmutableList<AccountDialogEntry> {
     return when (page) {
         is HomePage.Tab -> entries
             .filter { entry ->
@@ -218,7 +214,7 @@ internal fun HomeTab(
  */
 internal fun groupDuplicateDialogs(
     entries: List<AccountDialogEntry>
-): List<List<AccountDialogEntry>> {
+): ImmutableList<ImmutableList<AccountDialogEntry>> {
     val byIdentity = LinkedHashMap<String, MutableList<AccountDialogEntry>>()
     val rows = mutableListOf<List<AccountDialogEntry>>()
 
@@ -249,5 +245,7 @@ internal fun groupDuplicateDialogs(
         }
     }
 
-    return rows
+    return rows.map { row ->
+		row.toImmutableList()
+	}.toImmutableList()
 }

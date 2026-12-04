@@ -8,14 +8,14 @@ import androidx.compose.ui.graphics.ImageBitmap
  * pass made the initials flash in front of a picture that was already cached.
  */
 internal object AvatarBitmapCache {
-    private const val MaxEntries = 96
+    private const val MAX_ENTRIES = 96
 
     private val entries = LinkedHashMap<Int, ImageBitmap>()
 
     fun get(key: Int): ImageBitmap? = synchronized(entries) { entries[key] }
 
     fun put(key: Int, bitmap: ImageBitmap) = synchronized(entries) {
-        if (entries.size >= MaxEntries) {
+        if (entries.size >= MAX_ENTRIES) {
             entries.remove(entries.keys.first())
         }
 

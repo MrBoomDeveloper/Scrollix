@@ -15,7 +15,6 @@ import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.EmojiRecentsStore
 import com.mrboomdev.scrollix.features.home.FolderEmojiImage
 import com.mrboomdev.scrollix.features.home.WebmFrames
-import com.mrboomdev.scrollix.features.home.key
 
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
@@ -32,12 +31,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
-import androidx.compose.foundation.lazy.staggeredgrid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
@@ -69,6 +65,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
 import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 
 private val GridSpacing = 2.dp
 
@@ -403,14 +400,14 @@ private fun EmojiTab(
         }
 
         if (clearRecents) {
-            ConfirmDeleteDialog(
-                title = "Clear recent emoji?",
-                message = "The list of recently used emoji is emptied. It is only " +
-                    "a shortcut: nothing else is deleted.",
-                confirmLabel = "Clear",
-                onConfirm = { EmojiRecentsStore.clear() },
-                onDismiss = { clearRecents = false }
-            )
+			ConfirmDeleteDialog(
+				title = "Clear recent emoji?",
+				message = "The list of recently used emoji is emptied. It is only " +
+						"a shortcut: nothing else is deleted.",
+				confirmLabel = "Clear",
+				onConfirm = { EmojiRecentsStore.clear() },
+				onDismiss = { clearRecents = false }
+			)
         }
     }
 }

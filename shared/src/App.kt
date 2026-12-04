@@ -14,7 +14,6 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -40,6 +39,10 @@ import com.mrboomdev.scrollix.features.share.ShareTargetOverlay
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.*
+import com.mrboomdev.scrollix.ui.components.dialog.QrScannerDialog
+import com.mrboomdev.scrollix.ui.components.dialog.ShortcutCheatSheetDialog
+import com.mrboomdev.scrollix.ui.components.dialog.StickerSetDialog
+import com.mrboomdev.scrollix.ui.components.dialog.StickerSetTarget
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
 import com.mrboomdev.scrollix.ui.navigation.Route
@@ -48,7 +51,7 @@ import com.mrboomdev.scrollix.ui.notice.AppNotice
 import com.mrboomdev.scrollix.ui.notice.AppNoticeHost
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 import com.mrboomdev.scrollix.ui.rememberMotionTokens
-import com.mrboomdev.scrollix.ui.theme.appTypography
+import com.mrboomdev.scrollix.ui.theme.ScrollixTheme
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
@@ -490,9 +493,11 @@ fun App() {
     // A profile is a nested screen with its own back button, so the compact
     // bottom bar only added noise there. The rail stays: on a wide window it
     // is the main navigation, not part of the screen.
-    val showBottomNavigation = showNavigation &&
-        currentRoute !is Route.Profile &&
-        currentRoute !is Route.OwnProfile
+    val showBottomNavigation = showNavigation && !(
+			currentRoute is Route.Profile || 
+					currentRoute is Route.OwnProfile || 
+					currentRoute is Route.Dialog
+			)
     
     val tabs = remember(currentTab) {
         listOf(
@@ -533,288 +538,278 @@ fun App() {
             )
         )
     }
+	
+	ScrollixTheme {
+		Surface(
+			modifier = Modifier.fillMaxSize(),
+			color = MaterialTheme.colorScheme.background
+		) {
+			Box(Modifier.fillMaxSize()) {
+				Row {
+					AnimatedVisibility(showNavigation && useRail) {
+						Row {
+							NavigationRail(
+								containerColor = MaterialTheme.colorScheme.background,
+								header = {
+									Box {
+										var expand by remember { mutableStateOf(false) }
 
-    MaterialTheme(
-        colorScheme = darkColorScheme(
-            background = Color.Black,
-            surface = Color.Black,
-            surfaceContainer = Color(0xff101010),
-            surfaceContainerHigh = Color(0xff151515),
-            surfaceContainerHighest = Color(0xff202020),
-            secondaryContainer = Color(0xFF3A1E5A)
-        ),
-        typography = appTypography()
-    ) {
-        Surface(
-            modifier = Modifier.fillMaxSize(),
-            color = MaterialTheme.colorScheme.background
-        ) {
-            Box(Modifier.fillMaxSize()) {
-                Row {
-                    AnimatedVisibility(showNavigation && useRail) {
-                        Row {
-                            NavigationRail(
-                                containerColor = MaterialTheme.colorScheme.background,
-                                header = {
-                                    Box {
-                                        var expand by remember { mutableStateOf(false) }
+										IconButton(
+											modifier = Modifier.padding(vertical = 6.dp),
+											onClick = {
+												expand = !expand
+											}
+										) {
+											Icon(
+												tint = MaterialTheme.colorScheme.secondary,
+												imageVector = menu_icon,
+												contentDescription = "Main menu"
+											)
+										}
 
-                                        IconButton(
-                                            modifier = Modifier.padding(vertical = 6.dp),
-                                            onClick = {
-                                                expand = !expand
-                                            }
-                                        ) {
-                                            Icon(
-                                                tint = MaterialTheme.colorScheme.secondary,
-                                                imageVector = menu_icon,
-                                                contentDescription = "Main menu"
-                                            )
-                                        }
+										AppOverflowMenu(
+											expanded = expand,
+											onDismissRequest = { expand = false },
+											items = appMenuItems(
+												onOpenDrafts = {
+													if (backStack.lastOrNull() != Route.Drafts) {
+														backStack.add(Route.Drafts)
+													}
+												},
+												onOpenSettings = {
+													if (backStack.lastOrNull() != Route.Settings) {
+														backStack.add(Route.Settings)
+													}
+												},
+												onScanQr = { showQrScanner = true },
+												onOpenNotifications = {
+													backStack.add(Route.Notifications)
+												},
+												extra = listOf(
+													AppMenuItem(
+														title = "New group or channel",
+														icon = add_icon,
+														onClick = {
+															accountState.activeAccountId?.let { id ->
+																backStack.add(Route.CreateChat(id))
+															}
+														}
+													)
+												)
+											)
+										)
+									}
+								}
+							) {
+								tabs.forEach { tab ->
+									NavigationRailItem(
+										selected = tab.isActive,
+										onClick = tab.onClick,
 
-                                        AppOverflowMenu(
-                                            expanded = expand,
-                                            onDismissRequest = { expand = false },
-                                            items = appMenuItems(
-                                                onOpenDrafts = {
-                                                    if (backStack.lastOrNull() != Route.Drafts) {
-                                                        backStack.add(Route.Drafts)
-                                                    }
-                                                },
-                                                onOpenSettings = {
-                                                    if (backStack.lastOrNull() != Route.Settings) {
-                                                        backStack.add(Route.Settings)
-                                                    }
-                                                },
-                                                onScanQr = { showQrScanner = true },
-                                                onOpenNotifications = {
-                                                    backStack.add(Route.Notifications)
-                                                },
-                                                extra = listOf(
-                                                    AppMenuItem(
-                                                        title = "New group or channel",
-                                                        icon = add_icon,
-                                                        onClick = {
-                                                            accountState.activeAccountId?.let { id ->
-                                                                backStack.add(Route.CreateChat(id))
-                                                            }
-                                                        }
-                                                    )
-                                                )
-                                            )
-                                        )
-                                    }
-                                }
-                            ) {
-                                tabs.forEach { tab ->
-                                    NavigationRailItem(
-                                        selected = tab.isActive,
-                                        onClick = tab.onClick,
+										colors = NavigationRailItemDefaults.colors(
+											indicatorColor = MaterialTheme.colorScheme.primary,
+											selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+											selectedTextColor = MaterialTheme.colorScheme.primary,
+											unselectedTextColor = MaterialTheme.colorScheme.secondary,
+											unselectedIconColor = MaterialTheme.colorScheme.secondary
+										),
 
-                                        colors = NavigationRailItemDefaults.colors(
-                                            indicatorColor = MaterialTheme.colorScheme.primary,
-                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                                            unselectedTextColor = MaterialTheme.colorScheme.secondary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.secondary
-                                        ),
+										icon = {
+											Icon(
+												imageVector = tab.icon,
+												contentDescription = null
+											)
+										},
 
-                                        icon = {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = null
-                                            )
-                                        },
+										label = {
+											Text(
+												text = tab.title
+											)
+										}
+									)
+								}
+							}
 
-                                        label = {
-                                            Text(
-                                                text = tab.title
-                                            )
-                                        }
-                                    )
-                                }
-                            }
+							VerticalDivider(
+								color = MaterialTheme.colorScheme.surfaceContainer
+							)
+						}
+					}
 
-                            VerticalDivider(
-                                color = MaterialTheme.colorScheme.surfaceContainer
-                            )
-                        }
-                    }
+					Column(Modifier.fillMaxSize()) {
+						// Android back on a tab root returns to Home instead of
+						// leaving the app; NavDisplay owns deeper pops.
+						PlatformBackHandler(
+							enabled = backStack.size == 1 &&
+								!isRecording &&
+								(currentTab != AppTab.Home || selectedDialog.value != null)
+						) {
+							if (selectedDialog.value != null) {
+								selectedDialog.value = null
+							} else {
+								currentTab = AppTab.Home
+							}
+						}
 
-                    Column(Modifier.fillMaxSize()) {
-                        // Android back on a tab root returns to Home instead of
-                        // leaving the app; NavDisplay owns deeper pops.
-                        PlatformBackHandler(
-                            enabled = backStack.size == 1 &&
-                                !isRecording &&
-                                (currentTab != AppTab.Home || selectedDialog.value != null)
-                        ) {
-                            if (selectedDialog.value != null) {
-                                selectedDialog.value = null
-                            } else {
-                                currentTab = AppTab.Home
-                            }
-                        }
+						NavDisplay(
+							modifier = Modifier.weight(1f),
+							backStack = backStack,
+							sceneStrategies = listOf(listDetailStrategy),
 
-                        NavDisplay(
-                            modifier = Modifier.weight(1f),
-                            backStack = backStack,
-                            sceneStrategies = listOf(listDetailStrategy),
+							entryProvider = rememberAppEntryProvider(
+								backStack = backStack,
+								selectedDialog = selectedDialog,
+								onSelectDialog = {
+									if (!DialogRecordingState.isActive) {
+										selectedDialog.value = it
+									}
+								},
+								onScanQr = { showQrScanner = true }
+							),
 
-                            entryProvider = rememberAppEntryProvider(
-                                backStack = backStack,
-                                selectedDialog = selectedDialog,
-                                onSelectDialog = {
-                                    if (!DialogRecordingState.isActive) {
-                                        selectedDialog.value = it
-                                    }
-                                },
-                                onScanQr = { showQrScanner = true }
-                            ),
+							transitionSpec = {
+								if (useRail || motion.reduceMotion) {
+									return@NavDisplay ContentTransform(
+										fadeIn(motion.fade),
+										fadeOut(motion.fade)
+									)
+								}
 
-                            transitionSpec = {
-                                if (useRail || motion.reduceMotion) {
-                                    return@NavDisplay ContentTransform(
-                                        fadeIn(motion.fade),
-                                        fadeOut(motion.fade)
-                                    )
-                                }
+								ContentTransform(
+									fadeIn() + scaleIn(animationSpec = spring(stiffness = Spring.StiffnessHigh), initialScale = 1.1f) + slideIn(motion.spatial) { IntOffset(it.width, 0) },
+									fadeOut() + slideOut(motion.spatial) { IntOffset(-it.width, 0) }
+								)
+							},
 
-                                ContentTransform(
-                                    fadeIn() + scaleIn(animationSpec = spring(stiffness = Spring.StiffnessHigh), initialScale = 1.1f) + slideIn(motion.spatial) { IntOffset(it.width, 0) },
-                                    fadeOut() + slideOut(motion.spatial) { IntOffset(-it.width, 0) }
-                                )
-                            },
+							popTransitionSpec = {
+								if (useRail || motion.reduceMotion) {
+									return@NavDisplay ContentTransform(
+										fadeIn(motion.fade),
+										fadeOut(motion.fade)
+									)
+								}
 
-                            popTransitionSpec = {
-                                if (useRail || motion.reduceMotion) {
-                                    return@NavDisplay ContentTransform(
-                                        fadeIn(motion.fade),
-                                        fadeOut(motion.fade)
-                                    )
-                                }
+								ContentTransform(
+									fadeIn() + slideIn(motion.gentleSpatial) { IntOffset(-it.width, 0) } + scaleIn(initialScale = 0.95f),
+									fadeOut() + slideOut(motion.gentleSpatial) { IntOffset(it.width, 0) }
+								)
+							},
 
-                                ContentTransform(
-                                    fadeIn() + slideIn(motion.gentleSpatial) { IntOffset(-it.width, 0) } + scaleIn(initialScale = 0.95f),
-                                    fadeOut() + slideOut(motion.gentleSpatial) { IntOffset(it.width, 0) }
-                                )
-                            },
+							predictivePopTransitionSpec = {
+								if (useRail || motion.reduceMotion) {
+									return@NavDisplay ContentTransform(
+										fadeIn(motion.fade),
+										fadeOut(motion.fade)
+									)
+								}
 
-                            predictivePopTransitionSpec = {
-                                if (useRail || motion.reduceMotion) {
-                                    return@NavDisplay ContentTransform(
-                                        fadeIn(motion.fade),
-                                        fadeOut(motion.fade)
-                                    )
-                                }
+								ContentTransform(
+									fadeIn() + slideIn(motion.spatial) { IntOffset(-it.width, 0) } + scaleIn(initialScale = 0.95f),
+									fadeOut() + slideOut(motion.spatial) { IntOffset(it.width, 0) }
+								)
+							},
 
-                                ContentTransform(
-                                    fadeIn() + slideIn(motion.spatial) { IntOffset(-it.width, 0) } + scaleIn(initialScale = 0.95f),
-                                    fadeOut() + slideOut(motion.spatial) { IntOffset(it.width, 0) }
-                                )
-                            },
+							entryDecorators = listOf(
+								rememberViewModelStoreNavEntryDecorator(),
+								rememberSaveableStateHolderNavEntryDecorator()
+							)
+						)
 
-                            entryDecorators = listOf(
-                                rememberViewModelStoreNavEntryDecorator(),
-                                rememberSaveableStateHolderNavEntryDecorator()
-                            )
-                        )
+						AnimatedVisibility(showBottomNavigation && !useRail) {
+							ShortNavigationBar(
+								containerColor = MaterialTheme.colorScheme.background
+							) {
+								tabs.forEach { tab ->
+									ShortNavigationBarItem(
+										selected = tab.isActive,
+										onClick = tab.onClick,
+										
+										iconPosition = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM) {
+											NavigationItemIconPosition.Start
+										} else NavigationItemIconPosition.Top,
 
-                        AnimatedVisibility(showBottomNavigation && !useRail) {
-                            ShortNavigationBar(
-                                containerColor = MaterialTheme.colorScheme.background
-                            ) {
-                                tabs.forEach { tab ->
-                                    ShortNavigationBarItem(
-                                        selected = tab.isActive,
-                                        onClick = tab.onClick,
-                                        
-                                        iconPosition = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM) {
-                                            NavigationItemIconPosition.Start
-                                        } else NavigationItemIconPosition.Top,
-
-                                        colors = ShortNavigationBarItemDefaults.colors(
-                                            selectedIndicatorColor = MaterialTheme.colorScheme.primary,
-                                            selectedIconColor = MaterialTheme.colorScheme.onPrimary,
-                                            unselectedTextColor = MaterialTheme.colorScheme.secondary,
-                                            unselectedIconColor = MaterialTheme.colorScheme.secondary,
-                                            selectedTextColor = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else MaterialTheme.colorScheme.primary,
+										colors = ShortNavigationBarItemDefaults.colors(
+											selectedIndicatorColor = MaterialTheme.colorScheme.primary,
+											selectedIconColor = MaterialTheme.colorScheme.onPrimary,
+											unselectedTextColor = MaterialTheme.colorScheme.secondary,
+											unselectedIconColor = MaterialTheme.colorScheme.secondary,
+											selectedTextColor = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM) {
+												MaterialTheme.colorScheme.onPrimary
+											} else MaterialTheme.colorScheme.primary,
 //                                            selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
 //                                            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary
-                                        ),
+										),
 
-                                        icon = {
-                                            Icon(
-                                                imageVector = tab.icon,
-                                                contentDescription = null
-                                            )
-                                        },
+										icon = {
+											Icon(
+												imageVector = tab.icon,
+												contentDescription = null
+											)
+										},
 
-                                        label = {
-                                            Text(
-                                                text = tab.title,
-                                                fontWeight = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM && tab.isActive) {
-                                                    FontWeight.SemiBold
-                                                } else null
-                                            )
-                                        }
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
+										label = {
+											Text(
+												text = tab.title,
+												fontWeight = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM && tab.isActive) {
+													FontWeight.SemiBold
+												} else null
+											)
+										}
+									)
+								}
+							}
+						}
+					}
+				}
 
-                MediaViewerOverlay()
+				MediaViewerOverlay()
 
-                ShareTargetOverlay()
+				ShareTargetOverlay()
 
-                stickerSetOverlay?.let { (accountId, target) ->
-                    ApiManager.session(accountId)?.let { stickerSession ->
-                        StickerSetDialog(
-                            target = target,
-                            session = stickerSession,
-                            onDismiss = { stickerSetOverlay = null }
-                        )
-                    }
-                }
+				stickerSetOverlay?.let { (accountId, target) ->
+					ApiManager.session(accountId)?.let { stickerSession ->
+						StickerSetDialog(
+							target = target,
+							session = stickerSession,
+							onDismiss = { stickerSetOverlay = null }
+						)
+					}
+				}
 
-                webAppOverlay?.let { (accountId, target) ->
-                    WebAppLinkDialog(
-                        session = ApiManager.session(accountId),
-                        title = target.title,
-                        url = target.url,
-                        onDismiss = { webAppOverlay = null }
-                    )
-                }
+				webAppOverlay?.let { (accountId, target) ->
+					WebAppLinkDialog(
+						session = ApiManager.session(accountId),
+						title = target.title,
+						url = target.url,
+						onDismiss = { webAppOverlay = null }
+					)
+				}
 
-                if (showQrScanner) {
-                    // Only accounts that can actually approve a QR login are
-                    // offered; a MAX session used to be picked first and the
-                    // scan failed there even though a Telegram account existed.
-                    val qrSessions = remember(accountState.accounts) {
-                        accountState.accounts
-                            .mapNotNull { account -> ApiManager.session(account.id) }
-                            .filter { session -> session.supportsQrLogin }
-                    }
+				if (showQrScanner) {
+					// Only accounts that can actually approve a QR login are
+					// offered; a MAX session used to be picked first and the
+					// scan failed there even though a Telegram account existed.
+					val qrSessions = remember(accountState.accounts) {
+						accountState.accounts
+							.mapNotNull { account -> ApiManager.session(account.id) }
+							.filter { session -> session.supportsQrLogin }
+					}
 
-                    QrScannerDialog(
-                        sessions = qrSessions,
-                        onDismiss = { showQrScanner = false }
-                    )
-                }
+					QrScannerDialog(
+						sessions = qrSessions,
+						onDismiss = { showQrScanner = false }
+					)
+				}
 
-                if (showShortcuts) {
-                    ShortcutCheatSheetDialog(onDismiss = { showShortcuts = false })
-                }
+				if (showShortcuts) {
+					ShortcutCheatSheetDialog(onDismiss = { showShortcuts = false })
+				}
 
-                AppNoticeHost(
-                    hostState = snackbarHostState,
-                    modifier = Modifier.align(Alignment.BottomCenter)
-                )
-            }
-        }
-    }
+				AppNoticeHost(
+					hostState = snackbarHostState,
+					modifier = Modifier.align(Alignment.BottomCenter)
+				)
+			}
+		}
+	}
 }

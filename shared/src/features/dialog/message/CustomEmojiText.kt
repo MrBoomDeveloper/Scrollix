@@ -1,16 +1,5 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import com.mrboomdev.scrollix.DeepLinkHandler
-import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
-import com.mrboomdev.scrollix.data.model.DialogFolderEmoji
-import com.mrboomdev.scrollix.data.model.DialogFolderEmojiFormat
-import com.mrboomdev.scrollix.data.model.MessageTextFormat
-import com.mrboomdev.scrollix.features.dialog.composer.spanStyle
-import com.mrboomdev.scrollix.features.dialog.searchHighlightRanges
-import com.mrboomdev.scrollix.features.home.FolderEmojiImage
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.text.InlineTextContent
@@ -19,29 +8,24 @@ import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLayoutResult
-import androidx.compose.ui.text.TextStyle
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mrboomdev.scrollix.DeepLinkHandler
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.features.dialog.composer.spanStyle
+import com.mrboomdev.scrollix.features.dialog.searchHighlightRanges
+import com.mrboomdev.scrollix.features.home.FolderEmojiImage
+import com.mrboomdev.scrollix.ui.components.AvatarImage
 
 private val EmojiSize = 20.sp
 private val MentionAvatarSize = 18.sp
@@ -284,7 +268,10 @@ internal fun CustomEmojiMessageText(
                 placeholderVerticalAlign = PlaceholderVerticalAlign.Center
             )
         ) {
-            AvatarImage(avatar = avatar, size = MentionAvatarSizeDp)
+            AvatarImage(
+				modifier = Modifier.size(MentionAvatarSizeDp),
+				avatar = avatar
+			)
         }
     }
 

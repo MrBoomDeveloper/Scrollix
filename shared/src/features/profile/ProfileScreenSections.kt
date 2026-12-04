@@ -1,83 +1,30 @@
 package com.mrboomdev.scrollix.features.profile
 
-import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.model.CommonGroup
-import com.mrboomdev.scrollix.data.model.Dialog
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.data.model.UserProfileDetails
-import com.mrboomdev.scrollix.data.phone.formatPhoneNumber
-import com.mrboomdev.scrollix.getPlatform
-import com.mrboomdev.scrollix.openDialer
-import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
-import com.mrboomdev.scrollix.ui.icons.block_icon
-import com.mrboomdev.scrollix.ui.icons.cake_icon
-import com.mrboomdev.scrollix.ui.icons.call_icon
-import com.mrboomdev.scrollix.ui.icons.campaign_icon
-import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
-import com.mrboomdev.scrollix.ui.icons.delete_icon
-import com.mrboomdev.scrollix.ui.icons.edit_icon
-import com.mrboomdev.scrollix.ui.icons.group_icon
-import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
-import com.mrboomdev.scrollix.ui.icons.notifications_icon
-import com.mrboomdev.scrollix.ui.icons.notifications_off_icon
-import com.mrboomdev.scrollix.ui.icons.schedule_icon
-
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalGridApi
-import androidx.compose.foundation.layout.FlowRow
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.LocalContentColor
-import androidx.compose.material3.LocalTextStyle
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
-import androidx.compose.ui.text.LinkAnnotation
-import androidx.compose.ui.text.Placeholder
-import androidx.compose.ui.text.PlaceholderVerticalAlign
-import androidx.compose.ui.text.SpanStyle
-import androidx.compose.ui.text.TextLinkStyles
-import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.*
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.text.withLink
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.phone.formatPhoneNumber
+import com.mrboomdev.scrollix.getPlatform
+import com.mrboomdev.scrollix.openDialer
+import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
+import com.mrboomdev.scrollix.ui.icons.*
 
 @Composable
 internal fun PersonalChannelCard(
@@ -137,8 +84,8 @@ internal fun PersonalChannelCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AvatarImage(
-                    avatar = channel.avatar ?: Avatar.fromName(channel.title),
-                    size = 40.dp
+					modifier = Modifier.size(40.dp),
+                    avatar = channel.avatar ?: Avatar.fromName(channel.title)
                 )
 
                 Column {
@@ -229,8 +176,8 @@ internal fun CommonGroupsSection(
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         AvatarImage(
-                            avatar = group.avatar ?: Avatar.fromName(group.title),
-                            size = 48.dp
+							modifier = Modifier.size(48.dp),
+                            avatar = group.avatar ?: Avatar.fromName(group.title)
                         )
 
                         Text(
