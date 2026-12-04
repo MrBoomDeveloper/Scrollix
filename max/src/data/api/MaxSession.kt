@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
@@ -277,13 +278,39 @@ class MaxSession(
         }
     }
 
+    override val supportsQrLogin: Boolean get() = true
+
+    /**
+     * Approves a login shown by another MAX device. AUTH_QR_APPROVE (290)
+     * takes the scanned link in `qrLink` and needs an already signed-in
+     * session; the server answers with the QR state, which the other device
+     * polls itself.
+     */
     override suspend fun confirmQrCodeAuthentication(link: String): Result<Unit> {
-        return Result.failure(
-            maxFailure(
-                "QR confirmation is not supported by the MAX client yet",
-                SessionErrorCode.Unsupported
+        val qrLink = link.trim()
+
+        if (qrLink.isEmpty()) {
+            return Result.failure(
+                maxFailure("The QR link is empty", SessionErrorCode.InvalidRequest)
             )
-        )
+        }
+
+        if (token == null) {
+            return Result.failure(maxNotSignedIn())
+        }
+
+        return try {
+            requestOnLiveConnection(
+                opcode = 290,
+                payload = buildJsonObject { put("qrLink", qrLink) }
+            )
+
+            Result.success(Unit)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception.asSessionException())
+        }
     }
 
 
@@ -372,10 +399,8 @@ class MaxSession(
             ?: return Result.failure(maxInvalidChatId())
         val payload = buildJsonObject {
             put("chatId", chatId)
-            put("messageId", messageId.toString())
+            put("messageId", messageId)
             put("text", text)
-            put("elements", JsonArray(emptyList()))
-            put("attachments", JsonArray(emptyList()))
         }
 
         return try {
@@ -399,7 +424,9 @@ class MaxSession(
 
     /**
      * Removes a chat from the account. MAX deletes the whole chat with CHAT_DELETE
-     * (54); the local list is updated even when the server already dropped it.
+     * (52); CHAT_CLEAR (54) only wipes the history and keeps the chat, so it is
+     * not used here. The local list is updated even when the server already
+     * dropped the chat.
      */
     override suspend fun deleteDialog(
         providerDialogId: String,
@@ -410,7 +437,7 @@ class MaxSession(
 
         return try {
             requestOnLiveConnection(
-                opcode = 54,
+                opcode = 52,
                 payload = buildJsonObject {
                     put("chatId", chatId)
                     put("forMe", !revoke)
@@ -451,7 +478,7 @@ class MaxSession(
                 payload = buildJsonObject {
                     put("type", "READ_MESSAGE")
                     put("chatId", chatId)
-                    newest?.let { put("messageId", it.messageId.toString()) }
+                    newest?.let { put("messageId", it.messageId) }
                     put("mark", mark)
                 }
             )
@@ -634,6 +661,13 @@ class MaxSession(
     // -------------------------------------------------------------- shared --
 
 
+    /**
+     * MAX keeps pinned chats in the local chat list of the client: the protocol
+     * exposes pinning for messages (`PINNED_MESSAGE_UPDATE`, 242) only, and
+     * folder membership (`FOLDERS_UPDATE`, 274) is not a pin. There is no
+     * request to change it, so the pin is kept locally and restored from the
+     * cached dialog list, instead of failing the action.
+     */
     override suspend fun setDialogPinned(
         providerDialogId: String,
         isPinned: Boolean,
@@ -642,31 +676,16 @@ class MaxSession(
         val chatId = providerDialogId.toLongOrNull()
             ?: return Result.failure(maxInvalidChatId())
 
-        val result = requestChatOperation(
-            chatId = chatId,
-            operation = if (isPinned) "pin" else "unpin"
-        )
+        if (isPinned) pinnedChats += chatId else pinnedChats -= chatId
 
-        if (result.isSuccess) {
-            if (isPinned) pinnedChats.add(chatId) else pinnedChats.remove(chatId)
-            emitDialogs()
-        }
-
-        return result
+        emitDialogs()
+        return Result.success(Unit)
     }
 
     override suspend fun setDialogMuted(
         providerDialogId: String,
         muted: Boolean
-    ): Result<Unit> {
-        val chatId = providerDialogId.toLongOrNull()
-            ?: return Result.failure(maxInvalidChatId())
-
-        return requestChatOperation(
-            chatId = chatId,
-            operation = if (muted) "mute" else "unmute"
-        )
-    }
+    ): Result<Unit> = Result.failure(maxUnsupported("Chat notifications"))
 
     override suspend fun setChatSubscribed(
         providerDialogId: String,
@@ -698,11 +717,15 @@ class MaxSession(
         providerDialogId: String,
         path: String,
         asPhoto: Boolean
-    ): Result<Unit> {
-        return Result.failure(
-            UnsupportedOperationException("MAX file uploads are not implemented yet")
+    ): Result<Unit> = sendFiles(
+        providerDialogId = providerDialogId,
+        attachments = listOf(
+            com.mrboomdev.scrollix.data.model.OutgoingAttachment(
+                path = path,
+                asPhoto = asPhoto
+            )
         )
-    }
+    )
 
     override suspend fun sendFiles(
         providerDialogId: String,
@@ -714,9 +737,109 @@ class MaxSession(
         scheduling: MessageScheduling?,
         sendSilently: Boolean
     ): Result<Unit> {
-        return Result.failure(
-            UnsupportedOperationException("MAX file uploads are not implemented yet")
-        )
+        val chatId = providerDialogId.toLongOrNull()
+            ?: return Result.failure(maxInvalidChatId())
+
+        if (attachments.isEmpty()) return Result.success(Unit)
+
+        // MAX has no album message: each attachment is uploaded and sent as
+        // its own message. The caption belongs to the first one, and a
+        // reply is attached to that same first message.
+        var pendingText = caption
+        var pendingReply = replyToMessageId
+
+        attachments.forEach { attachment ->
+            val bytes = withContext(Dispatchers.IO) {
+                com.mrboomdev.scrollix.data.storage.readFileBytes(attachment.path)
+            } ?: return Result.failure(
+                maxFailure("Could not read ${attachment.path}", SessionErrorCode.NotFound)
+            )
+
+            if (bytes.isEmpty()) {
+                return Result.failure(maxFailure("The attachment is empty", SessionErrorCode.InvalidRequest))
+            }
+
+            val fileName = attachment.path
+                .substringAfterLast('/')
+                .substringAfterLast('\\')
+                .ifBlank { "attachment" }
+            val extension = fileName.substringAfterLast('.', "bin").lowercase()
+            val image = sniffImage(bytes)
+            val text = pendingText
+
+            val result = when {
+                attachment.asPhoto && image != null -> sendPhotoBytes(
+                    chatId = chatId,
+                    bytes = bytes,
+                    fileName = fileName,
+                    image = image,
+                    text = text,
+                    replyToMessageId = pendingReply
+                )
+
+                looksLikeMp4(bytes) -> sendVideoBytes(
+                    chatId = chatId,
+                    bytes = bytes,
+                    width = 0,
+                    height = 0,
+                    durationSeconds = 0,
+                    text = text,
+                    replyToMessageId = pendingReply
+                )
+
+                else -> sendFileAttach(
+                    chatId = chatId,
+                    bytes = bytes,
+                    fileName = fileName,
+                    extension = extension,
+                    contentType = mimeTypeFor(extension),
+                    text = text,
+                    replyToMessageId = pendingReply
+                )
+            }
+
+            if (result.isFailure) return result
+
+            pendingText = ""
+            pendingReply = null
+        }
+
+        // A caption without a usable attachment still reaches the chat.
+        if (pendingText.isNotBlank()) {
+            sendTextWithReply(chatId, pendingText, replyToMessageId)
+                .onFailure { exception -> return Result.failure(exception) }
+        }
+
+        return Result.success(Unit)
+    }
+
+    /** Plain text send used for a caption whose attachment failed to map. */
+    private suspend fun sendTextWithReply(
+        chatId: Long,
+        text: String,
+        replyToMessageId: Long?
+    ): Result<Unit> = sendMessageImpl(
+        providerDialogId = chatId.toString(),
+        text = text,
+        replyToMessageId = replyToMessageId,
+        customEmojis = emptyList(),
+        formatting = emptyList()
+    )
+
+    /** Mime type guessed from the extension for the generic file upload. */
+    private fun mimeTypeFor(extension: String): String = when (extension) {
+        "jpg", "jpeg" -> "image/jpeg"
+        "png" -> "image/png"
+        "gif" -> "image/gif"
+        "webp" -> "image/webp"
+        "mp4" -> "video/mp4"
+        "webm" -> "video/webm"
+        "mp3" -> "audio/mpeg"
+        "ogg", "opus" -> "audio/ogg"
+        "m4a" -> "audio/mp4"
+        "pdf" -> "application/pdf"
+        "zip" -> "application/zip"
+        else -> "application/octet-stream"
     }
 
 
@@ -906,6 +1029,15 @@ class MaxSession(
 
         closed = true
         _isLoadingDialogs.value = false
+
+        // A debounced write may still be waiting; flushing it keeps the last
+        // pin and unread counters in the restored list.
+        dialogsSaveJob?.cancel()
+        dialogsSaveJob = null
+        if (_dialogs.value.isNotEmpty()) {
+            runCatching { CacheStore.saveDialogs(accountId, _dialogs.value) }
+        }
+
         closeRpc()
         scope.cancel()
         _authState.value = AuthState.Closed

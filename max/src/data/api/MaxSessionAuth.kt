@@ -397,7 +397,6 @@ internal fun MaxSession.loginPayload(token: String): JsonObject = buildJsonObjec
     put("chatsSync", 0)
     put("contactsSync", 0)
     put("presenceSync", 0)
-    put("draftsSync", 0)
 }
 
 internal fun MaxSession.handleLogin(payload: JsonElement?, token: String) {

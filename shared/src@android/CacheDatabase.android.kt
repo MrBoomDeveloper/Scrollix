@@ -17,5 +17,9 @@ internal actual fun createCacheDatabase(): ScrollixCacheDatabase {
         name = storage.absolutePath("cache/scrollix-cache.db")
     )
         .setDriver(BundledSQLiteDriver())
+        // Version 1 stored dialogs and messages as serialized payloads. The
+        // cache is rebuildable, so an upgrade drops those rows instead of
+        // reading them; future bumps must add a real migration here.
+        .fallbackToDestructiveMigrationFrom(dropAllTables = true, 1)
         .build()
 }

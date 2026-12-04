@@ -46,21 +46,63 @@ internal fun MaxSession.removeDeletedLocally(
     emitDialogs()
 }
 
+/**
+ * The chat kind MSG_SEND expects in `type` (`owb` in the MAX SDK): a dialog
+ * carries `USER`, a group `GROUP` and a channel `CHANNEL`. Unknown chats omit
+ * the field and let the server infer it from `chatId`.
+ */
+internal fun MaxSession.chatSendType(chatId: Long): String? = when (chats[chatId]?.type) {
+    "DIALOG" -> "USER"
+    "CHAT" -> "GROUP"
+    "CHANNEL" -> "CHANNEL"
+    else -> null
+}
+
 internal suspend fun MaxSession.sendAttachments(
     chatId: Long,
     text: String,
-    attaches: JsonArray
+    attaches: JsonArray,
+    replyToMessageId: Long? = null,
+    forwardedFromChatId: Long? = null,
+    forwardedMessageId: Long? = null
 ): Result<MaxMessage?> {
+    val type = chatSendType(chatId)
+
     val payload = buildJsonObject {
         put("chatId", chatId)
         put("notify", true)
+        type?.let { value -> put("type", value) }
         put(
             "message",
             buildJsonObject {
-                put("text", text)
                 put("cid", System.currentTimeMillis())
-                put("elements", JsonArray(emptyList()))
-                put("attaches", attaches)
+                put("detectShare", false)
+                put("isLive", false)
+                if (text.isNotBlank()) put("text", text)
+                type?.let { value -> put("type", value) }
+
+                if (attaches.isNotEmpty()) {
+                    put("attaches", attaches)
+                }
+
+                when {
+                    forwardedMessageId != null -> put(
+                        "link",
+                        buildJsonObject {
+                            put("type", "FORWARD")
+                            forwardedFromChatId?.let { id -> put("chatId", id) }
+                            put("messageId", forwardedMessageId)
+                        }
+                    )
+
+                    replyToMessageId != null -> put(
+                        "link",
+                        buildJsonObject {
+                            put("type", "REPLY")
+                            put("messageId", replyToMessageId)
+                        }
+                    )
+                }
             }
         )
     }
@@ -80,6 +122,23 @@ internal suspend fun MaxSession.sendAttachments(
         Result.failure(exception.asSessionException())
     }
 }
+
+/**
+ * Forwards one message natively: MSG_SEND carries a `FORWARD` link, so MAX
+ * keeps the original author, media and stickers instead of re-uploading a
+ * copy. Falls back to the caller when the server rejects the link.
+ */
+internal suspend fun MaxSession.sendForward(
+    targetChatId: Long,
+    sourceChatId: Long,
+    messageId: Long
+): Result<Unit> = sendAttachments(
+    chatId = targetChatId,
+    text = "",
+    attaches = JsonArray(emptyList()),
+    forwardedFromChatId = sourceChatId,
+    forwardedMessageId = messageId
+).map { }
 
 internal suspend fun MaxSession.forwardCopy(targetChatId: Long, message: MaxMessage): Result<Unit> {
     var failure: Throwable? = null
@@ -213,12 +272,14 @@ internal suspend fun MaxSession.sendPhotoBytes(
     bytes: ByteArray,
     fileName: String,
     image: MaxImageUpload,
-    isGif: Boolean = false
+    isGif: Boolean = false,
+    text: String = "",
+    replyToMessageId: Long? = null
 ): Result<Unit> {
     val upload = uploadPhoto(bytes, fileName, image.contentType)
         ?: return Result.failure(maxFailure("Could not upload the image to MAX", SessionErrorCode.Network))
 
-    return sendPhotoAttach(chatId, upload, isGif)
+    return sendPhotoAttach(chatId, upload, isGif, text, replyToMessageId)
 }
 
 /**
@@ -229,7 +290,9 @@ internal suspend fun MaxSession.sendPhotoBytes(
 internal suspend fun MaxSession.sendPhotoAttach(
     chatId: Long,
     upload: MaxPhotoUpload,
-    isGif: Boolean = false
+    isGif: Boolean = false,
+    text: String = "",
+    replyToMessageId: Long? = null
 ): Result<Unit> {
     val attempts = buildList {
         upload.token?.let { token ->
@@ -284,8 +347,9 @@ internal suspend fun MaxSession.sendPhotoAttach(
     for (attach in attempts) {
         val result = sendAttachments(
             chatId = chatId,
-            text = "",
-            attaches = buildJsonArray { add(attach) }
+            text = text,
+            attaches = buildJsonArray { add(attach) },
+            replyToMessageId = replyToMessageId
         ).map { }
 
         if (result.isSuccess) return result
@@ -307,7 +371,9 @@ internal suspend fun MaxSession.sendFileAttach(
     bytes: ByteArray,
     fileName: String,
     extension: String,
-    contentType: String
+    contentType: String,
+    text: String = "",
+    replyToMessageId: Long? = null
 ): Result<Unit> {
     val response = runCatching {
         requireRpc().request(
@@ -353,8 +419,9 @@ internal suspend fun MaxSession.sendFileAttach(
 
     return sendAttachments(
         chatId = chatId,
-        text = "",
-        attaches = buildJsonArray { add(attach) }
+        text = text,
+        attaches = buildJsonArray { add(attach) },
+        replyToMessageId = replyToMessageId
     ).map { }
 }
 
@@ -431,7 +498,9 @@ internal suspend fun MaxSession.sendVideoBytes(
     width: Int,
     height: Int,
     durationSeconds: Int,
-    asGif: Boolean = false
+    asGif: Boolean = false,
+    text: String = "",
+    replyToMessageId: Long? = null
 ): Result<Unit> {
     val response = runCatching {
         requireRpc().request(
@@ -488,8 +557,9 @@ internal suspend fun MaxSession.sendVideoBytes(
     for (attach in attaches) {
         val result = sendAttachments(
             chatId = chatId,
-            text = "",
-            attaches = buildJsonArray { add(attach) }
+            text = text,
+            attaches = buildJsonArray { add(attach) },
+            replyToMessageId = replyToMessageId
         ).map { }
 
         if (result.isSuccess) return result
@@ -616,45 +686,14 @@ internal suspend fun MaxSession.sendMessageImpl(providerDialogId: String, text: 
         return Result.failure(maxFailure("Message is empty", SessionErrorCode.InvalidRequest))
     }
 
-    val payload = buildJsonObject {
-        put("chatId", chatId)
-        put("notify", true)
-        put(
-            "message",
-            buildJsonObject {
-                put("text", trimmed)
-                put("cid", System.currentTimeMillis())
-                put("elements", JsonArray(emptyList()))
-                put("attaches", JsonArray(emptyList()))
-                replyToMessageId?.let { id ->
-                    // MAX replies are a `link` of type REPLY carrying the
-                    // original message id.
-                    put(
-                        "link",
-                        buildJsonObject {
-                            put("type", "REPLY")
-                            put("mid", id.toString())
-                        }
-                    )
-                }
-            }
-        )
-    }
-
-    return try {
-        val response = requestOnLiveConnection(opcode = 64, payload = payload)
-
-        val message = response?.obj("message")?.let { parseMessage(chatId, it) }
-        if (message != null && message.id != 0L) {
-            applySentMessage(chatId, message)
-        }
-
-        Result.success(Unit)
-    } catch (exception: CancellationException) {
-        throw exception
-    } catch (exception: Exception) {
-        Result.failure(exception.asSessionException())
-    }
+    // Replies are a `link` of type REPLY carrying the original message id;
+    // sendAttachments builds it the same way the MAX SDK does.
+    return sendAttachments(
+        chatId = chatId,
+        text = trimmed,
+        attaches = JsonArray(emptyList()),
+        replyToMessageId = replyToMessageId
+    ).map { }
 }
 
 internal suspend fun MaxSession.deleteMessagesImpl(
@@ -690,6 +729,9 @@ internal suspend fun MaxSession.deleteMessagesImpl(
                 put("chatId", chatId)
                 put("messageIds", JsonArray(ids))
                 put("forMe", forMe)
+                // The MAX SDK always states the item kind; without it the
+                // server refuses some delete variants.
+                put("itemType", "REGULAR")
             }
 
             val failure = try {
@@ -723,6 +765,29 @@ internal suspend fun MaxSession.forwardMessagesImpl(providerDialogId: String, me
 
     if (messageIds.isEmpty()) return Result.success(Unit)
 
+    // MSG_SEND with a FORWARD link is the real forward: MAX keeps the
+    // original author, media and stickers. Only messages the server rejects
+    // this way are re-sent as a content copy.
+    val rejected = mutableListOf<Long>()
+    var lastFailure: Throwable? = null
+
+    messageIds.forEach { messageId ->
+        val result = try {
+            sendForward(targetChatId, chatId, messageId)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception)
+        }
+
+        result.onFailure { error ->
+            rejected += messageId
+            lastFailure = error
+        }
+    }
+
+    if (rejected.isEmpty()) return Result.success(Unit)
+
     return try {
         val response = requestOnLiveConnection(
             opcode = 71,
@@ -731,7 +796,7 @@ internal suspend fun MaxSession.forwardMessagesImpl(providerDialogId: String, me
                 put(
                     "messageIds",
                     buildJsonArray {
-                        messageIds.forEach { id -> add(JsonPrimitive(id.toString())) }
+                        rejected.forEach { id -> add(JsonPrimitive(id)) }
                     }
                 )
             }
@@ -743,7 +808,12 @@ internal suspend fun MaxSession.forwardMessagesImpl(providerDialogId: String, me
             .sortedBy { it.time }
 
         if (messages.isEmpty()) {
-            return Result.failure(maxFailure("The forwarded message could not be loaded", SessionErrorCode.NotFound))
+            return Result.failure(
+                lastFailure ?: maxFailure(
+                    "The forwarded message could not be loaded",
+                    SessionErrorCode.NotFound
+                )
+            )
         }
 
         var failure: Throwable? = null
@@ -831,7 +901,7 @@ internal suspend fun MaxSession.votePollImpl(providerDialogId: String, messageId
             opcode = 304,
             payload = buildJsonObject {
                 put("chatId", chatId)
-                put("messageId", messageId.toString())
+                put("messageId", messageId)
                 put("pollId", pollId)
                 put("answersIds", buildJsonArray { answers.forEach { add(JsonPrimitive(it)) } })
             }
@@ -856,7 +926,7 @@ internal suspend fun MaxSession.stopLiveLocationImpl(providerDialogId: String, m
             opcode = 124,
             payload = buildJsonObject {
                 put("chatId", chatId)
-                put("messageId", messageId.toString())
+                put("messageId", messageId)
             }
         )
 
@@ -885,13 +955,17 @@ internal suspend fun MaxSession.setMessagePinnedImpl(providerDialogId: String, m
         ?: return Result.failure(maxInvalidChatId())
 
     return try {
-        // MAX pins through CHAT_SETTINGS (55): an id pins, an empty string
-        // clears the pin.
+        // PINNED_MESSAGE_UPDATE (242): `action` is 0 = PINNED, 1 = UNPINNED
+        // and 2 = UNPINNED_ALL in the MAX SDK's `mte` enum. CHAT_UPDATE (55)
+        // only carries chat settings and `pinMessageId` there is the chat's
+        // pinned-message field, which clears instead of pinning.
         requestOnLiveConnection(
-            opcode = 55,
+            opcode = 242,
             payload = buildJsonObject {
                 put("chatId", chatId)
-                put("pinMessageId", if (isPinned) messageId.toString() else "")
+                put("action", if (isPinned) 0 else 1)
+                put("messageIds", buildJsonArray { add(JsonPrimitive(messageId)) })
+                put("notify", true)
             }
         )
 

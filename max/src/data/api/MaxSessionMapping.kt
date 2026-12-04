@@ -9,6 +9,8 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import com.mrboomdev.scrollix.data.max.network.maxInvalidChatId
@@ -220,7 +222,10 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
     val forwards = link?.string("chatName")
     // Replies are a link of type REPLY carrying the original message id.
     val reply = rawLink?.takeIf { it.string("type") == "REPLY" }?.let { value ->
-        val replyId = value.long("mid")
+        // The MAX SDK writes the reply target as `messageId`; older
+        // builds used `mid`, so both are accepted.
+        val replyId = value.long("messageId")
+            ?: value.long("mid")
             ?: value.obj("message")?.long("id")
             ?: return@let null
 
@@ -629,8 +634,11 @@ internal suspend fun MaxSession.loadSharedMediaImpl(providerDialogId: String, ki
         ?: return Result.failure(maxInvalidChatId())
     val active = rpc ?: return Result.failure(maxNotConnected())
 
-    val type = when (kind) {
-        SharedMediaKind.Photo -> "IMAGE"
+    // CHAT_MEDIA (51) takes an `attachTypes` array, an optional `messageId`
+    // anchor and the `backward` page size (see the MAX SDK's
+    // `ChatMediaRequest`). `type`/`count` are not fields of this request.
+    val attachType = when (kind) {
+        SharedMediaKind.Photo -> "PHOTO"
         SharedMediaKind.Video -> "VIDEO"
         SharedMediaKind.Animation -> "VIDEO"
         SharedMediaKind.Voice -> "AUDIO"
@@ -643,8 +651,9 @@ internal suspend fun MaxSession.loadSharedMediaImpl(providerDialogId: String, ki
             opcode = 51,
             payload = buildJsonObject {
                 put("chatId", chatId)
-                put("type", type)
-                put("count", limit)
+                put("messageId", fromMessageId.takeIf { it != 0L })
+                put("attachTypes", buildJsonArray { add(JsonPrimitive(attachType)) })
+                put("backward", limit.coerceIn(1, 100))
             }
         )
 

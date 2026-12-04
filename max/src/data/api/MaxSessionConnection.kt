@@ -124,7 +124,12 @@ internal suspend fun MaxSession.startImpl() {
         runCatching { CacheStore.loadDialogs(accountId) }
             .getOrNull()
             ?.takeIf { cached -> cached.isNotEmpty() && _dialogs.value.isEmpty() }
-            ?.let { cached -> _dialogs.value = cached }
+            ?.let { cached ->
+                _dialogs.value = cached
+                cached.filter { dialog -> dialog.isPinned }.forEach { dialog ->
+                    dialog.providerDialogId.toLongOrNull()?.let(pinnedChats::add)
+                }
+            }
 
         // A watchdog keeps the login screen from sitting on "Connecting"
         // forever when the transport stops answering.

@@ -1,8 +1,10 @@
 package com.mrboomdev.scrollix.data.storage
 
 import com.mrboomdev.scrollix.data.cache.CacheDatabaseProvider
-import com.mrboomdev.scrollix.data.cache.CachedDialogsEntity
-import com.mrboomdev.scrollix.data.cache.CachedMessagesEntity
+import com.mrboomdev.scrollix.data.cache.dialogsFromRows
+import com.mrboomdev.scrollix.data.cache.messagesFromRows
+import com.mrboomdev.scrollix.data.cache.toDialogsBundle
+import com.mrboomdev.scrollix.data.cache.toMessagesBundle
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.MessageMedia
@@ -12,8 +14,6 @@ import com.mrboomdev.scrollix.features.home.key
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
-import kotlinx.serialization.builtins.ListSerializer
-import kotlinx.serialization.json.Json
 
 /**
  * Cache of the data that should be on screen right after a restart, before
@@ -66,23 +66,25 @@ object CacheStore {
     private val recentMedia = LinkedHashMap<String, Long>()
     private val recentMediaLock = Any()
 
-    private val json = Json {
-        ignoreUnknownKeys = true
-    }
-
     private val storage by lazy { createPlatformStorage() }
     private val dao get() = CacheDatabaseProvider.database.cacheDao()
 
     suspend fun loadDialogs(accountId: String): List<Dialog> {
         return try {
-            val payload = dao.dialogs(accountId) ?: return emptyList()
+            val rows = dao.dialogs(accountId)
+            if (rows.isEmpty()) return emptyList()
 
-            json.decodeFromString(ListSerializer(Dialog.serializer()), payload)
+            dialogsFromRows(
+                rows = rows,
+                folderIds = dao.dialogFolderIds(accountId),
+                folderPositions = dao.dialogFolderPositions(accountId),
+                wallpaperColors = dao.dialogWallpaperColors(accountId)
+            )
         } catch (exception: Exception) {
             // A row written by an older build can be unreadable. Drop it so the
             // next save replaces it instead of failing on every startup.
             println("Dropping unreadable dialog cache: ${exception.message}")
-            runCatching { dao.deleteDialogs(accountId) }
+            runCatching { deleteDialogRows(accountId) }
             emptyList()
         }
     }
@@ -95,20 +97,17 @@ object CacheStore {
             // row so the whole list (avatar, title, preview, time, unread
             // count) can be drawn on the next launch before any provider has
             // connected.
-            val cached = dialogs.map { dialog ->
-                dialog.copy(typingText = null)
-            }
+            val bundle = dialogs
+                .map { dialog -> dialog.copy(typingText = null) }
+                .toDialogsBundle()
 
-            dao.putDialogs(
-                CachedDialogsEntity(
-                    accountId = accountId,
-                    payload = json.encodeToString(
-                        ListSerializer(Dialog.serializer()),
-                        cached
-                    ),
-                    updatedAt = currentTimeMillis()
-                )
-            )
+            // Child tables have no foreign keys, so the old rows are removed
+            // before the new ones replace them.
+            deleteDialogRows(accountId)
+            dao.putDialogs(bundle.dialogs)
+            dao.putDialogFolderIds(bundle.folderIds)
+            dao.putDialogFolderPositions(bundle.folderPositions)
+            dao.putDialogWallpaperColors(bundle.wallpaperColors)
         }.onFailure { exception ->
             println("Failed to cache dialogs: ${exception.message}")
         }
@@ -120,9 +119,7 @@ object CacheStore {
         limit: Int = MaxCachedMessages
     ): List<ChatMessage> {
         return try {
-            val payload = dao.messages(accountId, providerDialogId) ?: return emptyList()
-
-            json.decodeFromString(ListSerializer(ChatMessage.serializer()), payload)
+            loadMessageRows(accountId, providerDialogId)
                 .filter { message -> message.sendState == MessageSendState.Sent }
                 .takeLast(limit)
                 .map { message -> migrateCachedMessage(message) }
@@ -132,14 +129,14 @@ object CacheStore {
                 .filterNot { message -> message.isUnsupportedPlaceholder() }
         } catch (exception: Exception) {
             println("Dropping unreadable message cache: ${exception.message}")
-            runCatching { dao.deleteMessages(accountId, providerDialogId) }
+            runCatching { deleteChatRows(accountId, providerDialogId) }
             emptyList()
         }
     }
 
     /** Drops the cached window of a chat that was deleted or left. */
     suspend fun deleteMessages(accountId: String, providerDialogId: String) {
-        runCatching { dao.deleteMessages(accountId, providerDialogId) }
+        runCatching { deleteChatRows(accountId, providerDialogId) }
     }
 
     suspend fun saveMessages(
@@ -164,17 +161,35 @@ object CacheStore {
                     )
                 }
 
-            dao.putMessages(
-                CachedMessagesEntity(
-                    accountId = accountId,
-                    providerDialogId = providerDialogId,
-                    payload = json.encodeToString(
-                        ListSerializer(ChatMessage.serializer()),
-                        cached
-                    ),
-                    updatedAt = currentTimeMillis()
-                )
-            )
+            val bundle = cached.toMessagesBundle()
+
+            deleteChatRows(accountId, providerDialogId)
+            dao.putMessages(bundle.messages)
+            dao.putMessageIds(bundle.messageIds)
+            dao.putMedia(bundle.media)
+            dao.putMediaQualities(bundle.mediaQualities)
+            dao.putCustomEmojis(bundle.customEmojis)
+            dao.putTextFormats(bundle.textFormats)
+            dao.putPolls(bundle.polls)
+            dao.putPollOptions(bundle.pollOptions)
+            dao.putPollCorrectOptions(bundle.pollCorrectOptions)
+            dao.putChecklists(bundle.checklists)
+            dao.putChecklistTasks(bundle.checklistTasks)
+            dao.putGifts(bundle.gifts)
+            dao.putInvoices(bundle.invoices)
+            dao.putSchedulings(bundle.schedulings)
+            dao.putRichBlocks(bundle.richBlocks)
+            dao.putRichSpans(bundle.richSpans)
+            dao.putLinkPreviews(bundle.linkPreviews)
+            dao.putLocations(bundle.locations)
+            dao.putReplies(bundle.replies)
+            dao.putButtons(bundle.buttons)
+            dao.putReplyKeyboards(bundle.replyKeyboards)
+            dao.putReplyKeyboardButtons(bundle.replyKeyboardButtons)
+            dao.putReactions(bundle.reactions)
+            dao.putReactionIds(bundle.reactionIds)
+            dao.putReactionAvatars(bundle.reactionAvatars)
+            dao.putReactionReactors(bundle.reactionReactors)
 
             if (keepMediaKey(accountId, providerDialogId) in
                 AppSettingsStore.state.value.keepMediaDialogIds
@@ -284,7 +299,14 @@ object CacheStore {
             }
 
             protectedMedia.update { current -> current - paths }
-            dao.deleteMessages(accountId, providerDialogId)
+
+            // A cleared chat's files are gone; keeping them in the recent
+            // list would protect paths that no longer exist forever.
+            synchronized(recentMediaLock) {
+                recentMedia.keys.removeAll { path -> path in paths }
+            }
+
+            deleteChatRows(accountId, providerDialogId)
         }
     }
 
@@ -348,16 +370,16 @@ object CacheStore {
     suspend fun clear(category: Category) {
         runCatching {
             when (category) {
-                Category.Dialogs -> dao.clearDialogs()
-                Category.Messages -> dao.clearMessages()
+                Category.Dialogs -> clearDialogTables()
+                Category.Messages -> clearMessageTables()
                 Category.Media -> storage.delete(MediaDirectory)
             }
         }
     }
 
     suspend fun clearAll() {
-        runCatching { dao.clearDialogs() }
-        runCatching { dao.clearMessages() }
+        runCatching { clearDialogTables() }
+        runCatching { clearMessageTables() }
         runCatching { storage.delete(MediaDirectory) }
     }
 
@@ -381,8 +403,8 @@ object CacheStore {
 
     /** Drops everything cached for an account that is being removed. */
     suspend fun clearAccount(accountId: String) {
-        runCatching { dao.deleteDialogs(accountId) }
-        runCatching { dao.deleteMessages(accountId) }
+        runCatching { deleteDialogRows(accountId) }
+        runCatching { deleteAccountMessageRows(accountId) }
         runCatching { storage.delete("$MediaDirectory/${safeName(accountId)}") }
 
         val accountPrefix = "${safeName(accountId)}/"
@@ -415,6 +437,144 @@ object CacheStore {
             }
             recentMedia.keys.toSet()
         }
+    }
+
+    private suspend fun loadMessageRows(
+        accountId: String,
+        providerDialogId: String
+    ): List<ChatMessage> {
+        val rows = dao.messages(accountId, providerDialogId)
+        if (rows.isEmpty()) return emptyList()
+
+        return messagesFromRows(
+            rows = rows,
+            messageIds = dao.messageIds(accountId, providerDialogId),
+            media = dao.media(accountId, providerDialogId),
+            qualities = dao.mediaQualities(accountId, providerDialogId),
+            emojis = dao.customEmojis(accountId, providerDialogId),
+            formats = dao.textFormats(accountId, providerDialogId),
+            polls = dao.polls(accountId, providerDialogId),
+            pollOptions = dao.pollOptions(accountId, providerDialogId),
+            correctOptions = dao.pollCorrectOptions(accountId, providerDialogId),
+            checklists = dao.checklists(accountId, providerDialogId),
+            tasks = dao.checklistTasks(accountId, providerDialogId),
+            gifts = dao.gifts(accountId, providerDialogId),
+            invoices = dao.invoices(accountId, providerDialogId),
+            schedulings = dao.schedulings(accountId, providerDialogId),
+            blocks = dao.richBlocks(accountId, providerDialogId),
+            spans = dao.richSpans(accountId, providerDialogId),
+            previews = dao.linkPreviews(accountId, providerDialogId),
+            locations = dao.locations(accountId, providerDialogId),
+            replies = dao.replies(accountId, providerDialogId),
+            buttons = dao.buttons(accountId, providerDialogId),
+            replyKeyboards = dao.replyKeyboards(accountId, providerDialogId),
+            replyKeyboardButtons = dao.replyKeyboardButtons(accountId, providerDialogId),
+            reactions = dao.reactions(accountId, providerDialogId),
+            reactionIds = dao.reactionIds(accountId, providerDialogId),
+            reactionAvatars = dao.reactionAvatars(accountId, providerDialogId),
+            reactionReactors = dao.reactionReactors(accountId, providerDialogId)
+        )
+    }
+
+    private suspend fun deleteDialogRows(accountId: String) {
+        dao.deleteDialogs(accountId)
+        dao.deleteDialogFolderIds(accountId)
+        dao.deleteDialogFolderPositions(accountId)
+        dao.deleteDialogWallpaperColors(accountId)
+    }
+
+    private suspend fun deleteChatRows(accountId: String, providerDialogId: String) {
+        dao.deleteMessages(accountId, providerDialogId)
+        dao.deleteMessageIds(accountId, providerDialogId)
+        dao.deleteMedia(accountId, providerDialogId)
+        dao.deleteMediaQualities(accountId, providerDialogId)
+        dao.deleteCustomEmojis(accountId, providerDialogId)
+        dao.deleteTextFormats(accountId, providerDialogId)
+        dao.deletePolls(accountId, providerDialogId)
+        dao.deletePollOptions(accountId, providerDialogId)
+        dao.deletePollCorrectOptions(accountId, providerDialogId)
+        dao.deleteChecklists(accountId, providerDialogId)
+        dao.deleteChecklistTasks(accountId, providerDialogId)
+        dao.deleteGifts(accountId, providerDialogId)
+        dao.deleteInvoices(accountId, providerDialogId)
+        dao.deleteSchedulings(accountId, providerDialogId)
+        dao.deleteRichBlocks(accountId, providerDialogId)
+        dao.deleteRichSpans(accountId, providerDialogId)
+        dao.deleteLinkPreviews(accountId, providerDialogId)
+        dao.deleteLocations(accountId, providerDialogId)
+        dao.deleteReplies(accountId, providerDialogId)
+        dao.deleteButtons(accountId, providerDialogId)
+        dao.deleteReplyKeyboards(accountId, providerDialogId)
+        dao.deleteReplyKeyboardButtons(accountId, providerDialogId)
+        dao.deleteReactions(accountId, providerDialogId)
+        dao.deleteReactionIds(accountId, providerDialogId)
+        dao.deleteReactionAvatars(accountId, providerDialogId)
+        dao.deleteReactionReactors(accountId, providerDialogId)
+    }
+
+    private suspend fun deleteAccountMessageRows(accountId: String) {
+        dao.deleteMessages(accountId)
+        dao.deleteMessageIdsByAccount(accountId)
+        dao.deleteMediaByAccount(accountId)
+        dao.deleteMediaQualitiesByAccount(accountId)
+        dao.deleteCustomEmojisByAccount(accountId)
+        dao.deleteTextFormatsByAccount(accountId)
+        dao.deletePollsByAccount(accountId)
+        dao.deletePollOptionsByAccount(accountId)
+        dao.deletePollCorrectOptionsByAccount(accountId)
+        dao.deleteChecklistsByAccount(accountId)
+        dao.deleteChecklistTasksByAccount(accountId)
+        dao.deleteGiftsByAccount(accountId)
+        dao.deleteInvoicesByAccount(accountId)
+        dao.deleteSchedulingsByAccount(accountId)
+        dao.deleteRichBlocksByAccount(accountId)
+        dao.deleteRichSpansByAccount(accountId)
+        dao.deleteLinkPreviewsByAccount(accountId)
+        dao.deleteLocationsByAccount(accountId)
+        dao.deleteRepliesByAccount(accountId)
+        dao.deleteButtonsByAccount(accountId)
+        dao.deleteReplyKeyboardsByAccount(accountId)
+        dao.deleteReplyKeyboardButtonsByAccount(accountId)
+        dao.deleteReactionsByAccount(accountId)
+        dao.deleteReactionIdsByAccount(accountId)
+        dao.deleteReactionAvatarsByAccount(accountId)
+        dao.deleteReactionReactorsByAccount(accountId)
+    }
+
+    private suspend fun clearDialogTables() {
+        dao.clearDialogs()
+        dao.clearDialogFolderIds()
+        dao.clearDialogFolderPositions()
+        dao.clearDialogWallpaperColors()
+    }
+
+    private suspend fun clearMessageTables() {
+        dao.clearMessages()
+        dao.clearMessageIds()
+        dao.clearMedia()
+        dao.clearMediaQualities()
+        dao.clearCustomEmojis()
+        dao.clearTextFormats()
+        dao.clearPolls()
+        dao.clearPollOptions()
+        dao.clearPollCorrectOptions()
+        dao.clearChecklists()
+        dao.clearChecklistTasks()
+        dao.clearGifts()
+        dao.clearInvoices()
+        dao.clearSchedulings()
+        dao.clearRichBlocks()
+        dao.clearRichSpans()
+        dao.clearLinkPreviews()
+        dao.clearLocations()
+        dao.clearReplies()
+        dao.clearButtons()
+        dao.clearReplyKeyboards()
+        dao.clearReplyKeyboardButtons()
+        dao.clearReactions()
+        dao.clearReactionIds()
+        dao.clearReactionAvatars()
+        dao.clearReactionReactors()
     }
 
     private fun mediaPath(accountId: String, remoteUniqueId: String): String {

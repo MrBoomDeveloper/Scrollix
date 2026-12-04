@@ -1,0 +1,2428 @@
+{
+  "formatVersion": 1,
+  "database": {
+    "version": 2,
+    "identityHash": "36c79fd6d4d3689a27a9161467571db0",
+    "entities": [
+      {
+        "tableName": "cached_dialogs",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `providerId` TEXT NOT NULL, `identityProviderId` TEXT NOT NULL, `identityRemoteId` TEXT NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `isVerified` INTEGER NOT NULL, `hasMainWebApp` INTEGER NOT NULL, `isForum` INTEGER NOT NULL, `statusText` TEXT, `phoneNumber` TEXT, `emojiStatusId` INTEGER, `preview` TEXT NOT NULL, `draftText` TEXT NOT NULL, `lastMessageIsOutgoing` INTEGER NOT NULL, `lastMessageIsRead` INTEGER NOT NULL, `timestamp` INTEGER NOT NULL, `unreadCount` INTEGER NOT NULL, `unreadMentionCount` INTEGER NOT NULL, `unreadReactionCount` INTEGER NOT NULL, `memberCount` INTEGER, `role` TEXT, `canManageChat` INTEGER NOT NULL, `isPublic` INTEGER NOT NULL, `username` TEXT, `slowModeSeconds` INTEGER NOT NULL, `messageAutoDeleteTime` INTEGER NOT NULL, `pendingJoinRequestCount` INTEGER NOT NULL, `canBeDeletedForAllUsers` INTEGER NOT NULL, `pinnedMessageId` INTEGER, `canSendMessages` INTEGER NOT NULL, `canPinMessages` INTEGER NOT NULL, `canDeleteMessages` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, `isMarkedAsUnread` INTEGER NOT NULL, `isSavedMessages` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `avatarInitials` TEXT, `avatarColorSeed` INTEGER, `avatarUrl` TEXT, `avatarImage` BLOB, `hasWallpaper` INTEGER NOT NULL, `wallpaperFileId` INTEGER, `wallpaperFileUniqueId` TEXT, `wallpaperThumbnailFileId` INTEGER, `wallpaperThumbnailUniqueId` TEXT, `wallpaperGradientAngle` INTEGER NOT NULL, `wallpaperIsPattern` INTEGER NOT NULL, `wallpaperIntensity` INTEGER NOT NULL, `wallpaperDarkThemeDimming` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "providerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "identityProviderId",
+            "columnName": "identityProviderId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "identityRemoteId",
+            "columnName": "identityRemoteId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isVerified",
+            "columnName": "isVerified",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "hasMainWebApp",
+            "columnName": "hasMainWebApp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isForum",
+            "columnName": "isForum",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "statusText",
+            "columnName": "statusText",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "phoneNumber",
+            "columnName": "phoneNumber",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "emojiStatusId",
+            "columnName": "emojiStatusId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "preview",
+            "columnName": "preview",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "draftText",
+            "columnName": "draftText",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastMessageIsOutgoing",
+            "columnName": "lastMessageIsOutgoing",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lastMessageIsRead",
+            "columnName": "lastMessageIsRead",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unreadCount",
+            "columnName": "unreadCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unreadMentionCount",
+            "columnName": "unreadMentionCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "unreadReactionCount",
+            "columnName": "unreadReactionCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "memberCount",
+            "columnName": "memberCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "canManageChat",
+            "columnName": "canManageChat",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPublic",
+            "columnName": "isPublic",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "username",
+            "columnName": "username",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "slowModeSeconds",
+            "columnName": "slowModeSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageAutoDeleteTime",
+            "columnName": "messageAutoDeleteTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pendingJoinRequestCount",
+            "columnName": "pendingJoinRequestCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canBeDeletedForAllUsers",
+            "columnName": "canBeDeletedForAllUsers",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pinnedMessageId",
+            "columnName": "pinnedMessageId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "canSendMessages",
+            "columnName": "canSendMessages",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canPinMessages",
+            "columnName": "canPinMessages",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canDeleteMessages",
+            "columnName": "canDeleteMessages",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPinned",
+            "columnName": "isPinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isMarkedAsUnread",
+            "columnName": "isMarkedAsUnread",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSavedMessages",
+            "columnName": "isSavedMessages",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "avatarInitials",
+            "columnName": "avatarInitials",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "avatarColorSeed",
+            "columnName": "avatarColorSeed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "avatarUrl",
+            "columnName": "avatarUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "avatarImage",
+            "columnName": "avatarImage",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "hasWallpaper",
+            "columnName": "hasWallpaper",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wallpaperFileId",
+            "columnName": "wallpaperFileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "wallpaperFileUniqueId",
+            "columnName": "wallpaperFileUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wallpaperThumbnailFileId",
+            "columnName": "wallpaperThumbnailFileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "wallpaperThumbnailUniqueId",
+            "columnName": "wallpaperThumbnailUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "wallpaperGradientAngle",
+            "columnName": "wallpaperGradientAngle",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wallpaperIsPattern",
+            "columnName": "wallpaperIsPattern",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wallpaperIntensity",
+            "columnName": "wallpaperIntensity",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "wallpaperDarkThemeDimming",
+            "columnName": "wallpaperDarkThemeDimming",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_dialog_folder_ids",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `folderId` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `folderId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folderId",
+            "columnName": "folderId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "folderId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_dialog_folder_positions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `folderId` INTEGER NOT NULL, `sortOrder` INTEGER NOT NULL, `isPinned` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `folderId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "folderId",
+            "columnName": "folderId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sortOrder",
+            "columnName": "sortOrder",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPinned",
+            "columnName": "isPinned",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "folderId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_dialog_wallpaper_colors",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `position` INTEGER NOT NULL, `color` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "color",
+            "columnName": "color",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_messages",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `providerId` TEXT NOT NULL, `senderName` TEXT, `senderEmojiStatusId` INTEGER, `senderId` INTEGER NOT NULL, `senderAvatarInitials` TEXT, `senderAvatarColorSeed` INTEGER, `senderAvatarUrl` TEXT, `senderAvatarImage` BLOB, `forwardedFromName` TEXT, `forwardedFromDialogId` TEXT, `forwardedAvatarInitials` TEXT, `forwardedAvatarColorSeed` INTEGER, `forwardedAvatarUrl` TEXT, `forwardedAvatarImage` BLOB, `text` TEXT NOT NULL, `timestamp` INTEGER NOT NULL, `editDate` INTEGER NOT NULL, `autoDeleteAt` INTEGER NOT NULL, `isOutgoing` INTEGER NOT NULL, `isService` INTEGER NOT NULL, `mediaAlbumId` INTEGER, `messageThreadId` INTEGER NOT NULL, `replyCount` INTEGER NOT NULL, `commentsCount` INTEGER, `canOpenComments` INTEGER NOT NULL, `viewCount` INTEGER NOT NULL, `shareCount` INTEGER NOT NULL, `canBeDeleted` INTEGER NOT NULL, `canBeDeletedForEveryone` INTEGER NOT NULL, `canBeForwarded` INTEGER NOT NULL, `sendState` TEXT NOT NULL, `uploadProgress` REAL, `isRead` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerId",
+            "columnName": "providerId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderName",
+            "columnName": "senderName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "senderEmojiStatusId",
+            "columnName": "senderEmojiStatusId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "senderId",
+            "columnName": "senderId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderAvatarInitials",
+            "columnName": "senderAvatarInitials",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "senderAvatarColorSeed",
+            "columnName": "senderAvatarColorSeed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "senderAvatarUrl",
+            "columnName": "senderAvatarUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "senderAvatarImage",
+            "columnName": "senderAvatarImage",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "forwardedFromName",
+            "columnName": "forwardedFromName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "forwardedFromDialogId",
+            "columnName": "forwardedFromDialogId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "forwardedAvatarInitials",
+            "columnName": "forwardedAvatarInitials",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "forwardedAvatarColorSeed",
+            "columnName": "forwardedAvatarColorSeed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "forwardedAvatarUrl",
+            "columnName": "forwardedAvatarUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "forwardedAvatarImage",
+            "columnName": "forwardedAvatarImage",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "timestamp",
+            "columnName": "timestamp",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "editDate",
+            "columnName": "editDate",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "autoDeleteAt",
+            "columnName": "autoDeleteAt",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOutgoing",
+            "columnName": "isOutgoing",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isService",
+            "columnName": "isService",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaAlbumId",
+            "columnName": "mediaAlbumId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "messageThreadId",
+            "columnName": "messageThreadId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "replyCount",
+            "columnName": "replyCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "commentsCount",
+            "columnName": "commentsCount",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "canOpenComments",
+            "columnName": "canOpenComments",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "viewCount",
+            "columnName": "viewCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "shareCount",
+            "columnName": "shareCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canBeDeleted",
+            "columnName": "canBeDeleted",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canBeDeletedForEveryone",
+            "columnName": "canBeDeletedForEveryone",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canBeForwarded",
+            "columnName": "canBeForwarded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sendState",
+            "columnName": "sendState",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "uploadProgress",
+            "columnName": "uploadProgress",
+            "affinity": "REAL"
+          },
+          {
+            "fieldPath": "isRead",
+            "columnName": "isRead",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_ids",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_media",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `role` TEXT NOT NULL, `ownerPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `kind` TEXT NOT NULL, `previewFileId` INTEGER, `previewUniqueId` TEXT, `fileId` INTEGER, `fileUniqueId` TEXT, `stickerUniqueId` TEXT, `fileName` TEXT, `mimeType` TEXT, `size` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `minithumbnail` BLOB, `durationSeconds` INTEGER NOT NULL, `waveform` BLOB, `stickerFileId` INTEGER, `stickerFormat` TEXT NOT NULL, `stickerSetId` INTEGER, `stickerId` INTEGER, `stickerEmoji` TEXT, `needsRepainting` INTEGER NOT NULL, `lottieUrl` TEXT, `isSpoiler` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `role`, `ownerPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerPosition",
+            "columnName": "ownerPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "previewFileId",
+            "columnName": "previewFileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "previewUniqueId",
+            "columnName": "previewUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fileId",
+            "columnName": "fileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fileUniqueId",
+            "columnName": "fileUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "stickerUniqueId",
+            "columnName": "stickerUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "fileName",
+            "columnName": "fileName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "mimeType",
+            "columnName": "mimeType",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "size",
+            "columnName": "size",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "height",
+            "columnName": "height",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "minithumbnail",
+            "columnName": "minithumbnail",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "durationSeconds",
+            "columnName": "durationSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "waveform",
+            "columnName": "waveform",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "stickerFileId",
+            "columnName": "stickerFileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "stickerFormat",
+            "columnName": "stickerFormat",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "stickerSetId",
+            "columnName": "stickerSetId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "stickerId",
+            "columnName": "stickerId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "stickerEmoji",
+            "columnName": "stickerEmoji",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "needsRepainting",
+            "columnName": "needsRepainting",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "lottieUrl",
+            "columnName": "lottieUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "isSpoiler",
+            "columnName": "isSpoiler",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "role",
+            "ownerPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_media_qualities",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `role` TEXT NOT NULL, `ownerPosition` INTEGER NOT NULL, `mediaPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `width` INTEGER NOT NULL, `height` INTEGER NOT NULL, `codec` TEXT NOT NULL, `fileId` INTEGER, `fileUniqueId` TEXT, `size` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `role`, `ownerPosition`, `mediaPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "role",
+            "columnName": "role",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerPosition",
+            "columnName": "ownerPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "mediaPosition",
+            "columnName": "mediaPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "width",
+            "columnName": "width",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "height",
+            "columnName": "height",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "codec",
+            "columnName": "codec",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "fileId",
+            "columnName": "fileId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "fileUniqueId",
+            "columnName": "fileUniqueId",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "size",
+            "columnName": "size",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "role",
+            "ownerPosition",
+            "mediaPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_custom_emojis",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `ownerKind` TEXT NOT NULL, `ownerPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `emojiId` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `ownerKind`, `ownerPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerKind",
+            "columnName": "ownerKind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "ownerPosition",
+            "columnName": "ownerPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start",
+            "columnName": "start",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end",
+            "columnName": "end",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emojiId",
+            "columnName": "emojiId",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "ownerKind",
+            "ownerPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_text_formats",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `bold` INTEGER NOT NULL, `italic` INTEGER NOT NULL, `monospace` INTEGER NOT NULL, `underline` INTEGER NOT NULL, `strikethrough` INTEGER NOT NULL, `spoiler` INTEGER NOT NULL, `block` TEXT, `url` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start",
+            "columnName": "start",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end",
+            "columnName": "end",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "bold",
+            "columnName": "bold",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "italic",
+            "columnName": "italic",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "monospace",
+            "columnName": "monospace",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "underline",
+            "columnName": "underline",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "strikethrough",
+            "columnName": "strikethrough",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "spoiler",
+            "columnName": "spoiler",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "block",
+            "columnName": "block",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_polls",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `pollId` INTEGER NOT NULL, `question` TEXT NOT NULL, `totalVoterCount` INTEGER NOT NULL, `isClosed` INTEGER NOT NULL, `isAnonymous` INTEGER NOT NULL, `allowsMultipleAnswers` INTEGER NOT NULL, `allowsRevoting` INTEGER NOT NULL, `canSeeResults` INTEGER NOT NULL, `isQuiz` INTEGER NOT NULL, `explanation` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "pollId",
+            "columnName": "pollId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "question",
+            "columnName": "question",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalVoterCount",
+            "columnName": "totalVoterCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isClosed",
+            "columnName": "isClosed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isAnonymous",
+            "columnName": "isAnonymous",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "allowsMultipleAnswers",
+            "columnName": "allowsMultipleAnswers",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "allowsRevoting",
+            "columnName": "allowsRevoting",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canSeeResults",
+            "columnName": "canSeeResults",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isQuiz",
+            "columnName": "isQuiz",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "explanation",
+            "columnName": "explanation",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_poll_options",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `optionId` TEXT NOT NULL, `text` TEXT NOT NULL, `voterCount` INTEGER NOT NULL, `votePercentage` INTEGER NOT NULL, `isChosen` INTEGER NOT NULL, `isBeingChosen` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "optionId",
+            "columnName": "optionId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "voterCount",
+            "columnName": "voterCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "votePercentage",
+            "columnName": "votePercentage",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isChosen",
+            "columnName": "isChosen",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBeingChosen",
+            "columnName": "isBeingChosen",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_poll_correct_options",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_checklists",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `title` TEXT NOT NULL, `canMarkTasksAsDone` INTEGER NOT NULL, `canAddTasks` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canMarkTasksAsDone",
+            "columnName": "canMarkTasksAsDone",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "canAddTasks",
+            "columnName": "canAddTasks",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_checklist_tasks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `taskId` INTEGER NOT NULL, `text` TEXT NOT NULL, `isDone` INTEGER NOT NULL, `completedById` INTEGER, `completedByName` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "taskId",
+            "columnName": "taskId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isDone",
+            "columnName": "isDone",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "completedById",
+            "columnName": "completedById",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "completedByName",
+            "columnName": "completedByName",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_gifts",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `title` TEXT NOT NULL, `subtitle` TEXT NOT NULL, `starCount` INTEGER NOT NULL, `isUpgraded` INTEGER NOT NULL, `isRefunded` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "subtitle",
+            "columnName": "subtitle",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "starCount",
+            "columnName": "starCount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isUpgraded",
+            "columnName": "isUpgraded",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isRefunded",
+            "columnName": "isRefunded",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_invoices",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `currency` TEXT NOT NULL, `totalAmount` INTEGER NOT NULL, `isTest` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "currency",
+            "columnName": "currency",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "totalAmount",
+            "columnName": "totalAmount",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isTest",
+            "columnName": "isTest",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_scheduling",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `kind` TEXT NOT NULL, `sendDateMillis` INTEGER, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "sendDateMillis",
+            "columnName": "sendDateMillis",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_rich_blocks",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `type` TEXT NOT NULL, `text` TEXT, `style` TEXT, `bullet` TEXT, `caption` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "type",
+            "columnName": "type",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "style",
+            "columnName": "style",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "bullet",
+            "columnName": "bullet",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "caption",
+            "columnName": "caption",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_rich_spans",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `blockPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `start` INTEGER NOT NULL, `end` INTEGER NOT NULL, `isBold` INTEGER NOT NULL, `isItalic` INTEGER NOT NULL, `isUnderlined` INTEGER NOT NULL, `isStrikethrough` INTEGER NOT NULL, `isMonospace` INTEGER NOT NULL, `isSpoiler` INTEGER NOT NULL, `url` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `blockPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "blockPosition",
+            "columnName": "blockPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "start",
+            "columnName": "start",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "end",
+            "columnName": "end",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isBold",
+            "columnName": "isBold",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isItalic",
+            "columnName": "isItalic",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isUnderlined",
+            "columnName": "isUnderlined",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isStrikethrough",
+            "columnName": "isStrikethrough",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isMonospace",
+            "columnName": "isMonospace",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isSpoiler",
+            "columnName": "isSpoiler",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "blockPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_link_previews",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `url` TEXT NOT NULL, `displayUrl` TEXT NOT NULL, `siteName` TEXT NOT NULL, `title` TEXT NOT NULL, `description` TEXT NOT NULL, `showAboveText` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "displayUrl",
+            "columnName": "displayUrl",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "siteName",
+            "columnName": "siteName",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "title",
+            "columnName": "title",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "description",
+            "columnName": "description",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "showAboveText",
+            "columnName": "showAboveText",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_locations",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `latitude` REAL NOT NULL, `longitude` REAL NOT NULL, `isLive` INTEGER NOT NULL, `expiresInSeconds` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "latitude",
+            "columnName": "latitude",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "longitude",
+            "columnName": "longitude",
+            "affinity": "REAL",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isLive",
+            "columnName": "isLive",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "expiresInSeconds",
+            "columnName": "expiresInSeconds",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_replies",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `replyMessageId` INTEGER NOT NULL, `senderName` TEXT, `text` TEXT NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "replyMessageId",
+            "columnName": "replyMessageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "senderName",
+            "columnName": "senderName",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_buttons",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `row` INTEGER NOT NULL, `position` INTEGER NOT NULL, `text` TEXT NOT NULL, `url` TEXT, `webAppUrl` TEXT, `botUserId` INTEGER, `callbackData` TEXT, `copyText` TEXT, `userId` INTEGER, `isDisabled` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `row`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "row",
+            "columnName": "row",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "webAppUrl",
+            "columnName": "webAppUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "botUserId",
+            "columnName": "botUserId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "callbackData",
+            "columnName": "callbackData",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "copyText",
+            "columnName": "copyText",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "userId",
+            "columnName": "userId",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "isDisabled",
+            "columnName": "isDisabled",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "row",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_reply_keyboards",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `placeholder` TEXT NOT NULL, `isPersistent` INTEGER NOT NULL, `isOneTime` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "placeholder",
+            "columnName": "placeholder",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isPersistent",
+            "columnName": "isPersistent",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isOneTime",
+            "columnName": "isOneTime",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_reply_keyboard_buttons",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `row` INTEGER NOT NULL, `position` INTEGER NOT NULL, `text` TEXT NOT NULL, `kind` TEXT NOT NULL, `webAppUrl` TEXT, `botUserId` INTEGER, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `row`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "row",
+            "columnName": "row",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "text",
+            "columnName": "text",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "kind",
+            "columnName": "kind",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "webAppUrl",
+            "columnName": "webAppUrl",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "botUserId",
+            "columnName": "botUserId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "row",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_message_reactions",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `position` INTEGER NOT NULL, `emoji` TEXT NOT NULL, `count` INTEGER NOT NULL, `isChosen` INTEGER NOT NULL, `customEmojiId` INTEGER, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "emoji",
+            "columnName": "emoji",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "count",
+            "columnName": "count",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "isChosen",
+            "columnName": "isChosen",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "customEmojiId",
+            "columnName": "customEmojiId",
+            "affinity": "INTEGER"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_reaction_ids",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `reactionPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `value` INTEGER NOT NULL, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `reactionPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reactionPosition",
+            "columnName": "reactionPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "value",
+            "columnName": "value",
+            "affinity": "INTEGER",
+            "notNull": true
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "reactionPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_reaction_avatars",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `reactionPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `initials` TEXT NOT NULL, `colorSeed` INTEGER NOT NULL, `image` BLOB, `url` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `reactionPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reactionPosition",
+            "columnName": "reactionPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "initials",
+            "columnName": "initials",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "colorSeed",
+            "columnName": "colorSeed",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "image",
+            "columnName": "image",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "reactionPosition",
+            "position"
+          ]
+        }
+      },
+      {
+        "tableName": "cached_reaction_reactors",
+        "createSql": "CREATE TABLE IF NOT EXISTS `${TABLE_NAME}` (`accountId` TEXT NOT NULL, `providerDialogId` TEXT NOT NULL, `messageId` INTEGER NOT NULL, `reactionPosition` INTEGER NOT NULL, `position` INTEGER NOT NULL, `reactorId` INTEGER NOT NULL, `name` TEXT NOT NULL, `initials` TEXT, `colorSeed` INTEGER, `image` BLOB, `url` TEXT, PRIMARY KEY(`accountId`, `providerDialogId`, `messageId`, `reactionPosition`, `position`))",
+        "fields": [
+          {
+            "fieldPath": "accountId",
+            "columnName": "accountId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "providerDialogId",
+            "columnName": "providerDialogId",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "messageId",
+            "columnName": "messageId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reactionPosition",
+            "columnName": "reactionPosition",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "position",
+            "columnName": "position",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "reactorId",
+            "columnName": "reactorId",
+            "affinity": "INTEGER",
+            "notNull": true
+          },
+          {
+            "fieldPath": "name",
+            "columnName": "name",
+            "affinity": "TEXT",
+            "notNull": true
+          },
+          {
+            "fieldPath": "initials",
+            "columnName": "initials",
+            "affinity": "TEXT"
+          },
+          {
+            "fieldPath": "colorSeed",
+            "columnName": "colorSeed",
+            "affinity": "INTEGER"
+          },
+          {
+            "fieldPath": "image",
+            "columnName": "image",
+            "affinity": "BLOB"
+          },
+          {
+            "fieldPath": "url",
+            "columnName": "url",
+            "affinity": "TEXT"
+          }
+        ],
+        "primaryKey": {
+          "autoGenerate": false,
+          "columnNames": [
+            "accountId",
+            "providerDialogId",
+            "messageId",
+            "reactionPosition",
+            "position"
+          ]
+        }
+      }
+    ],
+    "setupQueries": [
+      "CREATE TABLE IF NOT EXISTS room_master_table (id INTEGER PRIMARY KEY,identity_hash TEXT)",
+      "INSERT OR REPLACE INTO room_master_table (id,identity_hash) VALUES(42, '36c79fd6d4d3689a27a9161467571db0')"
+    ]
+  }
+}

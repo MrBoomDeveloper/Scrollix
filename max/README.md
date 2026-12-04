@@ -78,15 +78,20 @@ device id and user id are stored in
 
 - SMS sign-in, resend, the VK not-a-robot captcha step when MAX asks for it,
   the password confirmation some accounts require after the code, token
-  restore, logout, automatic reconnect.
+  restore, logout, automatic reconnect. QR login approval with
+  `AUTH_QR_APPROVE` (290).
 - Chat list from LOGIN and `GET_CHATS` (53), with avatars downloaded through
   `fetchUrlBytes`.
 - Message history with timestamp pagination (`GET_HISTORY` 49,
   `GET_MESSAGE` 71), live new/edit/delete/read/typing/reaction pushes.
-- Sending text (64) and replies (`link.type: REPLY`), editing (67), deleting
-  for everyone (66), forwarding as a content copy, pinning (55), read marks
-  (50), reactions (178/179), chat pin/mute operations (77), chat subscribe
-  (75).
+- Sending text (64) and replies (`link.type: REPLY` with `messageId`), editing
+  (67), deleting for everyone (66 with `itemType: REGULAR`), native forwarding
+  (`link.type: FORWARD`, keeping the original author and media), message
+  pinning (`PINNED_MESSAGE_UPDATE` 242), read marks (50), reactions (178/179),
+  chat subscribe (75), chat deletion (`CHAT_DELETE` 52).
+- File, photo and video upload: `PHOTO_UPLOAD` (80), `VIDEO_UPLOAD` (82) and
+  `FILE_UPLOAD` (87) followed by `NOTIF_ATTACH` (136), then `MSG_SEND` with
+  the matching attach. Captions and replies ride on the first attachment.
 - Native MAX sticker packs: ASSETS_UPDATE (27) and ASSETS_GET (26) fill the
   picker, ASSETS_ADD (29) toggles favourites, and a pack sticker is sent by
   its server id. Lottie stickers animate in chat from their `lottieUrl`.
@@ -102,17 +107,23 @@ device id and user id are stored in
 
 ## Not implemented
 
-- File and image upload. The documented flow is `FILE_UPLOAD` (87), a
-  multipart POST, `NOTIF_ATTACH` (136), then `MSG_SEND` with a `FILE` attach,
-  but the module does not perform uploads yet. `sendFile`/`sendFiles` return an
-  explicit error.
-- QR sign-in (288/289) and registration (the `REGISTER` token flow) for
-  phone numbers that do not have a MAX account yet.
-- Per-chat mute state loading and server-side drafts.
+- Registration (the `REGISTER` token flow) for phone numbers that do not have
+  a MAX account yet. Signing in to an existing account works.
+- Writing per-chat mute state. The LOGIN payload does carry per-chat
+  settings as a `chats` map (`dontDisturbUntil`, `sound`, `vibr`, `led`,
+  `favIndex`), but the opcode table has no request that writes them:
+  `CHAT_UPDATE` (55) carries no mute field and `CHAT_PERSONAL_CONFIG` (61)
+  answers for `{chatId}` only. It is reported as unsupported instead of
+  sending a request that changes something else.
+- Server-side pinned chats. No request changes them either, so the pin is
+  kept in the session's local list (restored from the cached dialog list).
+- Server-side drafts. This build has no draft opcode, the `messages` table has
+  no draft column and LOGIN accepts no draft watermark; the draft is not synced
+  between MAX devices, so the composer keeps it locally.
 - Deleting for everyone is sent as `forMe=false`, with a per-account delete as
   the fallback when the server refuses it. The documented cascade needs a
   `CHAT_ACTIVITY` (92) watermark immediately before the delete; this client
-  never sends 92 (reads use CHAT_READ, 50).
+  never sends 92 (reads use CHAT_MARK, 50).
 - Media whose attachment has no direct HTTP URL (some photos only carry
   `photoId`/`token`); those render as a placeholder.
 

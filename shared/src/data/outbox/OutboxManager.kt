@@ -522,7 +522,16 @@ object OutboxManager {
                 jobs.clear()
             }
 
-            store.state.value.entries.forEach { entry -> store.remove(entry.id) }
+            store.state.value.entries.forEach { entry ->
+                // Abandoning an entry drops the staging copies Scrollix
+                // generated for it; a file the user picked is left alone.
+                entry.attachments.forEach { attachment ->
+                    UploadProgressStore.clear(attachment.path)
+                    deleteStagedAttachment(attachment.path)
+                }
+
+                store.remove(entry.id)
+            }
         }
     }
 

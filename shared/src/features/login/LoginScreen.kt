@@ -348,7 +348,7 @@ private fun AuthChallengeContent(
                                 }
                             }
                         ) {
-                            Text("Open in Telegram")
+                            Text("Open link")
                         }
                     }
 

@@ -14,60 +14,35 @@ internal suspend fun MaxSession.addMessageReactionImpl(providerDialogId: String,
         ?: return Result.failure(maxInvalidChatId())
     val active = rpc ?: return Result.failure(maxNotConnected())
 
-    // MAX accepted more than one reaction payload shape across its
-    // clients (`reactionType`/`id`, `type`/`emoji`, or a bare emoji).
-    // Trying them in turn keeps reactions working across deployments.
-    val shapes = listOf(
-        buildJsonObject {
-            put("chatId", chatId)
-            put("messageId", messageId.toString())
-            put(
-                "reaction",
-                buildJsonObject {
-                    put("reactionType", "EMOJI")
-                    put("id", emoji)
-                }
-            )
-        },
-        buildJsonObject {
-            put("chatId", chatId)
-            put("messageId", messageId.toString())
-            put(
-                "reaction",
-                buildJsonObject {
-                    put("type", "EMOJI")
-                    put("emoji", emoji)
-                }
-            )
-        },
-        buildJsonObject {
-            put("chatId", chatId)
-            put("messageId", messageId.toString())
-            put("reaction", emoji)
-        }
-    )
-
-    var lastFailure: Throwable? = null
-
-    shapes.forEach { payload ->
-        try {
-            val response = active.request(opcode = 178, payload = payload)
-
-            response?.obj("reactionInfo")?.let { info ->
-                updateReactions(chatId, messageId, mapReactions(info))
+    // MSG_REACTION (178) takes a numeric message id and a reaction of
+    // `{reactionType: "EMOJI", id: <emoji>}` (see the MAX SDK's
+    // `MessagesService.sendReaction`). Sending the id as a string or with a
+    // different reaction shape makes the server reject the frame.
+    val payload = buildJsonObject {
+        put("chatId", chatId)
+        put("messageId", messageId)
+        put(
+            "reaction",
+            buildJsonObject {
+                put("reactionType", "EMOJI")
+                put("id", emoji)
             }
-
-            return Result.success(Unit)
-        } catch (exception: CancellationException) {
-            throw exception
-        } catch (exception: Exception) {
-            lastFailure = exception
-        }
+        )
     }
 
-    return Result.failure(
-        (lastFailure ?: Exception("MAX rejected the reaction")).asSessionException()
-    )
+    return try {
+        val response = active.request(opcode = 178, payload = payload)
+
+        response?.obj("reactionInfo")?.let { info ->
+            updateReactions(chatId, messageId, mapReactions(info))
+        }
+
+        Result.success(Unit)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
 }
 
 internal suspend fun MaxSession.removeMessageReactionImpl(providerDialogId: String, messageId: Long, emoji: String, customEmojiId: Long?): Result<Unit> {
@@ -80,7 +55,7 @@ internal suspend fun MaxSession.removeMessageReactionImpl(providerDialogId: Stri
             opcode = 179,
             payload = buildJsonObject {
                 put("chatId", chatId)
-                put("messageId", messageId.toString())
+                put("messageId", messageId)
             }
         )
 

@@ -25,6 +25,7 @@ import com.mrboomdev.scrollix.data.vk.network.long
 import com.mrboomdev.scrollix.data.vk.network.longPollUrl
 import com.mrboomdev.scrollix.data.vk.network.obj
 import com.mrboomdev.scrollix.data.vk.network.objects
+import com.mrboomdev.scrollix.data.vk.network.peerGroupId
 import com.mrboomdev.scrollix.data.vk.network.parseLongPollPage
 import com.mrboomdev.scrollix.data.vk.network.string
 import com.mrboomdev.scrollix.data.vk.network.vkHttpRequest
@@ -263,19 +264,26 @@ internal fun VkSession.handleUpdates(updates: List<JsonArray>) {
             // already-open history window.
             4, 5 -> {
                 refresh = true
-                val messageId = update.getOrNull(1).asLongOrNull() ?: return@forEach
+                // Long Poll addresses a message by its conversation id, while
+                // `messages.getById` expects the global one. The dedicated
+                // method returns the message for any peer, group chats too.
+                val cmid = update.getOrNull(1).asLongOrNull() ?: return@forEach
                 val peerId = update.getOrNull(3).asLongOrNull() ?: return@forEach
                 val history = histories.value[peerId.toString()] ?: return@forEach
 
                 scope.launch {
                     runCatching {
                         val current = api?.callObject(
-                            "messages.getById",
-                            mapOf(
-                                "message_ids" to messageId.toString(),
-                                "extended" to "1",
-                                "fields" to "photo_100"
-                            )
+                            "messages.getByConversationMessageId",
+                            buildMap {
+                                put("peer_id", peerId.toString())
+                                put("conversation_message_ids", cmid.toString())
+                                put("extended", "1")
+                                put("fields", "photo_100")
+                                peerGroupId(peerId)?.let { group ->
+                                    put("group_id", group.toString())
+                                }
+                            }
                         ) ?: return@launch
 
                         indexExtended(current)
@@ -350,4 +358,50 @@ internal fun VkSession.persistSession(token: String, userId: Long) {
 
 internal fun VkSession.clearStoredSession() {
     runCatching { EncryptedTextStore.delete(storage, sessionPath) }
+}
+
+/**
+ * Resolves conversation message ids (`cmid`), which `messages.pin`,
+ * `messages.unpin` and `messages.delete` use instead of the global message id
+ * that history pages expose. The mapping is filled while messages are mapped;
+ * anything still missing is asked for with `messages.getById`, whose items
+ * carry `conversation_message_id`.
+ *
+ * Returns null when at least one id could not be resolved, so callers can fall
+ * back to the global ids instead of addressing the wrong message.
+ */
+internal suspend fun VkSession.resolveConversationMessageIds(
+    peerId: Long,
+    messageIds: LongArray
+): List<Long>? {
+    if (messageIds.isEmpty()) return emptyList()
+
+    val cached = messageIds.map { messageId ->
+        conversationMessageIds[peerId to messageId]
+    }
+
+    if (cached.all { cmid -> cmid != null }) return cached.filterNotNull()
+
+    val response = api?.call(
+        "messages.getById",
+        buildMap {
+            put("message_ids", messageIds.joinToString(","))
+            put("peer_id", peerId.toString())
+            put("extended", "0")
+            peerGroupId(peerId)?.let { group -> put("group_id", group.toString()) }
+        }
+    ) ?: return null
+
+    val items = (response as? JsonObject)?.array("items")?.objects() ?: return null
+
+    items.forEach { item ->
+        val id = item.long("id") ?: return@forEach
+        val cmid = item.long("conversation_message_id") ?: return@forEach
+        conversationMessageIds[peerId to id] = cmid
+    }
+
+    return messageIds
+        .map { messageId -> conversationMessageIds[peerId to messageId] }
+        .takeIf { cmids -> cmids.all { cmid -> cmid != null } }
+        ?.filterNotNull()
 }

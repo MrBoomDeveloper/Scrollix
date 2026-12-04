@@ -227,6 +227,9 @@ internal suspend fun MaxSession.fetchHistory(
             put("forwardTime", 0)
             put("getChat", true)
             put("getMessages", true)
+            // CHAT_HISTORY always names the item kind; the MAX SDK sends
+            // REGULAR here and omits the field only for comments.
+            put("itemType", "REGULAR")
             put("interactive", false)
         }
     )
@@ -285,7 +288,7 @@ internal suspend fun MaxSession.fetchBulkReactions(
                     "messageIds",
                     buildJsonArray {
                         messages.forEach { message ->
-                            add(JsonPrimitive(message.id.toString()))
+                            add(JsonPrimitive(message.id))
                         }
                     }
                 )
@@ -354,31 +357,6 @@ internal suspend fun MaxSession.resolveVideoUrl(fileId: Int, ref: MaxVideoRef): 
         throw exception
     } catch (exception: Exception) {
         null
-    }
-}
-
-// ------------------------------------------------------------ messages --
-
-internal suspend fun MaxSession.requestChatOperation(chatId: Long, operation: String): Result<Unit> {
-    val active = rpc ?: return Result.failure(maxNotConnected())
-    val userId = meId.takeIf { it != 0L }
-        ?: return Result.failure(maxFailure("MAX user is unknown", SessionErrorCode.NotFound))
-
-    return try {
-        active.request(
-            opcode = 77,
-            payload = buildJsonObject {
-                put("operation", operation)
-                put("chatId", chatId)
-                put("userIds", buildJsonArray { add(JsonPrimitive(userId)) })
-            }
-        )
-
-        Result.success(Unit)
-    } catch (exception: CancellationException) {
-        throw exception
-    } catch (exception: Exception) {
-        Result.failure(exception.asSessionException())
     }
 }
 

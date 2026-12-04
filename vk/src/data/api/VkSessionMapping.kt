@@ -6,12 +6,17 @@ import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.DialogIdentity
 import com.mrboomdev.scrollix.data.model.DialogKind
+import com.mrboomdev.scrollix.data.model.MessageLinkPreview
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
+import com.mrboomdev.scrollix.data.model.MessageReactionInfo
+import com.mrboomdev.scrollix.data.model.MessagePollInfo
+import com.mrboomdev.scrollix.data.model.MessagePollOptionInfo
 import com.mrboomdev.scrollix.data.model.MessageReply
 import com.mrboomdev.scrollix.data.model.MessageSendState
 import com.mrboomdev.scrollix.data.model.MessageStickerFormat
 import com.mrboomdev.scrollix.data.vk.network.array
+import com.mrboomdev.scrollix.data.vk.network.asLongOrNull
 import com.mrboomdev.scrollix.data.vk.network.bool
 import com.mrboomdev.scrollix.data.vk.network.int
 import com.mrboomdev.scrollix.data.vk.network.long
@@ -116,6 +121,13 @@ internal fun VkSession.indexExtended(root: JsonObject) {
 
 internal fun VkSession.mapMessage(peerId: Long, raw: JsonObject): ChatMessage? {
     val messageId = raw.long("id") ?: return null
+
+    // History items carry both the global id and the conversation id; pin and
+    // delete need the latter. Long Poll messages only carry the cmid, which
+    // it already puts into `id`.
+    raw.long("conversation_message_id")?.let { cmid ->
+        conversationMessageIds[peerId to messageId] = cmid
+    }
     val fromId = raw.long("from_id") ?: 0L
     val date = raw.long("date") ?: 0L
     val action = raw.obj("action")
@@ -127,6 +139,31 @@ internal fun VkSession.mapMessage(peerId: Long, raw: JsonObject): ChatMessage? {
 
     val attachments = raw.array("attachments").objects()
     val media = attachments.firstOrNull()?.let(::mapAttachment)
+    val poll = attachments.firstNotNullOfOrNull { attachment ->
+        attachment.obj("poll")?.let(::mapPoll)
+    }
+
+    // `reaction_id` is this account's own reaction, `reactions` the counters
+    // of every reaction on the message with the ids of the accounts that used
+    // them. Both are numeric VK reaction ids.
+    val linkPreview = attachments.firstNotNullOfOrNull { attachment ->
+        attachment.obj("link")?.let(::mapLinkPreview)
+    }
+
+    val ownReactionId = raw.int("reaction_id")
+    val reactions = raw.array("reactions").objects().mapNotNull { item ->
+        val reactionId = item.int("reaction_id") ?: return@mapNotNull null
+        val emoji = vkReactionEmoji(reactionId) ?: return@mapNotNull null
+
+        MessageReactionInfo(
+            emoji = emoji,
+            count = item.int("count") ?: 0,
+            isChosen = reactionId == ownReactionId,
+            reactorIds = item.array("user_ids")
+                ?.mapNotNull { user -> user.asLongOrNull() }
+                .orEmpty()
+        )
+    }
 
     val reply = raw.obj("reply_message")?.let { reply ->
         MessageReply(
@@ -156,6 +193,9 @@ internal fun VkSession.mapMessage(peerId: Long, raw: JsonObject): ChatMessage? {
         isOutgoing = raw.bool("out") ?: false,
         isService = action != null,
         media = media,
+        poll = poll,
+        linkPreview = linkPreview,
+        reactions = reactions,
         replyTo = reply,
         canBeDeleted = true,
         canBeDeletedForEveryone = raw.bool("out") ?: false,
@@ -204,24 +244,7 @@ internal fun VkSession.mapAttachment(attachment: JsonObject): MessageMedia? {
             )
         }
 
-        "sticker" -> {
-            val sticker = attachment.obj("sticker") ?: return null
-            val images = sticker.array("images").objects()
-            val image = images.maxByOrNull { it.int("width") ?: 0 } ?: return null
-            val url = image.string("url") ?: return null
-
-            MessageMedia(
-                kind = MessageMediaKind.Sticker,
-                previewFileId = registerMedia(url),
-                previewUniqueId = url,
-                fileId = registerMedia(url),
-                fileUniqueId = url,
-                width = image.int("width") ?: 0,
-                height = image.int("height") ?: 0,
-                stickerFormat = MessageStickerFormat.Webp,
-                stickerEmoji = sticker.string("emoji")
-            )
-        }
+        "sticker" -> attachment.obj("sticker")?.let { sticker -> mapSticker(sticker) }
 
         "doc" -> {
             val doc = attachment.obj("doc") ?: return null
@@ -293,8 +316,67 @@ internal fun VkSession.mapAttachment(attachment: JsonObject): MessageMedia? {
     }
 }
 
+/**
+ * VK polls arrive as an attachment, not as message text. The owner id is kept
+ * because `polls.addVote` needs it together with the poll id.
+ */
+internal fun VkSession.mapPoll(poll: JsonObject): MessagePollInfo? {
+    val id = poll.long("id") ?: return null
+    poll.long("owner_id")?.let { owner -> pollOwners[id] = owner }
+
+    val answers = poll.array("answers").objects()
+    val chosen = poll.array("answer_ids")
+        ?.mapNotNull { element -> element.asLongOrNull() }
+        ?.toSet()
+        .orEmpty()
+    val total = poll.int("votes") ?: answers.sumOf { answer -> answer.int("votes") ?: 0 }
+
+    return MessagePollInfo(
+        id = id,
+        question = poll.string("question") ?: return null,
+        options = answers.mapNotNull { answer ->
+            val answerId = answer.long("id") ?: return@mapNotNull null
+            val votes = answer.int("votes") ?: 0
+
+            MessagePollOptionInfo(
+                id = answerId.toString(),
+                text = answer.string("text").orEmpty(),
+                voterCount = votes,
+                votePercentage = if (total > 0) votes * 100 / total else 0,
+                isChosen = answerId in chosen || answer.bool("is_voted") == true
+            )
+        },
+        totalVoterCount = total,
+        isClosed = poll.bool("closed") == true,
+        isAnonymous = poll.bool("anonymous") == true,
+        allowsMultipleAnswers = poll.bool("multiple") == true,
+        allowsRevoting = true,
+        canSeeResults = true
+    )
+}
+
+/**
+ * A VK link attachment: `url` is the target, `caption` the domain shown above
+ * the title, `title` and `description` the card text. The strips photo is not
+ * handed out as media, so a link never lands in the Photo tab by accident.
+ */
+internal fun mapLinkPreview(link: JsonObject): MessageLinkPreview? {
+    val url = link.string("url") ?: return null
+    val caption = link.string("caption").orEmpty()
+
+    return MessageLinkPreview(
+        url = url,
+        displayUrl = caption.ifBlank { url },
+        siteName = caption,
+        title = link.string("title").orEmpty(),
+        description = link.string("description").orEmpty()
+    )
+}
+
 internal fun VkSession.attachmentLabel(type: String?): String = when (type) {
     "photo" -> "[Photo]"
+    "poll" -> "[Poll]"
+    "link" -> "[Link]"
     "video" -> "[Video]"
     "doc" -> "[File]"
     "sticker" -> "[Sticker]"
