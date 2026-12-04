@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +30,7 @@ fun FeedPost(
 	text: String?,
 	likesCount: Int?,
 	dislikesCount: Int?,
+	votesCount: Int?,
 	commentsCount: Int?,
 	onLike: (() -> Unit)?,
 	onDislike: (() -> Unit)?,
@@ -88,11 +90,21 @@ fun FeedPost(
 		)
 
 		Row(
-			modifier = Modifier
-				.padding(start = 40.dp)
+			modifier = Modifier.padding(start = 40.dp),
+			verticalAlignment = Alignment.CenterVertically
 		) {
+			val voteButtonModifier = if(votesCount != null) {
+				Modifier.width(ButtonDefaults.MinHeight)
+			} else Modifier
+
+			val voteButtonPadding = if(votesCount != null) {
+				PaddingValues()
+			} else ButtonDefaults.TextButtonContentPadding
+
 			onLike?.also { onLike ->
 				TextButton(
+					modifier = voteButtonModifier,
+					contentPadding = voteButtonPadding,
 					onClick = onLike
 				) {
 					Icon(
@@ -112,8 +124,18 @@ fun FeedPost(
 				}
 			}
 
+			votesCount?.also { votesCount ->
+				Text(
+					color = MaterialTheme.colorScheme.primary,
+					fontWeight = FontWeight.Normal,
+					text = votesCount.toString()
+				)
+			}
+
 			onDislike?.also { onDislike ->
 				TextButton(
+					modifier = voteButtonModifier,
+					contentPadding = voteButtonPadding,
 					onClick = onDislike
 				) {
 					Icon(
@@ -205,6 +227,33 @@ private fun FeedPostPreview() {
 			likesCount = 6767,
 			dislikesCount = 42,
 			commentsCount = 1984,
+			votesCount = null,
+			onLike = {},
+			onDislike = {},
+			onBookmark = {}
+		)
+	}
+}
+
+@Composable
+@Preview(showBackground = true)
+private fun FeedPostWithVotesPreview() {
+	val avatar = remember {
+		Avatar(
+			initials = "BO",
+			colorSeed = 0
+		)
+	}
+
+	ScrollixPreviewTheme {
+		FeedPost(
+			authorAvatar = avatar,
+			authorName = "MrBoomDev",
+			text = remember { LoremIpsum().values.max() },
+			likesCount = null,
+			dislikesCount = null,
+			commentsCount = 1984,
+			votesCount = 6767,
 			onLike = {},
 			onDislike = {},
 			onBookmark = {}
