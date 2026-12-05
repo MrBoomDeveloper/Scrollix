@@ -13,6 +13,10 @@ sealed interface Route: NavKey {
     @Serializable
     data object Explore : Route
 
+    /** Read-only discussion of one feed post. [postId] is [FeedItem.id]. */
+    @Serializable
+    data class FeedComments(val accountId: String, val postId: String) : Route
+
     @Serializable
     data object Accounts : Route
 

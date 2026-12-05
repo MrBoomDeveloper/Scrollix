@@ -225,10 +225,22 @@ private fun AuthChallengeContent(
             QrCodeImage(link)
         }
 
+        challenge.oauthUrl?.let { url ->
+            OAuthBrowser(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                url = url,
+                redirectUri = challenge.oauthRedirectUri.orEmpty(),
+                onRedirect = viewModel::completeOAuth,
+                onError = viewModel::reportCaptchaError
+            )
+        }
+
         challenge.fields.forEach { field ->
             AuthFieldInput(
                 field = field,
-                value = values[field.id].orEmpty(),
+                value = values[field.id] ?: field.value.orEmpty(),
                 enabled = !isBusy,
                 onValueChange = { value ->
                     viewModel.updateValue(field.id, value)
@@ -326,6 +338,15 @@ private fun AuthChallengeContent(
                         )
                     }
 
+                    is AuthAction.UseBrowser -> {
+                        AuthActionButton(
+                            text = "Sign in with browser",
+                            isBusy = pendingAction == action,
+                            enabled = !isBusy && viewModel.hasSession,
+                            onClick = { viewModel.performAction(action) }
+                        )
+                    }
+
                     is AuthAction.RefreshCaptcha -> {
                         AuthActionButton(
                             text = "Reload captcha",
@@ -335,6 +356,15 @@ private fun AuthChallengeContent(
                                 viewModel.clearCaptchaError()
                                 viewModel.performAction(action)
                             }
+                        )
+                    }
+
+                    is AuthAction.ContinueAnonymously -> {
+                        AuthActionButton(
+                            text = "Continue anonymously",
+                            isBusy = pendingAction == action,
+                            enabled = !isBusy && viewModel.hasSession,
+                            onClick = { viewModel.performAction(action) }
                         )
                     }
 

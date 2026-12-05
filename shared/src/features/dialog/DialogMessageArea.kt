@@ -244,6 +244,11 @@ internal fun ColumnScope.DialogMessageArea(
                     // a pass, even when nothing else changed.
                     val pinRequest = messageListState.bottomPinRequest
 
+                    // Read in composition for the same reason: a landing that
+                    // waited for the finger to leave the list must be applied
+                    // by the pass that follows the gesture.
+                    val isScrolling = listState.isScrollInProgress
+
                     SideEffect {
                         // The search list is a different list with different
                         // rows; the history's bottom says nothing about it.
@@ -256,12 +261,24 @@ internal fun ColumnScope.DialogMessageArea(
                             return@SideEffect
                         }
 
-                        // Only a landing that was actually requested may
-                        // move the viewport; rows appearing under a reader
-                        // who scrolled up must not pull them back down.
+                        val lastRow = visibleMessages.lastOrNull()
+
+                        // The landing goes to the last row, and only when the
+                        // window really ends at the chat's newest message. A
+                        // window that still ends with the gap loader, or one
+                        // that continues below the loaded slice, has no newest
+                        // row to land on yet; pinning it parked the chat in
+                        // the middle of its history, above the rows that were
+                        // still being fetched.
+                        val hasNewestRow = messageListState.endsAtChatNewest &&
+                            lastRow != null &&
+                            lastRow.messageId != UndiscoveredMessagesMessageId
+
                         if (!DialogViewportRules.shouldPinNewest(
                                 requested = pinRequest != handledPinRequest,
-                                hasRows = visibleMessages.isNotEmpty()
+                                hasRows = visibleMessages.isNotEmpty(),
+                                hasNewestRow = hasNewestRow,
+                                scrolling = isScrolling
                             )
                         ) {
                             return@SideEffect

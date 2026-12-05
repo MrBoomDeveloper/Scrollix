@@ -82,9 +82,20 @@ internal object DialogViewportRules {
      * satisfies that for a moment, and that frame pinned a chat the reader
      * had scrolled up and saved its position as "at the bottom", so the
      * next visit always jumped to the newest message.
+     *
+     * [hasNewestRow] and [scrolling] keep the landing from parking the chat
+     * in the middle of its history. A window that still ends with the gap
+     * loader does not contain the newest row, and pinning that loader landed
+     * the viewport above the messages it was still fetching; there the chat
+     * looked stuck in the middle and could not be scrolled down. A landing
+     * that also ran under the reader's finger moved the rows being dragged.
      */
-    fun shouldPinNewest(requested: Boolean, hasRows: Boolean): Boolean =
-        hasRows && requested
+    fun shouldPinNewest(
+        requested: Boolean,
+        hasRows: Boolean,
+        hasNewestRow: Boolean,
+        scrolling: Boolean
+    ): Boolean = requested && hasRows && hasNewestRow && !scrolling
 
     /** The gap fill starts within one screen of the boundary. */
     fun shouldPrefetchGap(lastVisibleIndex: Int, gapIndex: Int): Boolean =

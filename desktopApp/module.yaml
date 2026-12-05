@@ -6,6 +6,7 @@ repositories:
 
 dependencies:
   - //max
+  - //reddit
   - //shared
   - //telegram
   - //vk

@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.mrboomdev.scrollix.data.diagnostics.CrashReports
 import com.mrboomdev.scrollix.data.max.MaxIntegration
+import com.mrboomdev.scrollix.data.reddit.RedditIntegration
 import com.mrboomdev.scrollix.data.storage.AndroidAppContext
 import com.mrboomdev.scrollix.data.telegram.TelegramIntegration
 import com.mrboomdev.scrollix.data.vk.VkIntegration
@@ -21,6 +22,7 @@ class ScrollixApplication : Application() {
         TelegramIntegration.init()
         MaxIntegration.init()
         VkIntegration.init()
+        RedditIntegration.init()
         CrashReports.install()
         ScrollixNotificationService.start(this)
         schedulePeriodicSync()

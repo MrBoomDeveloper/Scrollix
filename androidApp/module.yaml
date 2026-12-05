@@ -2,6 +2,7 @@ product: android/app
 
 dependencies:
   - //max
+  - //reddit
   - //shared
   - //telegram
   - //vk

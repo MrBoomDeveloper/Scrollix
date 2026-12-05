@@ -5,6 +5,7 @@ modules:
   - desktopApp
   - max
   - provider
+  - reddit
   - shared
   - telegram
   - telegram/tests

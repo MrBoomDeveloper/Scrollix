@@ -97,6 +97,12 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun performAuthAction(action: AuthAction)
 
     /**
+     * Completes a browser OAuth login with the URL the provider redirected to.
+     * Returns true when this session recognizes [url] as its own callback.
+     */
+    suspend fun handleAuthRedirect(url: String): Boolean = false
+
+    /**
      * Approves a login on another device by passing the link encoded in the
      * QR code that device shows. Only works for an authorized session.
      */

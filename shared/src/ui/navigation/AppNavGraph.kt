@@ -14,6 +14,7 @@ import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
 import com.mrboomdev.scrollix.features.dialog.DialogScreen
 import com.mrboomdev.scrollix.features.drafts.DraftsScreen
 import com.mrboomdev.scrollix.features.explore.ExploreScreen
+import com.mrboomdev.scrollix.features.explore.FeedCommentsScreen
 import com.mrboomdev.scrollix.features.home.HomeScreen
 import com.mrboomdev.scrollix.features.login.LoginScreen
 import com.mrboomdev.scrollix.features.profile.ProfileScreen
@@ -105,7 +106,27 @@ fun rememberAppEntryProvider(
         }
 
         entry<Route.Explore> {
-            ExploreScreen()
+            ExploreScreen(
+                onOpenComments = { accountId, postId ->
+                    backStack += Route.FeedComments(
+                        accountId = accountId,
+                        postId = postId
+                    )
+                },
+                onManageAccounts = {
+                    backStack += Route.Accounts
+                }
+            )
+        }
+
+        entry<Route.FeedComments> { route ->
+            FeedCommentsScreen(
+                accountId = route.accountId,
+                postId = route.postId,
+                onBack = {
+                    backStack.removeLastOrNull()
+                }
+            )
         }
 
         entry<Route.Accounts> {

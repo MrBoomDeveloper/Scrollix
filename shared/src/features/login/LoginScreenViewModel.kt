@@ -64,7 +64,9 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
     val canSubmit: Boolean
         get() = challenge?.fields?.let { fields ->
             fields.isNotEmpty() && fields.all { field ->
-                field.type == AuthFieldType.LastName || values[field.id].orEmpty().isNotBlank()
+                !field.required ||
+                    field.type == AuthFieldType.LastName ||
+                    values[field.id].orEmpty().isNotBlank()
             }
         } ?: false
 
@@ -105,6 +107,15 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         performAction(action)
     }
 
+    /** Hands an OAuth callback URL to the provider that opened the browser. */
+    fun completeOAuth(url: String) {
+        val activeSession = session ?: return
+
+        viewModelScope.launch {
+            activeSession.handleAuthRedirect(url)
+        }
+    }
+
     fun submitCaptcha(token: String) {
         if (session == null || isBusy) return
 
@@ -128,7 +139,8 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         challenge = next
 
         if (isNewChallenge) {
-            values = next?.fields?.associate { field -> field.id to "" } ?: emptyMap()
+            values = next?.fields?.associate { field -> field.id to field.value.orEmpty() }
+                ?: emptyMap()
             pendingAction = null
             captchaError = null
             startCooldown(next)

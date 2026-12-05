@@ -527,6 +527,8 @@ class TelegramSession(
                 )
                 AuthAction.Submit,
                 AuthAction.RefreshCaptcha,
+                AuthAction.ContinueAnonymously,
+                AuthAction.UseBrowser,
                 is AuthAction.OpenUrl -> return
             }
         } catch (exception: CancellationException) {

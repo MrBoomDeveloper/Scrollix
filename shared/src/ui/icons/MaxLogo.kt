@@ -96,5 +96,6 @@ fun ProviderLogoIcon(
     when (providerId) {
         "telegram" -> TelegramLogoIcon(modifier = modifier, size = size)
         "max" -> MaxLogoIcon(modifier = modifier, size = size)
+        "reddit" -> RedditLogoIcon(modifier = modifier, size = size)
     }
 }

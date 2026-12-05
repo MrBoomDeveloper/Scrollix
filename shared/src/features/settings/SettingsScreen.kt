@@ -23,6 +23,8 @@ import com.mrboomdev.scrollix.ui.icons.storage_icon
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.text.input.rememberTextFieldState
+import androidx.compose.foundation.text.input.setTextAndPlaceCursorAtEnd
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -40,19 +42,22 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItemDefaults.verticalAlignment
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SearchBar
+import androidx.compose.material3.SearchBarDefaults
+import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.rememberSearchBarState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
@@ -445,6 +450,7 @@ internal fun SettingsScreen(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun SettingsCategories(
     modifier: Modifier = Modifier,
@@ -454,6 +460,17 @@ internal fun SettingsCategories(
     onQueryChange: (String) -> Unit,
     onSelect: (SettingsCategory, SettingsEntry?) -> Unit
 ) {
+    val searchBarState = rememberSearchBarState()
+    val searchBarInputState = rememberTextFieldState(query)
+
+    // The field is the only writer of the query. Writing the query back into
+    // the field as well would drop a character the reader typed while the
+    // screen was still one frame behind.
+    LaunchedEffect(searchBarInputState.text) {
+        val text = searchBarInputState.text.toString()
+        if (text != query) onQueryChange(text)
+    }
+
     Column(modifier.verticalScroll(rememberScrollState())) {
         Row(
             modifier = Modifier
@@ -477,30 +494,45 @@ internal fun SettingsCategories(
             )
         }
 
-        OutlinedTextField(
+        SearchBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 4.dp),
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
-            placeholder = { Text("Search settings") },
-            leadingIcon = {
-                Icon(
-                    imageVector = search_icon,
-                    contentDescription = null
+            state = searchBarState,
+            colors = SearchBarDefaults.colors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainer,
+                inputFieldColors = TextFieldDefaults.colors(
+                    unfocusedLeadingIconColor = MaterialTheme.colorScheme.secondary,
+                    unfocusedTextColor = MaterialTheme.colorScheme.secondary
                 )
-            },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
+            ),
+            inputField = {
+                SearchBarDefaults.InputField(
+                    textFieldState = searchBarInputState,
+                    searchBarState = searchBarState,
+                    onSearch = { value -> onQueryChange(value) },
+                    leadingIcon = {
                         Icon(
-                            imageVector = close_icon,
-                            contentDescription = "Clear search"
+                            imageVector = search_icon,
+                            contentDescription = null
                         )
+                    },
+                    placeholder = { Text("Search settings") },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(
+                                onClick = {
+                                    searchBarInputState.setTextAndPlaceCursorAtEnd("")
+                                }
+                            ) {
+                                Icon(
+                                    imageVector = close_icon,
+                                    contentDescription = "Clear search"
+                                )
+                            }
+                        }
                     }
-                }
+                )
             }
         )
 

@@ -28,7 +28,15 @@ data class AuthChallenge(
      * The solved token is passed to [AccountSession.submitAuth] under
      * [AuthCaptchaValueId].
      */
-    val captchaUrl: String? = null
+    val captchaUrl: String? = null,
+    /**
+     * Authorization page of a browser-based OAuth login. The screen embeds it
+     * and watches for [oauthRedirectUri] instead of handing it to an external
+     * browser, so the callback needs no custom scheme registration.
+     */
+    val oauthUrl: String? = null,
+    /** Prefix of the redirect URL the embedded browser waits for. */
+    val oauthRedirectUri: String? = null
 )
 
 /** Value key used by `submitAuth` for a solved [AuthChallenge.captchaUrl]. */
@@ -38,7 +46,11 @@ data class AuthField(
     val id: String,
     val label: String,
     val type: AuthFieldType,
-    val placeholder: String? = null
+    val placeholder: String? = null,
+    /** Pre-filled value the user may still replace before submitting. */
+    val value: String? = null,
+    /** Optional fields, such as a two-factor code, may be submitted empty. */
+    val required: Boolean = true
 )
 
 enum class AuthFieldType {
@@ -57,8 +69,14 @@ sealed interface AuthAction {
     data object RecoverPassword : AuthAction
     data object UseQrCode : AuthAction
 
+    /** Switches a provider that accepts credentials to its browser sign-in. */
+    data object UseBrowser : AuthAction
+
     /** Fetches a fresh [AuthChallenge.captchaUrl] after the previous one failed. */
     data object RefreshCaptcha : AuthAction
 
     data class OpenUrl(val url: String) : AuthAction
+
+    /** Continues without signing in, when the provider allows a guest mode. */
+    data object ContinueAnonymously : AuthAction
 }

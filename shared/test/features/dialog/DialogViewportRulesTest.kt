@@ -143,7 +143,9 @@ class DialogViewportRulesTest {
         assertTrue(
             DialogViewportRules.shouldPinNewest(
                 requested = true,
-                hasRows = true
+                hasRows = true,
+                hasNewestRow = true,
+                scrolling = false
             )
         )
 
@@ -153,14 +155,44 @@ class DialogViewportRulesTest {
         assertFalse(
             DialogViewportRules.shouldPinNewest(
                 requested = false,
-                hasRows = true
+                hasRows = true,
+                hasNewestRow = true,
+                scrolling = false
             )
         )
 
         assertFalse(
             DialogViewportRules.shouldPinNewest(
                 requested = true,
-                hasRows = false
+                hasRows = false,
+                hasNewestRow = true,
+                scrolling = false
+            )
+        )
+    }
+
+    @Test
+    fun `a landing waits for the newest row and for the finger`() {
+        // A window that still ends with the gap loader has no newest row.
+        // Pinning the loader left the chat stuck above the messages it was
+        // still fetching.
+        assertFalse(
+            DialogViewportRules.shouldPinNewest(
+                requested = true,
+                hasRows = true,
+                hasNewestRow = false,
+                scrolling = false
+            )
+        )
+
+        // A landing applied under a finger moved the rows being dragged, so
+        // the list jumped as soon as the gesture reached for the history.
+        assertFalse(
+            DialogViewportRules.shouldPinNewest(
+                requested = true,
+                hasRows = true,
+                hasNewestRow = true,
+                scrolling = true
             )
         )
     }

@@ -104,10 +104,13 @@ internal fun DialogList(
                         rows = 8
                     )
                 } else if (hasAccounts) {
+                    // Home holds only the communities this account subscribed
+                    // to, so a fresh or anonymous account starts empty.
                     EmptyState(
                         title = "No dialogs yet",
-                        message = "Dialogs appear here once the accounts finish " +
-                            "loading. Try again if this stays empty.",
+                        message = "The communities you follow on Reddit appear " +
+                            "here. Sign in from Accounts to load your " +
+                            "subscriptions.",
                         icon = chat_bubble_icon,
                         actionLabel = "Manage accounts",
                         onAction = onOpenAccountsScreen

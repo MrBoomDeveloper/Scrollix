@@ -77,6 +77,21 @@ class DialogMessageListState internal constructor(
     }
 
     /**
+     * True when the loaded window reaches the newest message of the chat.
+     *
+     * The screen lands on the last row only then. A window that still ends
+     * with the gap loader, or continues below the visible slice, has no
+     * newest row to land on: pinning its last row parked the chat in the
+     * middle of its history, above the messages that were still loading.
+     */
+    val endsAtChatNewest: Boolean
+        get() = history().let { current ->
+            current.messages.isNotEmpty() &&
+                !current.hasMoreNewer &&
+                !current.hasUnloadedGap
+        }
+
+    /**
      * Stops waiting for the beginning of the chat. The screen keeps the
      * window it already has instead of sitting behind the loading dialog.
      */

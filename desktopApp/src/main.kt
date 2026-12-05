@@ -12,6 +12,7 @@ import androidx.compose.ui.window.rememberWindowState
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.diagnostics.CrashReports
 import com.mrboomdev.scrollix.data.max.MaxIntegration
+import com.mrboomdev.scrollix.data.reddit.RedditIntegration
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.telegram.TelegramIntegration
 import com.mrboomdev.scrollix.data.vk.VkIntegration
@@ -60,6 +61,7 @@ fun main(args: Array<String>) {
     TelegramIntegration.init()
     MaxIntegration.init()
     VkIntegration.init()
+    RedditIntegration.init()
     CrashReports.install()
 
     setDesktopShowWindowHandler { DesktopWindowController.show() }

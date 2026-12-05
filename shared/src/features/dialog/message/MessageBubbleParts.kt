@@ -528,7 +528,12 @@ internal fun ReplyQuote(
                     Modifier
                 }
             )
-            .height(IntrinsicSize.Min)
+            // The quote keeps one size from its first frame. The sender name,
+            // the snippet and the media thumbnail arrive one after another
+            // while the history loads, and a quote that grew a line at a time
+            // pushed the rows around it a moment after they were drawn - that
+            // is what made the list twitch under a scrolling finger.
+            .height(QuoteHeight)
     ) {
         Spacer(
             modifier = Modifier
@@ -546,28 +551,41 @@ internal fun ReplyQuote(
         }
 
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalArrangement = Arrangement.Center
         ) {
-            reply.senderName?.takeIf { it.isNotBlank() }?.let { name ->
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = accent,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-            }
+            // The name line is drawn even before the name is known: the quote
+            // then has the same height whether or not its original message
+            // has loaded, and the name only fills the line it already owns.
+            Text(
+                text = reply.senderName.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = accent,
+                lineHeight = QuoteLineHeight,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
 
             Text(
                 text = reply.text.ifBlank { "Message" },
                 style = MaterialTheme.typography.bodyMedium,
-                lineHeight = 18.sp,
-                maxLines = 2,
+                lineHeight = QuoteLineHeight,
+                maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
         }
     }
 }
+
+/**
+ * Height of a reply quote, the same with and without its media thumbnail:
+ * the thumbnail is 40dp and adds 4dp on each side, the two text lines are
+ * 18sp each plus 4dp of vertical padding. A size that depends on what has
+ * loaded so far is a size that changes while the list scrolls.
+ */
+private val QuoteHeight = 48.dp
+
+private val QuoteLineHeight = 18.sp
 
 /**
  * Countdown of a message that deletes itself. The label is recomputed every
