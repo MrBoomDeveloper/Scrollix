@@ -17,6 +17,51 @@ enum class FeedVote(val direction: Int) {
     Up(1)
 }
 
+/** What kind of attachment a feed post carries. */
+enum class FeedMediaKind {
+    Photo,
+    Gif,
+    Video
+}
+
+/**
+ * One attachment of a feed post. A post may carry several: Reddit's galleries
+ * hold up to twenty images, and a video post is a video plus its still.
+ *
+ * [url] is the media itself. [thumbnailUrl] is the still shown before a video
+ * or a GIF is played, and [width]/[height] let the card keep the right shape
+ * while the bytes load.
+ */
+data class FeedMedia(
+    val url: String,
+    val kind: FeedMediaKind = FeedMediaKind.Photo,
+    val thumbnailUrl: String? = null,
+    /**
+     * A manifest (DASH `.mpd` or HLS `.m3u8`) the video plays from without a
+     * download. It is what carries the separate audio track a progressive
+     * file of the same post does not have.
+     */
+    val streamUrl: String? = null,
+    val width: Int = 0,
+    val height: Int = 0
+)
+
+/** Whose posts a feed screen shows. */
+enum class FeedTarget {
+    Community,
+    User
+}
+
+/**
+ * Ordering a community or a user profile can be listed in. A provider that
+ * cannot back one of them keeps only the sorts it serves.
+ */
+enum class FeedSort(val label: String) {
+    Hot("Hot"),
+    New("New"),
+    Top("Top")
+}
+
 /**
  * One provider-independent post of a feed. Providers map their own post shape
  * onto this so the Explore screen never depends on a concrete messenger.
@@ -30,13 +75,21 @@ data class FeedItem(
     val accountId: String,
     val authorName: String,
     val authorAvatar: Avatar? = null,
+    /**
+     * The author's raw handle (no `u/` prefix), used to open their profile.
+     * Null when the post has no reachable author.
+     */
+    val authorHandle: String? = null,
     /** Community or channel the post belongs to, already display-ready. */
     val communityName: String? = null,
     /** Avatar of that community; null when the provider exposes none. */
     val communityAvatar: Avatar? = null,
+    /** Provider id of the community, used to open its profile. */
+    val communityId: String? = null,
     val title: String,
     val body: String = "",
-    val imageUrl: String? = null,
+    /** Every attachment of the post, in the order the provider lists them. */
+    val media: List<FeedMedia> = emptyList(),
     val createdAt: Long = 0,
     val likesCount: Int? = null,
     val dislikesCount: Int? = null,
@@ -79,8 +132,24 @@ data class FeedComment(
     val isOp: Boolean = false
 )
 
-/** A post together with the comments loaded for its read-only screen. */
+/**
+ * Comments a provider withheld behind its own "more" marker, returned by one
+ * follow-up request together with whatever nesting it hid in turn.
+ */
+data class FeedCommentPage(
+    val comments: List<FeedComment> = emptyList(),
+    val pendingCommentIds: List<String> = emptyList()
+)
+
+/**
+ * A post together with the comments loaded for its read-only screen.
+ *
+ * [pendingCommentIds] are the branches the provider truncated: a thread with a
+ * thousand comments cannot arrive in one answer, and without these the reader
+ * would never see them at all.
+ */
 data class FeedCommentThread(
     val post: FeedItem,
-    val comments: List<FeedComment> = emptyList()
+    val comments: List<FeedComment> = emptyList(),
+    val pendingCommentIds: List<String> = emptyList()
 )

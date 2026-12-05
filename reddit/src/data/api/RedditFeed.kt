@@ -2,85 +2,20 @@ package com.mrboomdev.scrollix.data.reddit
 
 import com.mrboomdev.scrollix.data.model.FeedKind
 import com.mrboomdev.scrollix.data.model.FeedPage
-import com.mrboomdev.scrollix.data.reddit.network.RedditFollowingHomeVariant
-import com.mrboomdev.scrollix.data.reddit.network.RedditFollowingQuery
-import com.mrboomdev.scrollix.data.reddit.network.RedditForYouQuery
+import com.mrboomdev.scrollix.data.model.FeedSort
+import com.mrboomdev.scrollix.data.model.FeedTarget
 import com.mrboomdev.scrollix.data.reddit.network.RedditListing
 import com.mrboomdev.scrollix.data.reddit.network.obj
-import com.mrboomdev.scrollix.data.reddit.network.objects
 import com.mrboomdev.scrollix.data.reddit.network.redditUrlEncode
-import com.mrboomdev.scrollix.data.reddit.network.array
-import com.mrboomdev.scrollix.data.reddit.network.string
-import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.put
 
 /**
  * Loads one Reddit feed page.
  *
- * For you and Following are Reddit's own home feeds: `homeV3` at
- * `gql-fed.reddit.com`, the same operations the official app calls. They need a
- * signed-in reader, so an anonymous reader (or a rejected GraphQL answer) falls
- * back to the public listings: `best` for For you and the `hot` page of the
- * followed communities for Following.
- */
-internal suspend fun RedditSession.loadRedditFeed(
-    kind: FeedKind,
-    cursor: String?,
-    limit: Int
-): FeedPage {
-    if (api.hasUserToken) {
-        val page = runCatching { loadGraphQlFeed(kind, cursor) }.getOrNull()
-
-        // A home page can answer without any post preview (ads, carousels and
-        // other SDUI units); only trust that when the page was already opened.
-        if (page != null && (page.items.isNotEmpty() || cursor != null)) return page
-    }
-
-    return loadPublicFeed(kind, cursor, limit)
-}
-
-/** One `homeV3` page, mapped to the posts it carries. */
-private suspend fun RedditSession.loadGraphQlFeed(
-    kind: FeedKind,
-    cursor: String?
-): FeedPage {
-    val (operationName, query) = when (kind) {
-        FeedKind.ForYou -> "HomeFeedSdui" to RedditForYouQuery
-        FeedKind.Following -> "FollowingFeed" to RedditFollowingQuery
-    }
-
-    val variables = buildJsonObject {
-        put("sort", "BEST")
-        put("time", "ALL")
-        cursor?.takeIf { it.isNotBlank() }?.let { value -> put("after", value) }
-
-        if (kind == FeedKind.Following) {
-            put(
-                "feedContext",
-                buildJsonObject { put("homeVariant", RedditFollowingHomeVariant) }
-            )
-        }
-    }
-
-    val connection = api.graphQl(operationName, query, variables)
-        .obj("homeV3")
-        ?.obj("elements")
-        ?: error("Reddit returned no home feed")
-
-    val items = connection.array("edges")
-        .objects()
-        .mapNotNull { edge ->
-            edge.obj("node")?.let { node -> mapRedditGraphQlFeedItem(accountId, node) }
-        }
-
-    return FeedPage(
-        items = items.distinctBy { item -> item.key },
-        nextCursor = connection.obj("pageInfo")?.string("endCursor")
-    )
-}
-
-/**
- * The public listings the app may read with an installed-client token.
+ * Both tabs are read from the public JSON listings: `best` for For you and the
+ * `hot` page of the followed communities for Following. The SDUI `homeV3`
+ * connection the official app uses answers with a single still per post, which
+ * would drop every gallery image, GIF and video from the card, so the listing
+ * is the feed this screen can actually render.
  *
  * - For you is Reddit's ranked `best` listing.
  * - Following is the `hot` listing of the communities this reader follows.
@@ -88,7 +23,7 @@ private suspend fun RedditSession.loadGraphQlFeed(
  *   stays empty instead of showing communities nobody followed. Reddit
  *   separates the names with `+`, which has to be sent as `%2B`.
  */
-private suspend fun RedditSession.loadPublicFeed(
+internal suspend fun RedditSession.loadRedditFeed(
     kind: FeedKind,
     cursor: String?,
     limit: Int
@@ -110,9 +45,41 @@ private suspend fun RedditSession.loadPublicFeed(
         }
     }
 
+    return loadFeedListing(path, cursor, limit)
+}
+
+/**
+ * One page of a community's or a user's posts for their profile screen.
+ * Reddit serves both under the same listing shape: `r/<name>/<sort>` and
+ * `user/<name>/<sort>`.
+ */
+internal suspend fun RedditSession.loadRedditTargetFeed(
+    target: FeedTarget,
+    id: String,
+    sort: FeedSort,
+    cursor: String?,
+    limit: Int
+): FeedPage {
+    val prefix = when (target) {
+        FeedTarget.Community -> "r"
+        FeedTarget.User -> "user"
+    }
+
+    val path = "$prefix/${redditUrlEncode(id)}/${sort.name.lowercase()}"
+
+    return loadFeedListing(path, cursor, limit)
+}
+
+private suspend fun RedditSession.loadFeedListing(
+    path: String,
+    cursor: String?,
+    limit: Int
+): FeedPage {
     val query = buildMap {
         put("limit", limit.coerceIn(1, 100).toString())
         put("raw_json", "1")
+        // A post carries no community icon of its own; the detail block does.
+        put("sr_detail", "true")
         cursor?.takeIf { it.isNotBlank() }?.let { value -> put("after", value) }
     }
 
@@ -123,8 +90,10 @@ private suspend fun RedditSession.loadPublicFeed(
         mapRedditFeedItem(accountId, data)
     }
 
+    // A Redgifs link is only a page until its API names the file behind it,
+    // so the page is completed before the feed sees it.
     return FeedPage(
-        items = items.distinctBy { item -> item.key },
+        items = resolveRedgifs(items).distinctBy { item -> item.key },
         nextCursor = listing.after
     )
 }

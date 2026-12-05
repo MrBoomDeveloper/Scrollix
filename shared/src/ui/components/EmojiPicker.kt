@@ -69,6 +69,18 @@ import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 
 private val GridSpacing = 2.dp
 
+/**
+ * Height of the picker on a narrow window: half of it, as in Telegram, so a
+ * few rows are visible above the composer. Clamped so a small phone still
+ * shows a usable grid and a tall window does not stretch the sheet.
+ */
+@Composable
+internal fun rememberPickerHeight(): Dp {
+    val density = LocalDensity.current
+    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
+    return (windowHeight * 0.5f).coerceIn(320.dp, 560.dp)
+}
+
 /** Applies the user's pack order, keeping unlisted packs in server order. */
 internal fun orderedStickerPacks(
     packs: List<StickerPack>,
@@ -103,11 +115,7 @@ internal fun EmojiPickerDialog(
     /** Emoji fields (poll question/options) only accept emoji. */
     emojiOnly: Boolean = false
 ) {
-    // Half of the window, clamped so the picker is neither a strip on a small
-    // phone nor taller than it needs to be on a desktop monitor.
-    val density = LocalDensity.current
-    val windowHeight = with(density) { LocalWindowInfo.current.containerSize.height.toDp() }
-    val pickerHeight = (windowHeight * 0.5f).coerceIn(300.dp, 520.dp)
+    val pickerHeight = rememberPickerHeight()
 
     AppModal(onDismissRequest = onDismiss) {
         EmojiPicker(
@@ -152,10 +160,10 @@ internal fun EmojiPicker(
 
     val activeTab = if (emojiOnly) 0 else selectedTab
 
+    // The caller owns the height: the composer sizes it from the window, and
+    // the anchored desktop popup from its own maximum.
     Surface(
-        modifier = modifier
-            .fillMaxWidth()
-            .height(300.dp),
+        modifier = modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surfaceContainer
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -452,7 +460,9 @@ internal fun PickerSticker(
     media: MessageMedia,
     session: StickerSession,
     size: Dp,
-    onClick: (() -> Unit)? = null
+    onClick: (() -> Unit)? = null,
+    /** Inset of the artwork inside [size]; the pack grids draw edge to edge. */
+    contentPadding: Dp = 4.dp
 ) {
     val fileId = media.stickerFileId ?: media.fileId
     var data by remember(fileId) { mutableStateOf<ByteArray?>(null) }
@@ -491,7 +501,7 @@ internal fun PickerSticker(
                     Modifier
                 }
             )
-            .padding(4.dp),
+            .padding(contentPadding),
         contentAlignment = Alignment.Center
     ) {
         // Stickers and custom emoji fade in once their file has loaded.

@@ -89,9 +89,16 @@ internal class RedditApi(
     private var sessionCookie: String? = null
     private var loid: String? = null
 
+    /** Set once `gql-fed` refuses a bearer this client can mint. */
+    private var graphQlRefused = false
+
     /** True when the stored token belongs to a signed-in Reddit account. */
     val hasUserToken: Boolean
         get() = userToken && accessToken != null
+
+    /** True when a signed-in Reddit session can sign web reads. */
+    val hasSessionCookie: Boolean
+        get() = !sessionCookie.isNullOrBlank()
 
     /**
      * The bearer Reddit granted this session. Reddit Chat logs in to its
@@ -157,33 +164,38 @@ internal class RedditApi(
     }
 
     /**
-     * Runs one of Reddit's internal GraphQL operations. The personalized home
-     * feeds only exist behind a signed-in session; an app-only token is
-     * answered with `NOT_AUTHENTICATED`.
+     * Runs one of Reddit's internal GraphQL operations.
+     *
+     * `gql-fed.reddit.com` accepts only the device token the official app
+     * mints; every bearer this client can obtain is answered with
+     * `NOT_AUTHENTICATED`. That 401 says nothing about the OAuth session, so it
+     * must not invalidate it, and the refusal is remembered: retrying it on
+     * every feed page costs a request and looks like a client hammering the
+     * endpoint.
      */
     suspend fun graphQl(
         operationName: String,
         query: String,
         variables: JsonObject
     ): JsonObject {
+        if (graphQlRefused) throw SessionException(
+            SessionErrorCode.Unauthorized,
+            "Reddit's GraphQL service does not accept this session"
+        )
+
         val body = buildJsonObject {
             put("operationName", operationName)
             put("query", query)
             put("variables", variables)
         }.toString().encodeToByteArray()
 
-        var token = ensureToken()
-        var response = graphQlRequest(operationName, body, token)
-
-        if (response?.status == 401) {
-            invalidateToken()
-            token = ensureToken()
-            response = graphQlRequest(operationName, body, token)
-        }
+        val token = ensureToken()
+        val response = graphQlRequest(operationName, body, token)
 
         val answer = response
             ?: throw SessionException(SessionErrorCode.Network, "Reddit did not answer")
 
+        if (answer.status == 401) graphQlRefused = true
         if (answer.status !in 200..299) throw httpFailure(answer)
 
         val root = runCatching { json.parseToJsonElement(answer.body).jsonObject }
@@ -771,6 +783,51 @@ internal class RedditApi(
     }
 
     /**
+     * Patches a JSON resource, which is how the preferences endpoint is
+     * written. The answer is the updated resource or an empty object.
+     */
+    suspend fun patchJson(path: String, body: JsonObject): JsonObject {
+        val url = buildUrl(path, emptyMap())
+
+        var token = ensureToken()
+        var response = patchRequest(url, body.toString().encodeToByteArray(), token)
+
+        if (response?.status == 401) {
+            invalidateToken()
+            token = ensureToken()
+            response = patchRequest(url, body.toString().encodeToByteArray(), token)
+        }
+
+        val answer = response
+            ?: throw SessionException(SessionErrorCode.Network, "Reddit did not answer")
+
+        if (answer.status !in 200..299) throw httpFailure(answer)
+
+        return runCatching { json.parseToJsonElement(answer.body).jsonObject }
+            .getOrDefault(JsonObject(emptyMap()))
+    }
+
+    private suspend fun patchRequest(
+        url: String,
+        body: ByteArray,
+        token: String
+    ): RedditHttpResponse? = try {
+        redditHttpRequest(
+            url = url,
+            method = "PATCH",
+            headers = mapOf(
+                "User-Agent" to RedditUserAgent,
+                "Authorization" to "Bearer $token",
+                "Accept" to "application/json"
+            ),
+            body = body,
+            contentType = "application/json"
+        )
+    } catch (exception: CancellationException) {
+        throw exception
+    }
+
+    /**
      * Runs a POST whose answer is Reddit's `json`/`jquery` status envelope
      * rather than the resource. Voting and saving report a refusal inside a 200
      * answer, so the envelope is what tells success from "please log in".
@@ -839,8 +896,9 @@ internal class RedditApi(
      *
      * The internal GraphQL endpoint answers 401 to a token it does not
      * recognize, and this client cannot mint the device token the official app
-     * presents. The public route serves the same thread to an anonymous
-     * browser, so it is the fallback for reads that GraphQL refuses.
+     * presents. The web route serves the same thread only to a request that
+     * carries the sign-in cookie; without one Reddit answers the whole route
+     * with a 403 block page, which is why a signed-in session is required.
      */
     suspend fun publicListings(
         path: String,
@@ -851,16 +909,34 @@ internal class RedditApi(
         val response = try {
             redditHttpRequest(
                 url = url,
-                headers = mapOf(
-                    "User-Agent" to RedditUserAgent,
-                    "Accept" to "application/json"
-                )
+                headers = buildMap {
+                    put("User-Agent", RedditUserAgent)
+                    put("Accept", "application/json")
+
+                    sessionCookie?.takeIf { value -> value.isNotBlank() }?.let { value ->
+                        put("Cookie", value)
+                    }
+
+                    loid?.takeIf { value -> value.isNotBlank() }?.let { value ->
+                        put("x-reddit-loid", value)
+                    }
+                }
             )
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
             null
         } ?: throw SessionException(SessionErrorCode.Network, "Reddit did not answer")
+
+        // The web routes answer anonymous traffic with a 403 block page. Say
+        // what is missing instead of reporting a refusal the reader cannot
+        // act on.
+        if (response.status == 403 && sessionCookie.isNullOrBlank()) {
+            throw SessionException(
+                SessionErrorCode.Unauthorized,
+                "Sign in to Reddit to read this page"
+            )
+        }
 
         if (response.status !in 200..299) throw httpFailure(response)
 

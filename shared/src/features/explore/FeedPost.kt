@@ -8,15 +8,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.tooling.preview.datasource.LoremIpsum
 import androidx.compose.ui.unit.dp
-import coil3.compose.AsyncImage
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.model.FeedMedia
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.icons.*
 import com.mrboomdev.scrollix.ui.theme.ScrollixPreviewTheme
@@ -28,8 +26,13 @@ fun FeedPost(
 	authorName: String,
 	/** Community and time line shown after the author, without the dot. */
 	subtitle: String? = null,
+	/** Author handle shown before [subtitle], e.g. `u/bob`. */
+	authorLine: String? = null,
 	text: String?,
-	imageUrl: String? = null,
+	/** Attachments, in the provider's order. */
+	media: List<FeedMedia> = emptyList(),
+	/** Opens attachment [index] in the fullscreen viewer. */
+	onOpenMedia: ((index: Int) -> Unit)? = null,
 	likesCount: Int?,
 	dislikesCount: Int?,
 	votesCount: Int?,
@@ -38,6 +41,10 @@ fun FeedPost(
 	isUpvoted: Boolean = false,
 	isDownvoted: Boolean = false,
 	isSaved: Boolean = false,
+	/** Opens the community the post was published in. */
+	onOpenCommunity: (() -> Unit)? = null,
+	/** Opens the profile of the post's author. */
+	onOpenAuthor: (() -> Unit)? = null,
 	onLike: (() -> Unit)?,
 	onDislike: (() -> Unit)?,
 	onComments: (() -> Unit)? = null,
@@ -53,26 +60,76 @@ fun FeedPost(
 			horizontalArrangement = Arrangement.spacedBy(8.dp)
 		) {
 			AvatarImage(
-				modifier = Modifier.size(40.dp),
+				modifier = Modifier
+					.size(40.dp)
+					.then(
+						if (onOpenCommunity != null) {
+							Modifier.clickable(
+								onClickLabel = "Open community",
+								onClick = onOpenCommunity
+							)
+						} else {
+							Modifier
+						}
+					),
 				avatar = authorAvatar
 			)
 
 			Column {
 				Row(verticalAlignment = Alignment.CenterVertically) {
+					// The name leads the card, and the community it names opens
+					// on a tap exactly like its avatar does.
+					val nameModifier = onOpenCommunity?.let { open ->
+						Modifier.clickable(
+							onClickLabel = "Open community",
+							onClick = open
+						)
+					} ?: Modifier
+
+					// The name yields room to the handle and the time instead of
+					// pushing them out of the card.
 					Text(
+						modifier = Modifier
+							.weight(1f, fill = false)
+							.then(nameModifier),
 						fontWeight = FontWeight.Bold,
+						maxLines = 1,
+						overflow = TextOverflow.Ellipsis,
 						text = authorName
 					)
 
-					subtitle?.let { line ->
-						Text(
-							modifier = Modifier.width(0.dp).weight(1f),
-							color = MaterialTheme.colorScheme.secondary,
-							maxLines = 1,
-							overflow = TextOverflow.Ellipsis,
-							text = " • $line"
-						)
-					} ?: Spacer(Modifier.weight(1f))
+					Row(modifier = Modifier.weight(1f)) {
+						authorLine?.let { line ->
+							Text(
+								modifier = Modifier
+									.padding(start = 6.dp)
+									.then(
+										if (onOpenAuthor != null) {
+											Modifier.clickable(
+												onClickLabel = "Open profile",
+												onClick = onOpenAuthor
+											)
+										} else {
+											Modifier
+										}
+									),
+								color = MaterialTheme.colorScheme.secondary,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+								text = line
+							)
+						}
+
+						subtitle?.let { line ->
+							Text(
+								modifier = Modifier.weight(1f),
+								color = MaterialTheme.colorScheme.secondary,
+								maxLines = 1,
+								overflow = TextOverflow.Ellipsis,
+								text = if (authorLine == null) " • $line" else " · $line"
+							)
+						}
+					}
 
 					onMore?.also { onMore ->
 						Icon(
@@ -94,18 +151,13 @@ fun FeedPost(
 			}
 		}
 
-		imageUrl?.also { imageUrl ->
-			AsyncImage(
-				modifier = Modifier
-					.padding(start = 48.dp)
-					.fillMaxWidth()
-					.heightIn(max = 420.dp)
-					.clip(MaterialTheme.shapes.large),
-				model = imageUrl,
-				contentDescription = null,
-				contentScale = ContentScale.Crop
-			)
-		}
+		FeedPostMedia(
+			modifier = Modifier
+				.padding(start = 48.dp)
+				.fillMaxWidth(),
+			media = media,
+			onOpenMedia = onOpenMedia
+		)
 
 		Row(
 			modifier = Modifier.padding(start = 40.dp),
@@ -119,7 +171,7 @@ fun FeedPost(
 				PaddingValues()
 			} else ButtonDefaults.TextButtonContentPadding
 
-							onLike?.also { onLike ->
+			onLike?.also { onLike ->
 				TextButton(
 					modifier = voteButtonModifier,
 					contentPadding = voteButtonPadding,
@@ -132,8 +184,8 @@ fun FeedPost(
 						} else {
 							LocalContentColor.current
 						},
-						imageVector = like_icon,
-						contentDescription = null
+						imageVector = if (isUpvoted) like_icon_filled else like_icon,
+						contentDescription = if (isUpvoted) "Remove upvote" else "Upvote"
 					)
 
 					likesCount?.also { likesCount ->
@@ -168,8 +220,8 @@ fun FeedPost(
 						} else {
 							LocalContentColor.current
 						},
-						imageVector = dislike_icon,
-						contentDescription = null
+						imageVector = if (isDownvoted) dislike_icon_filled else dislike_icon,
+						contentDescription = if (isDownvoted) "Remove downvote" else "Downvote"
 					)
 
 					dislikesCount?.also { dislikesCount ->
@@ -221,8 +273,8 @@ fun FeedPost(
 						} else {
 							LocalContentColor.current
 						},
-						imageVector = bookmark_icon,
-						contentDescription = null
+						imageVector = if (isSaved) bookmark_icon_filled else bookmark_icon,
+						contentDescription = if (isSaved) "Remove from saved" else "Save post"
 					)
 				}
 			}
@@ -260,6 +312,7 @@ private fun FeedPostPreview() {
 		FeedPost(
 			authorAvatar = avatar,
 			authorName = "MrBoomDev",
+			authorLine = "u/boomdev",
 			subtitle = "r/Android · 10h",
 			text = remember { LoremIpsum().values.max() },
 			likesCount = 6767,
@@ -288,8 +341,9 @@ private fun FeedPostWithVotesPreview() {
 	ScrollixPreviewTheme {
 		FeedPost(
 			authorAvatar = avatar,
-			authorName = "MrBoomDev",
-			subtitle = "r/Android · 10h",
+			authorName = "r/Android",
+			authorLine = "u/boomdev",
+			subtitle = "10h",
 			text = remember { LoremIpsum().values.max() },
 			likesCount = null,
 			dislikesCount = null,

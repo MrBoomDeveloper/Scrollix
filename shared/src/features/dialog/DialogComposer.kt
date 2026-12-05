@@ -42,6 +42,7 @@ import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
 import com.mrboomdev.scrollix.platform.media.RecordedMedia
 import com.mrboomdev.scrollix.platform.media.VideoNotePreview
 import com.mrboomdev.scrollix.ui.components.EmojiPicker
+import com.mrboomdev.scrollix.ui.components.rememberPickerHeight
 import com.mrboomdev.scrollix.ui.icons.send_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 
@@ -711,10 +712,12 @@ internal fun BoxScope.DialogComposer(
                     )
                 }
             } else if (showEmojiPicker && session != null) {
+                // On a phone the picker takes half of the window, as in
+                // Telegram, instead of a fixed strip at the bottom.
                 emojiPickerContent(
                     Modifier
                         .fillMaxWidth()
-                        .heightIn(max = 320.dp)
+                        .height(rememberPickerHeight())
                 )
             }
                 }

@@ -33,10 +33,12 @@ import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
 import com.mrboomdev.scrollix.data.provider.TelegramLinkTarget
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.dialog.bots.WebAppLinkDialog
+import com.mrboomdev.scrollix.features.explore.FeedMediaViewerOverlay
 import com.mrboomdev.scrollix.features.home.adjacentDialogEntry
 import com.mrboomdev.scrollix.features.home.firstUnreadEntry
 import com.mrboomdev.scrollix.features.share.ShareTargetOverlay
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
+import com.mrboomdev.scrollix.platform.DismissKeyboardBackHandler
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.*
 import com.mrboomdev.scrollix.ui.components.dialog.QrScannerDialog
@@ -715,6 +717,11 @@ fun App() {
 							)
 						)
 
+						// Composed after the navigation host on purpose: it registers
+						// last, so an open keyboard takes the gesture instead of the
+						// screen closing under it.
+						DismissKeyboardBackHandler()
+
 						AnimatedVisibility(showBottomNavigation && !useRail) {
 							ShortNavigationBar(
 								containerColor = MaterialTheme.colorScheme.background
@@ -763,6 +770,8 @@ fun App() {
 				}
 
 				MediaViewerOverlay()
+
+				FeedMediaViewerOverlay()
 
 				ShareTargetOverlay()
 

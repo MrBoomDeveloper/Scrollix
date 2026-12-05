@@ -17,6 +17,19 @@ data class VideoPlaybackState(
     val error: String? = null
 )
 
+/**
+ * A video a provider can read in pieces, so playback starts before the file is
+ * downloaded. [read] answers with the bytes at [offset]; a provider that keeps
+ * its own block size may return a larger window, and the caller consumes the
+ * leading bytes it asked for.
+ */
+class StreamingMedia(
+    val fileId: Int,
+    /** Whole file size in bytes, or 0 when the provider did not report it. */
+    val size: Long,
+    val read: suspend (offset: Long, length: Long) -> ByteArray?
+)
+
 interface VideoPlayback {
     val state: StateFlow<VideoPlaybackState>
 
@@ -26,6 +39,28 @@ interface VideoPlayback {
         startPositionMs: Long = 0L,
         autoPlay: Boolean = true
     ): Boolean
+
+    /**
+     * Plays a stream straight from a URL - DASH, HLS or a progressive file -
+     * without downloading it first. A platform whose decoder cannot open a
+     * stream keeps returning false, and the caller falls back to [load].
+     */
+    fun loadUrl(
+        url: String,
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true
+    ): Boolean = false
+
+    /**
+     * Plays a provider file through [StreamingMedia] instead of waiting for a
+     * full download. A platform without range reads returns false and the
+     * caller downloads the file as before.
+     */
+    fun loadStream(
+        media: StreamingMedia,
+        startPositionMs: Long = 0L,
+        autoPlay: Boolean = true
+    ): Boolean = false
 
     fun play()
     fun pause()

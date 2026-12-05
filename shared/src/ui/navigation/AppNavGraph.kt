@@ -14,7 +14,10 @@ import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
 import com.mrboomdev.scrollix.features.dialog.DialogScreen
 import com.mrboomdev.scrollix.features.drafts.DraftsScreen
 import com.mrboomdev.scrollix.features.explore.ExploreScreen
+import com.mrboomdev.scrollix.features.explore.ExploreScreenViewModel
 import com.mrboomdev.scrollix.features.explore.FeedCommentsScreen
+import com.mrboomdev.scrollix.features.explore.FeedProfileScreen
+import com.mrboomdev.scrollix.data.model.FeedTarget
 import com.mrboomdev.scrollix.features.home.HomeScreen
 import com.mrboomdev.scrollix.features.login.LoginScreen
 import com.mrboomdev.scrollix.features.profile.ProfileScreen
@@ -44,6 +47,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation3.runtime.NavBackStack
 import androidx.navigation3.runtime.NavEntry
 import androidx.navigation3.runtime.NavKey
@@ -52,11 +56,17 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3AdaptiveApi::class)
 @Composable
-fun rememberAppEntryProvider(
+internal fun rememberAppEntryProvider(
     backStack: NavBackStack<NavKey>,
     selectedDialog: State<Route.Dialog?>,
     onSelectDialog: (Route.Dialog?) -> Unit,
-    onScanQr: () -> Unit
+    onScanQr: () -> Unit,
+    /**
+     * Hoisted out of the route: the Explore entry leaves the composition when
+     * another bottom-bar tab is picked, and its feed and scroll must survive
+     * that.
+     */
+    exploreViewModel: ExploreScreenViewModel = viewModel { ExploreScreenViewModel() }
 ): (NavKey) -> NavEntry<NavKey> {
     return entryProvider {
         // The home entry is the list pane of the Navigation 3 list/detail
@@ -107,14 +117,59 @@ fun rememberAppEntryProvider(
 
         entry<Route.Explore> {
             ExploreScreen(
+                viewModel = exploreViewModel,
                 onOpenComments = { accountId, postId ->
                     backStack += Route.FeedComments(
                         accountId = accountId,
                         postId = postId
                     )
                 },
+                onOpenCommunity = { accountId, community ->
+                    backStack.pushIfNew(Route.FeedCommunity(accountId, community))
+                },
+                onOpenUser = { accountId, username ->
+                    backStack.pushIfNew(Route.FeedUser(accountId, username))
+                },
                 onManageAccounts = {
                     backStack += Route.Accounts
+                }
+            )
+        }
+
+        entry<Route.FeedCommunity> { route ->
+            FeedProfileScreen(
+                accountId = route.accountId,
+                target = FeedTarget.Community,
+                targetId = route.community,
+                title = route.title ?: "r/${route.community}",
+                onBack = { backStack.removeLastOrNull() },
+                onOpenComments = { accountId, postId ->
+                    backStack += Route.FeedComments(accountId, postId)
+                },
+                onOpenCommunity = { accountId, community ->
+                    backStack.pushIfNew(Route.FeedCommunity(accountId, community))
+                },
+                onOpenUser = { accountId, username ->
+                    backStack.pushIfNew(Route.FeedUser(accountId, username))
+                }
+            )
+        }
+
+        entry<Route.FeedUser> { route ->
+            FeedProfileScreen(
+                accountId = route.accountId,
+                target = FeedTarget.User,
+                targetId = route.username,
+                title = route.title ?: "u/${route.username}",
+                onBack = { backStack.removeLastOrNull() },
+                onOpenComments = { accountId, postId ->
+                    backStack += Route.FeedComments(accountId, postId)
+                },
+                onOpenCommunity = { accountId, community ->
+                    backStack.pushIfNew(Route.FeedCommunity(accountId, community))
+                },
+                onOpenUser = { accountId, username ->
+                    backStack.pushIfNew(Route.FeedUser(accountId, username))
                 }
             )
         }
@@ -125,6 +180,12 @@ fun rememberAppEntryProvider(
                 postId = route.postId,
                 onBack = {
                     backStack.removeLastOrNull()
+                },
+                onOpenCommunity = { accountId, community ->
+                    backStack.pushIfNew(Route.FeedCommunity(accountId, community))
+                },
+                onOpenUser = { accountId, username ->
+                    backStack.pushIfNew(Route.FeedUser(accountId, username))
                 }
             )
         }
@@ -445,6 +506,13 @@ fun rememberAppEntryProvider(
             )
         }
     }
+}
+
+/** Pushes a profile unless it is already the screen on top. */
+private fun NavBackStack<NavKey>.pushIfNew(route: Route) {
+    if (lastOrNull() == route) return
+
+    add(route)
 }
 
 private fun androidx.navigation3.runtime.NavBackStack<NavKey>.openDialog(

@@ -2,6 +2,7 @@ package com.mrboomdev.scrollix.ui.components
 
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.provider.MediaSession
+import com.mrboomdev.scrollix.platform.media.StreamingMedia
 import com.mrboomdev.scrollix.platform.media.VideoPlayback
 import com.mrboomdev.scrollix.platform.media.VideoPlaybackState
 import com.mrboomdev.scrollix.platform.media.createVideoPlayer
@@ -37,8 +38,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /** Draws video output. Android attaches a TextureView; desktop draws frames. */
 @Composable
@@ -88,6 +87,28 @@ fun VideoPlayer(
 
         player.stop()
 
+        // A provider that can hand over windows of a file is played before the
+        // whole video arrives; only one that cannot falls back to a download.
+        val currentSession = session
+
+        if (currentSession != null && currentSession.supportsMediaRanges && media.size > 0L) {
+            val streamed = player.loadStream(
+                media = StreamingMedia(
+                    fileId = fileId,
+                    size = media.size,
+                    read = { offset, length ->
+                        currentSession.loadMediaRange(fileId, servedUniqueId, offset, length)
+                    }
+                ),
+                autoPlay = isActive
+            )
+
+            if (streamed) {
+                loadError = null
+                return@LaunchedEffect
+            }
+        }
+
         val bytes = session?.loadMediaBytes(fileId, servedUniqueId)
         if (bytes == null) {
             loadError = "Couldn't download this video"
@@ -95,10 +116,10 @@ fun VideoPlayer(
         }
 
         loadError = null
-        if (!withContext(Dispatchers.IO) {
-                player.load(bytes, startPositionMs = 0L, autoPlay = isActive)
-            }
-        ) {
+
+        // The decoder is driven from the main thread on every platform; the
+        // download above is the only part that runs off it.
+        if (!player.load(bytes, startPositionMs = 0L, autoPlay = isActive)) {
             loadError = "Can't play this video"
         }
     }

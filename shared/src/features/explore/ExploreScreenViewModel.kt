@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.features.explore
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -8,8 +9,10 @@ import androidx.lifecycle.viewModelScope
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.FeedItem
 import com.mrboomdev.scrollix.data.model.FeedKind
+import com.mrboomdev.scrollix.data.model.FeedMedia
 import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.provider.FeedSession
+import com.mrboomdev.scrollix.data.provider.MediaSession
 import kotlinx.coroutines.launch
 
 private const val FeedPageSize = 25
@@ -39,8 +42,20 @@ internal class ExploreScreenViewModel : ViewModel() {
     var following by mutableStateOf(ExploreFeedState())
         private set
 
+    /** The tab the picker shows; the other one is not loaded until opened. */
+    var selectedKind by mutableStateOf(FeedKind.ForYou)
+        private set
+
+    // Scroll belongs to the tab, not to the composition: a tab switch (or
+    // leaving Explore) must bring the reader back where they were.
+    val forYouListState = LazyListState()
+    val followingListState = LazyListState()
+
     private var feedSessions: List<FeedSession> = emptyList()
     private var generation = 0
+
+    /** Tabs whose first page was asked for at least once. */
+    private val requested = mutableSetOf<FeedKind>()
 
     private val cursors = mutableMapOf<FeedKind, MutableMap<String, String?>>()
     private val ended = mutableMapOf<FeedKind, MutableSet<String>>()
@@ -60,17 +75,46 @@ internal class ExploreScreenViewModel : ViewModel() {
         }
     }
 
+ /** The visible tab, used by the "Refresh feed" action. */
     fun refresh() {
+        refresh(selectedKind)
+    }
+
+    /**
+     * Reloads one tab. The other tab is emptied and marked as not loaded, so
+     * it fetches again when it is opened instead of loading while invisible.
+     */
+    fun refresh(kind: FeedKind) {
         generation += 1
         cursors.clear()
         ended.clear()
+        requested.clear()
+        requested += kind
 
         forYou = initial(FeedKind.ForYou)
         following = initial(FeedKind.Following)
 
-        val currentGeneration = generation
-        load(FeedKind.ForYou, reset = true, expectedGeneration = currentGeneration)
-        load(FeedKind.Following, reset = true, expectedGeneration = currentGeneration)
+        load(kind, reset = true, expectedGeneration = generation)
+    }
+
+    /**
+     * Loads a tab the first time it becomes visible. Two tabs never load at
+     * once: the one the reader did not open keeps its spinner until then.
+     */
+    fun ensureLoaded(kind: FeedKind) {
+        if (kind in requested) return
+
+        requested += kind
+        load(kind, reset = true, expectedGeneration = generation)
+    }
+
+    fun select(kind: FeedKind) {
+        selectedKind = kind
+    }
+
+    fun listState(kind: FeedKind): LazyListState = when (kind) {
+        FeedKind.ForYou -> forYouListState
+        FeedKind.Following -> followingListState
     }
 
     fun loadMore(kind: FeedKind) {
@@ -228,6 +272,20 @@ internal class ExploreScreenViewModel : ViewModel() {
 
         forYou = forYou.copy(items = forYou.items.updated())
         following = following.copy(items = following.items.updated())
+    }
+
+    /**
+     * Bytes of one attachment. A feed post addresses its media by URL, which
+     * the session downloads on demand: nothing is fetched until a video is
+     * actually played.
+     */
+    suspend fun loadVideoBytes(item: FeedItem, media: FeedMedia): ByteArray? {
+        val session = sessionOf(item) as? MediaSession ?: return null
+
+        return session.loadFileIfUnique(
+            fileId = media.url.hashCode(),
+            uniqueId = media.url
+        ).getOrNull()
     }
 
     private fun sessionOf(item: FeedItem): FeedSession? = feedSessions.firstOrNull { session ->

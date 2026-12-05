@@ -215,6 +215,10 @@ internal fun ProfileScreenActions(
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
+    // An owner cannot unfollow what they own, so the subscription button is
+    // not offered on a channel the reader owns.
+    val isOwner = dialog?.role == ChatRole.Owner
+
     // Notification settings only make sense for chats the account is part of.
     // A group or channel the user has not joined has nothing to mute.
     val isMemberChat = dialog?.kind == DialogKind.Group ||
@@ -228,7 +232,7 @@ internal fun ProfileScreenActions(
             Modifier.weight(1f)
         } else Modifier
 
-        if(isChannel) {
+        if(isChannel && !isOwner) {
             Button(
                 modifier = actionModifier,
                 enabled = !isUpdatingSubscription,

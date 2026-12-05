@@ -2,6 +2,7 @@ package com.mrboomdev.scrollix.data.reddit
 
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.FeedComment
+import com.mrboomdev.scrollix.data.model.FeedCommentPage
 import com.mrboomdev.scrollix.data.model.FeedCommentThread
 import com.mrboomdev.scrollix.data.model.FeedItem
 import com.mrboomdev.scrollix.data.model.SessionErrorCode
@@ -22,11 +23,12 @@ import kotlinx.serialization.json.put
 /**
  * Loads one post with its discussion.
  *
- * The private JSON route (`oauth.reddit.com/comments/<id>`) is closed to this
- * client, so the discussion comes from Reddit's internal GraphQL
- * `PostComments` operation, the one the official app calls. That endpoint
- * answers 401 to a token it does not recognize, so a refusal falls back to the
- * public web listing, which serves the same thread to a plain reader.
+ * `oauth.reddit.com/comments/<id>` answers a 403 block page even with a valid
+ * bearer, and the internal `PostComments` operation on `gql-fed.reddit.com`
+ * refuses every token this client can mint with `NOT_AUTHENTICATED`. The web
+ * listing is the route that works: with the sign-in cookie it serves the same
+ * thread the site renders. GraphQL stays as the fallback for a session that
+ * has no cookie to send.
  */
 internal suspend fun RedditSession.loadRedditComments(
     postId: String,
@@ -37,6 +39,8 @@ internal suspend fun RedditSession.loadRedditComments(
             SessionErrorCode.InvalidRequest,
             "The Reddit post id is missing"
         )
+
+    if (api.hasSessionCookie) return loadRedditCommentsFromListing(id36, limit)
 
     return try {
         loadRedditCommentsFromGraphQl(id36, limit)
@@ -93,7 +97,10 @@ private suspend fun RedditSession.loadRedditCommentsFromListing(
             "depth" to "6",
             "sort" to "confidence",
             "showmore" to "false",
-            "raw_json" to "1"
+            "raw_json" to "1",
+            // The card header draws the community icon, which the listing
+            // only carries inside the subreddit detail block.
+            "sr_detail" to "true"
         )
     )
 
@@ -107,9 +114,116 @@ private suspend fun RedditSession.loadRedditCommentsFromListing(
         )
 
     val comments = mutableListOf<FeedComment>()
-    collectRedditListingComments(pages.getOrNull(1)?.children.orEmpty(), comments)
+    val pending = mutableListOf<String>()
+    collectRedditListingComments(pages.getOrNull(1)?.children.orEmpty(), comments, pending)
 
-    return FeedCommentThread(post = post, comments = comments)
+    return FeedCommentThread(
+        post = post,
+        comments = enrichCommentAvatars(comments),
+        pendingCommentIds = pending
+    )
+}
+
+/**
+ * Fills in the branches the discussion listing truncated.
+ *
+ * Reddit marks them with a `more` child that names the comment ids it left
+ * out; `api/morechildren` answers those ids together with whatever it hid in
+ * turn, so a long thread is paged instead of silently missing.
+ */
+internal suspend fun RedditSession.loadRedditMoreComments(
+    postId: String,
+    commentIds: List<String>
+): FeedCommentPage {
+    val id36 = postId.removePrefix("t3_")
+    val ids = commentIds.distinct().filter { id -> id.isNotBlank() }.take(100)
+
+    if (ids.isEmpty()) return FeedCommentPage()
+
+    val root = api.postForm(
+        path = "api/morechildren",
+        form = mapOf(
+            "api_type" to "json",
+            "link_id" to "t3_$id36",
+            "children" to ids.joinToString(","),
+            "sort" to "confidence",
+            "depth" to "6",
+            "limit_children" to "false",
+            "raw_json" to "1"
+        )
+    )
+
+    val things = root.obj("json")
+        ?.obj("data")
+        ?.array("things")
+        .objects()
+
+    val comments = mutableListOf<FeedComment>()
+    val pending = mutableListOf<String>()
+    collectRedditListingComments(things, comments, pending)
+
+    return FeedCommentPage(
+        comments = enrichCommentAvatars(comments),
+        // The answer may hide branches again; whatever it named stays
+        // reachable instead of disappearing with the stub that was consumed.
+        pendingCommentIds = pending.distinct()
+    )
+}
+
+/**
+ * Gives the comments the avatars a listing does not include.
+ *
+ * Reddit puts an author's icon in the GraphQL shape, but the public listing a
+ * signed-in session reads carries only the name, so the icon comes from each
+ * author's own `about`. Lookups are capped and cached per session: a thread
+ * with a hundred comments by two people costs two requests, and one nobody
+ * answers leaves the initials in place.
+ */
+internal suspend fun RedditSession.enrichCommentAvatars(
+    comments: List<FeedComment>
+): List<FeedComment> {
+    val authors = comments
+        .mapNotNull { comment -> comment.authorName.handleOrNull() }
+        .distinct()
+        .take(25)
+
+    if (authors.isEmpty()) return comments
+
+    val icons = authors.associateWith { name -> commentAvatar(name) }
+
+    return comments.map { comment ->
+        if (comment.authorAvatar?.url != null) return@map comment
+
+        val handle = comment.authorName.handleOrNull() ?: return@map comment
+        val icon = icons[handle] ?: return@map comment
+
+        comment.copy(
+            authorAvatar = (comment.authorAvatar ?: Avatar.fromName(handle)).copy(url = icon)
+        )
+    }
+}
+
+/** The bare handle of a comment author, or null for a deleted one. */
+private fun String.handleOrNull(): String? = removePrefix("u/")
+    .takeIf { name -> name.isNotBlank() && name != "[deleted]" }
+
+/** One author's avatar, cached for the session. */
+private suspend fun RedditSession.commentAvatar(name: String): String? {
+    if (commentAvatars.containsKey(name)) return commentAvatars[name]
+
+    val icon = runCatching {
+        val data = api.getObject(
+            path = "user/${com.mrboomdev.scrollix.data.reddit.network.redditUrlEncode(name)}/about",
+            query = mapOf("raw_json" to "1")
+        ).obj("data")
+
+        (data?.string("snoovatar_img") ?: data?.string("icon_img"))
+            ?.let(::redditUnescapeHtml)
+            ?.takeIf { url -> url.startsWith("http") }
+    }.getOrNull()
+
+    commentAvatars[name] = icon
+    return icon
 }
 
 /**
@@ -187,9 +301,22 @@ internal fun collectRedditForestComments(
 /** Walks the nested `replies` listing, keeping each comment's own depth. */
 internal fun collectRedditListingComments(
     children: List<JsonObject>,
-    out: MutableList<FeedComment>
+    out: MutableList<FeedComment>,
+    /** Ids of the branches a `more` child withheld, in listing order. */
+    pending: MutableList<String> = mutableListOf()
 ) {
     children.forEach { child ->
+        if (child.string("kind") == "more") {
+            val data = child.obj("data") ?: return@forEach
+
+            data.array("children")
+                .objects()
+                .mapNotNull { id -> id.toString().trim('"').takeIf(String::isNotBlank) }
+                .forEach(pending::add)
+
+            return@forEach
+        }
+
         if (child.string("kind") != "t1") return@forEach
 
         val data = child.obj("data") ?: return@forEach
@@ -219,7 +346,8 @@ internal fun collectRedditListingComments(
                 ?.obj("data")
                 ?.array("children")
                 .objects(),
-            out
+            out,
+            pending
         )
     }
 }

@@ -30,6 +30,8 @@ import com.mrboomdev.scrollix.data.model.FeedCommentThread
 import com.mrboomdev.scrollix.data.model.FeedKind
 import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.model.FeedPage
+import com.mrboomdev.scrollix.data.model.FeedSort
+import com.mrboomdev.scrollix.data.model.FeedTarget
 import com.mrboomdev.scrollix.data.model.MessageHistory
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
@@ -44,7 +46,10 @@ import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.model.StickerSetInfo
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
 import com.mrboomdev.scrollix.data.model.asSessionException
+import com.mrboomdev.scrollix.data.provider.AccountChoice
+import com.mrboomdev.scrollix.data.provider.AccountPreferencesSession
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.provider.AccountToggle
 import com.mrboomdev.scrollix.data.provider.FeedSession
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
 import com.mrboomdev.scrollix.data.provider.MessagePage
@@ -83,7 +88,7 @@ class RedditSession(
     private val account: AccountRecord,
     internal val storage: PlatformStorage,
     parentScope: CoroutineScope
-) : AccountSession, FeedSession {
+) : AccountSession, FeedSession, AccountPreferencesSession {
     override val accountId: String = account.id
     override val providerId: String = RedditProviderId
     override val feedProviderId: String = RedditProviderId
@@ -153,6 +158,12 @@ class RedditSession(
 
     /** Display names per Matrix room, loaded with the room state. */
     internal val matrixMembers = mutableMapOf<String, Map<String, String>>()
+
+    /** Redgifs files, resolved per clip and cached for the session. */
+    internal val redgifs = RedgifsResolver()
+
+    /** Avatars of comment writers, which a listing does not carry. */
+    internal val commentAvatars = mutableMapOf<String, String?>()
 
     /** Next page token per Matrix room; Matrix pages backwards from it. */
     internal val matrixPageTokens = mutableMapOf<String, String?>()
@@ -760,11 +771,42 @@ class RedditSession(
         Result.failure(exception.asSessionException())
     }
 
+    override val supportedSorts: Set<FeedSort> = setOf(
+        FeedSort.Hot,
+        FeedSort.New,
+        FeedSort.Top
+    )
+
+    override suspend fun loadTargetFeed(
+        target: FeedTarget,
+        id: String,
+        sort: FeedSort,
+        cursor: String?,
+        limit: Int
+    ): Result<FeedPage> = try {
+        Result.success(loadRedditTargetFeed(target, id, sort, cursor, limit))
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
     override suspend fun loadComments(
         postId: String,
         limit: Int
     ): Result<FeedCommentThread> = try {
         Result.success(loadRedditComments(postId, limit))
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
+    override suspend fun loadMoreComments(
+        postId: String,
+        commentIds: List<String>
+    ): Result<com.mrboomdev.scrollix.data.model.FeedCommentPage> = try {
+        Result.success(loadRedditMoreComments(postId, commentIds))
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {
@@ -1106,6 +1148,45 @@ class RedditSession(
         providerDialogId: String,
         messageId: Long
     ): Result<Long?> = Result.success(null)
+
+    // -------------------------------------------------------- preferences --
+
+    /** Reddit keeps these on its servers, so they are edited per account. */
+    override val supportsAccountPreferences: Boolean get() = true
+
+    override suspend fun loadAccountPreferences(): Result<List<AccountToggle>> = try {
+        Result.success(loadRedditPreferences())
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
+    override suspend fun setAccountPreference(id: String, enabled: Boolean): Result<Unit> = try {
+        saveRedditPreference(id, booleanPreference(enabled))
+        Result.success(Unit)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
+    override suspend fun loadAccountChoices(): Result<List<AccountChoice>> = try {
+        Result.success(loadRedditPreferenceChoices())
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
+    override suspend fun setAccountChoice(id: String, optionId: String): Result<Unit> = try {
+        saveRedditPreference(id, stringPreference(optionId))
+        Result.success(Unit)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
 
     override suspend fun loadCustomEmoji(emojiId: Long): CustomEmojiAsset? = null
 

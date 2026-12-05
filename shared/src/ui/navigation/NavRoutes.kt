@@ -17,6 +17,25 @@ sealed interface Route: NavKey {
     @Serializable
     data class FeedComments(val accountId: String, val postId: String) : Route
 
+    /**
+     * Posts of one community, with its sort picker. [community] is the name
+     * without the `r/` prefix, which is what the provider takes.
+     */
+    @Serializable
+    data class FeedCommunity(
+        val accountId: String,
+        val community: String,
+        val title: String? = null
+    ) : Route
+
+    /** Posts of one user. [username] is the handle without the `u/` prefix. */
+    @Serializable
+    data class FeedUser(
+        val accountId: String,
+        val username: String,
+        val title: String? = null
+    ) : Route
+
     @Serializable
     data object Accounts : Route
 

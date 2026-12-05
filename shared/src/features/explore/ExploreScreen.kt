@@ -1,8 +1,8 @@
 package com.mrboomdev.scrollix.features.explore
 
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
@@ -14,10 +14,8 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.FeedItem
 import com.mrboomdev.scrollix.data.model.FeedKind
-import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.LoadingContent
 import com.mrboomdev.scrollix.ui.components.ScrollixLogo
@@ -30,12 +28,22 @@ import kotlinx.coroutines.launch
 @Composable
 internal fun ExploreScreen(
     onOpenComments: (accountId: String, postId: String) -> Unit,
+    onOpenCommunity: (accountId: String, community: String) -> Unit = { _, _ -> },
+    onOpenUser: (accountId: String, username: String) -> Unit = { _, _ -> },
     onManageAccounts: () -> Unit = {},
     viewModel: ExploreScreenViewModel = viewModel { ExploreScreenViewModel() }
 ) {
     val coroutineScope = rememberCoroutineScope()
-    val pagerState = rememberPagerState { 2 }
+    val pagerState = rememberPagerState(
+        initialPage = if (viewModel.selectedKind == FeedKind.Following) 1 else 0
+    ) { 2 }
     val topAppBarBehaviour = TopAppBarDefaults.enterAlwaysScrollBehavior()
+
+    // The tab the picker rests on is the tab that loads: opening Explore must
+    // not fetch the feed the reader never looked at.
+    LaunchedEffect(pagerState.currentPage) {
+        viewModel.select(if (pagerState.currentPage == 0) FeedKind.ForYou else FeedKind.Following)
+    }
 
     Scaffold(
         modifier = Modifier.nestedScroll(topAppBarBehaviour.nestedScrollConnection),
@@ -134,7 +142,11 @@ internal fun ExploreScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                state = pagerState
+                state = pagerState,
+                // The pager composes its neighbours ahead of time; with a
+                // neighbour composed, its feed would load the moment Explore
+                // opens.
+                beyondViewportPageCount = 0
             ) { page ->
                 val kind = if (page == 0) FeedKind.ForYou else FeedKind.Following
                 val state = if (page == 0) viewModel.forYou else viewModel.following
@@ -143,8 +155,12 @@ internal fun ExploreScreen(
                     kind = kind,
                     state = state,
                     viewModel = viewModel,
+                    listState = viewModel.listState(kind),
+                    onEnsureLoaded = { viewModel.ensureLoaded(kind) },
                     onLoadMore = { viewModel.loadMore(kind) },
-                    onOpenComments = onOpenComments
+                    onOpenComments = onOpenComments,
+                    onOpenCommunity = onOpenCommunity,
+                    onOpenUser = onOpenUser
                 )
             }
         }
@@ -156,9 +172,17 @@ private fun ExploreFeed(
     kind: FeedKind,
     state: ExploreFeedState,
     viewModel: ExploreScreenViewModel,
+    listState: LazyListState,
+    onEnsureLoaded: () -> Unit,
     onLoadMore: () -> Unit,
-    onOpenComments: (accountId: String, postId: String) -> Unit
+    onOpenComments: (accountId: String, postId: String) -> Unit,
+    onOpenCommunity: (accountId: String, community: String) -> Unit,
+    onOpenUser: (accountId: String, username: String) -> Unit
 ) {
+    LaunchedEffect(kind) {
+        onEnsureLoaded()
+    }
+
     if (state.items.isEmpty()) {
         Box(
             modifier = Modifier
@@ -191,53 +215,24 @@ private fun ExploreFeed(
         return
     }
 
-    LazyColumn {
+    LazyColumn(state = listState) {
         items(
             items = state.items,
             key = FeedItem::key
         ) { item ->
-            FeedPost(
+            FeedCard(
+                item = item,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable {
-                        onOpenComments(item.accountId, item.id)
-                    }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
-
-                // A Reddit card leads with the community it was posted in;
-                // the reader's name follows it, like on the site.
-                authorAvatar = item.communityAvatar
-                    ?: item.communityName?.let { name -> Avatar.fromName(name) }
-                    ?: item.authorAvatar
-                    ?: Avatar.fromName(item.authorName),
-                authorName = item.communityName ?: item.authorName,
-                subtitle = listOfNotNull(
-                    item.authorName.takeIf { item.communityName != null },
-                    formatTime(item.createdAt).takeIf { item.createdAt > 0 }
-                ).joinToString(" · ").takeIf { line -> line.isNotBlank() },
-                text = buildString {
-                    append(item.title)
-
-                    if (item.body.isNotBlank()) {
-                        append("\n\n")
-                        append(item.body)
-                    }
+                loadVideo = { media -> viewModel.loadVideoBytes(item, media) },
+                onOpen = { onOpenComments(item.accountId, item.id) },
+                onOpenCommunity = { community ->
+                    onOpenCommunity(item.accountId, community)
                 },
-                imageUrl = item.imageUrl,
-                likesCount = null,
-                dislikesCount = null,
-                votesCount = item.likesCount,
-                commentsCount = item.commentsCount,
-                isUpvoted = item.userVote > 0,
-                isDownvoted = item.userVote < 0,
-                isSaved = item.isSaved,
-                onLike = { viewModel.vote(item, 1) },
-                onDislike = { viewModel.vote(item, -1) },
-                onComments = {
-                    onOpenComments(item.accountId, item.id)
-                },
-                onBookmark = { viewModel.toggleSaved(item) },
-                onShare = null
+                onOpenUser = { handle -> onOpenUser(item.accountId, handle) },
+                onVote = { direction -> viewModel.vote(item, direction) },
+                onBookmark = { viewModel.toggleSaved(item) }
             )
 
             HorizontalDivider(

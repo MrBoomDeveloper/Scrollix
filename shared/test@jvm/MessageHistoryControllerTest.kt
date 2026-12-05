@@ -8,6 +8,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
+import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -399,7 +400,9 @@ class MessageHistoryControllerTest {
                     offset < 0 && fromMessageId == 10L ->
                         Result.success(page(gapPage))
 
-                    offset < 0 -> Result.success(forwardPage(fromMessageId, limit, newest = 300))
+                    offset < 0 -> Result.success(
+                        forwardPage(fromMessageId, limit, newest = 300, offset = offset)
+                    )
 
                     else -> Result.success(inclusivePage(fromMessageId, limit, newest = 300))
                 }
@@ -430,7 +433,9 @@ class MessageHistoryControllerTest {
         val controller = controller(
             fetchWithOffset = { fromMessageId, limit, offset ->
                 if (offset < 0) {
-                    Result.success(forwardPage(fromMessageId, limit, newest = 20))
+                    Result.success(
+                        forwardPage(fromMessageId, limit, newest = 20, offset = offset)
+                    )
                 } else {
                     Result.success(inclusivePage(fromMessageId, limit, newest = 20))
                 }
@@ -454,7 +459,9 @@ class MessageHistoryControllerTest {
             pageSize = 10,
             fetchWithOffset = { fromMessageId, limit, offset ->
                 if (offset < 0) {
-                    Result.success(forwardPage(fromMessageId, limit, newest = 200))
+                    Result.success(
+                        forwardPage(fromMessageId, limit, newest = 200, offset = offset)
+                    )
                 } else {
                     Result.success(inclusivePage(fromMessageId, limit, newest = 200))
                 }
@@ -465,15 +472,17 @@ class MessageHistoryControllerTest {
         assertEquals((191L..200L).toList(), ids(controller))
         assertFalse(controller.state.value.hasMoreNewer)
 
-        // A jump target, or a slice restored from the cache: the window ends
-        // well before the newest message and keeps no retained tail.
+        // A jump target, or a slice restored from the cache: the window
+        // reaches past the target on both sides. Restoring a scroll anchor
+        // that sits on the last row of the block clamped the viewport against
+        // its own end, so the chat reopened a screen above the saved message.
         assertTrue(controller.loadAround(150, radius = 10).getOrThrow())
-        assertEquals((140L..150L).toList(), ids(controller))
+        assertEquals((145L..155L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
         assertFalse(controller.state.value.hasUnloadedGap)
 
         assertTrue(controller.loadGap(limit = 10).getOrThrow())
-        assertEquals((140L..159L).toList(), ids(controller))
+        assertEquals((145L..164L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
 
         // Scrolling down keeps the chat going instead of dead-ending on the
@@ -482,7 +491,7 @@ class MessageHistoryControllerTest {
             controller.loadGap(limit = 10).getOrThrow()
         }
 
-        assertEquals((140L..200L).toList(), ids(controller))
+        assertEquals((145L..200L).toList(), ids(controller))
 
         // The window is the newest block again, so there is nothing to page.
         assertFalse(controller.loadGap(limit = 10).getOrThrow())
@@ -659,7 +668,9 @@ class MessageHistoryControllerTest {
                         )
                     }
 
-                    offset < 0 -> Result.success(forwardPage(fromMessageId, limit, newest = 100))
+                    offset < 0 -> Result.success(
+                        forwardPage(fromMessageId, limit, newest = 100, offset = offset)
+                    )
 
                     else -> Result.success(inclusivePage(fromMessageId, limit, newest = 100))
                 }
@@ -668,22 +679,22 @@ class MessageHistoryControllerTest {
 
         controller.loadLatest(limit = 10)
         assertTrue(controller.loadAround(50, radius = 10).getOrThrow())
-        assertEquals((40L..50L).toList(), ids(controller))
+        assertEquals((50L..52L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
 
         assertTrue(controller.loadGap(limit = 10).getOrThrow())
-        assertEquals((40L..52L).toList(), ids(controller))
+        assertEquals((50L..54L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
 
         assertTrue(controller.loadGap(limit = 10).getOrThrow())
-        assertEquals((40L..54L).toList(), ids(controller))
+        assertEquals((50L..63L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
 
         while (controller.state.value.hasMoreNewer) {
             controller.loadGap(limit = 10).getOrThrow()
         }
 
-        assertEquals((40L..100L).toList(), ids(controller))
+        assertEquals((50L..100L).toList(), ids(controller))
         assertFalse(controller.state.value.hasMoreNewer)
     }
 
@@ -693,7 +704,9 @@ class MessageHistoryControllerTest {
             pageSize = 10,
             fetchWithOffset = { fromMessageId, limit, offset ->
                 if (offset < 0) {
-                    Result.success(forwardPage(fromMessageId, limit, newest = 60))
+                    Result.success(
+                        forwardPage(fromMessageId, limit, newest = 60, offset = offset)
+                    )
                 } else {
                     Result.success(inclusivePage(fromMessageId, limit, newest = 60))
                 }
@@ -702,7 +715,7 @@ class MessageHistoryControllerTest {
 
         controller.loadLatest(limit = 10)
         assertTrue(controller.loadAround(30, radius = 10).getOrThrow())
-        assertEquals((20L..30L).toList(), ids(controller))
+        assertEquals((25L..35L).toList(), ids(controller))
         assertTrue(controller.state.value.hasMoreNewer)
 
         // Arrives while the window is a slice: buffered, not spliced in.
@@ -713,7 +726,7 @@ class MessageHistoryControllerTest {
             controller.loadGap(limit = 10).getOrThrow()
         }
 
-        assertEquals((20L..61L).toList(), ids(controller))
+        assertEquals((25L..61L).toList(), ids(controller))
     }
 
     @Test
@@ -722,7 +735,9 @@ class MessageHistoryControllerTest {
             pageSize = 10,
             fetchWithOffset = { fromMessageId, limit, offset ->
                 if (offset < 0) {
-                    Result.success(forwardPage(fromMessageId, limit, newest = 100))
+                    Result.success(
+                        forwardPage(fromMessageId, limit, newest = 100, offset = offset)
+                    )
                 } else {
                     Result.success(inclusivePage(fromMessageId, limit, newest = 100))
                 }
@@ -799,14 +814,16 @@ class MessageHistoryControllerTest {
                     fromMessageId == 0L ->
                         Result.success(inclusivePage(0, limit, newest = 200))
 
-                    fromMessageId == 90L -> {
+                    fromMessageId == 95L -> {
                         held = true
                         gate.await()
                         Result.success(inclusivePage(fromMessageId, limit, newest = 200))
                     }
 
                     offset < 0 ->
-                        Result.success(forwardPage(fromMessageId, limit, newest = 200))
+                        Result.success(
+                        forwardPage(fromMessageId, limit, newest = 200, offset = offset)
+                    )
 
                     else ->
                         Result.success(inclusivePage(fromMessageId, limit, newest = 200))
@@ -816,7 +833,7 @@ class MessageHistoryControllerTest {
 
         controller.loadLatest(limit = 10)
         assertTrue(controller.loadAround(100, radius = 10).getOrThrow())
-        assertEquals((90L..100L).toList(), ids(controller))
+        assertEquals((95L..105L).toList(), ids(controller))
 
         val older = async { controller.loadOlder(limit = 10) }
         while (!held) delay(1)
@@ -825,11 +842,11 @@ class MessageHistoryControllerTest {
         // finished; the two directions must progress independently.
         val newer = withTimeout(5_000) { controller.loadGap(limit = 10) }
         assertTrue(newer.getOrThrow())
-        assertEquals((90L..109L).toList(), ids(controller))
+        assertEquals((95L..114L).toList(), ids(controller))
 
         gate.complete(Unit)
         older.await()
-        assertEquals((80L..109L).toList(), ids(controller))
+        assertEquals((85L..114L).toList(), ids(controller))
     }
 
     @Test
@@ -863,7 +880,9 @@ class MessageHistoryControllerTest {
             pageSize = 50,
             fetchWithOffset = { fromMessageId, limit, offset ->
                 if (offset < 0) {
-                    Result.success(forwardPage(fromMessageId, limit, newest = 5000))
+                    Result.success(
+                        forwardPage(fromMessageId, limit, newest = 5000, offset = offset)
+                    )
                 } else {
                     Result.success(inclusivePage(fromMessageId, limit, newest = 5000))
                 }
@@ -949,14 +968,20 @@ class MessageHistoryControllerTest {
         return page((start downTo end).map(::message))
     }
 
-    /** Mirrors a negative TDLib offset: the anchor plus newer messages. */
+    /**
+     * Mirrors a negative TDLib offset: the page starts |[offset]| messages
+     * newer than the anchor and walks back down for `limit` messages, so the
+     * anchor sits inside the page instead of on its edge.
+     */
     private fun forwardPage(
         fromMessageId: Long,
         limit: Int,
-        newest: Long
+        newest: Long,
+        offset: Int = -(limit - 1)
     ): MessagePage {
-        val end = minOf(newest, fromMessageId + limit - 1)
-        return page((fromMessageId..end).map(::message))
+        val start = minOf(newest, fromMessageId + abs(offset))
+        val end = maxOf(1L, start - limit + 1)
+        return page((start downTo end).map(::message))
     }
 
     private fun page(messages: List<ChatMessage>) = MessagePage(messages)

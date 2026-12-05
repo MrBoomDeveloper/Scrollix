@@ -6,6 +6,7 @@ import com.mrboomdev.scrollix.data.storage.DialogScrollPosition
 
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -278,6 +279,14 @@ fun rememberDialogMessageListState(
     history: MessageHistory,
     displayMessages: List<ChatMessage>,
     initialMessageId: Long? = null,
+    /**
+     * First unread message the chat was opened with. The reader lands on the
+     * boundary instead of below it: opening on the newest row scrolled every
+     * message they had not seen yet off the top of the screen.
+     */
+    unreadAnchorMessageId: Long? = null,
+    /** Unread count at open; null until the dialog reports it. */
+    unreadAtOpen: Int? = null,
     savedPosition: DialogScrollPosition?,
     trackPosition: Boolean,
     loadOlder: suspend () -> Result<Boolean>,
@@ -290,12 +299,26 @@ fun rememberDialogMessageListState(
     onPositionChanged: (DialogScrollPosition) -> Unit,
     onError: (Throwable) -> Unit
 ): DialogMessageListState {
+    // The unread divider is parked around the middle of the viewport, so the
+    // reader sees the last message they had read above it and the first unread
+    // ones below. The exact list height is only known after layout, so this is
+    // the window height shrunk by the header and the composer; a short unread
+    // tail clamps itself, which is exactly where the divider should end up.
+    val unreadLandingOffset = (LocalWindowInfo.current.containerSize.height * 0.42f)
+        .toInt()
+        .coerceAtLeast(0)
+
+    val hasUnread = (unreadAtOpen ?: 0) > 0
+
     // A dialog that was opened before already has its window in memory, so the
     // LazyColumn can start exactly at the restored anchor instead of rendering
     // the newest message for one frame and then jumping there.
     val initialPosition = remember(providerDialogId) {
         val messages = displayMessages
         val saved = savedPosition
+        val unreadIndex = unreadAnchorMessageId?.let { anchor ->
+            messages.indexOfFirst { message -> anchor in message.allMessageIds }
+        } ?: -1
 
         when {
             messages.isEmpty() || history.isLoadingInitial -> null
@@ -308,6 +331,16 @@ fun rememberDialogMessageListState(
 
                 if (index >= 0) index to 0 else null
             }
+
+            // Unread wins over a saved bottom anchor: the chat may have been
+            // left at the end, but the messages that arrived since then must
+            // still start the reader at the divider.
+            unreadIndex >= 0 -> unreadIndex to unreadLandingOffset
+
+            // The chat has unread messages but the boundary is not resolved
+            // yet. The list stays hidden behind the skeleton until it is, so
+            // no first frame lands below the divider anyway.
+            hasUnread -> null
 
             saved != null && !saved.atBottom -> {
                 val index = messages.indexOfFirst { message ->
@@ -335,11 +368,16 @@ fun rememberDialogMessageListState(
     val latestLoadAround = rememberUpdatedState(loadAround)
     val latestLoadLatest = rememberUpdatedState(loadLatest)
     val latestLoadNewer = rememberUpdatedState(loadNewer)
+    val latestUnreadAnchor = rememberUpdatedState(unreadAnchorMessageId)
+    val latestUnreadAtOpen = rememberUpdatedState(unreadAtOpen)
     val latestOnPositionChanged = rememberUpdatedState(onPositionChanged)
     val latestOnError = rememberUpdatedState(onError)
 
+    // Landing on the divider is not "at the bottom": following the newest
+    // message from there would drag the reader past the unread ones again.
     val startAtBottom = initialPosition != null &&
         initialMessageId == null &&
+        !hasUnread &&
         (savedPosition?.atBottom != false)
 
     val state = remember(providerDialogId) {
@@ -376,7 +414,8 @@ fun rememberDialogMessageListState(
     LaunchedEffect(
         providerDialogId,
         history.isLoadingInitial,
-        history.messages.isNotEmpty()
+        history.messages.isNotEmpty(),
+        unreadAnchorMessageId
     ) {
         if (state.isReady) return@LaunchedEffect
         if (history.isLoadingInitial) return@LaunchedEffect
@@ -447,6 +486,31 @@ fun rememberDialogMessageListState(
 
             if (index >= 0) {
                 listState.requestScrollToItem(index, saved.offset)
+                state.newestSeenId = latestHistory.value.newestMessageId
+                state.isReady = true
+                return@LaunchedEffect
+            }
+        }
+
+        // Older positions come before unread: a chat that was left in its
+        // middle and gained messages since then restores what the reader was
+        // looking at, and the divider stays reachable with its jump button.
+        if ((latestUnreadAtOpen.value ?: 0) > 0) {
+            val anchor = latestUnreadAnchor.value ?: return@LaunchedEffect
+
+            var index = latestDisplayMessages.value.indexOfFirst { message ->
+                anchor in message.allMessageIds
+            }
+
+            if (index < 0) {
+                latestLoadUntilLoaded.value(anchor)
+                index = latestDisplayMessages.value.indexOfFirst { message ->
+                    anchor in message.allMessageIds
+                }
+            }
+
+            if (index >= 0) {
+                listState.requestScrollToItem(index, unreadLandingOffset)
                 state.newestSeenId = latestHistory.value.newestMessageId
                 state.isReady = true
                 return@LaunchedEffect

@@ -406,9 +406,13 @@ class MessageHistoryController(
      * Replaces the window with a block around [messageId], so a pinned or
      * linked message can be opened without paging the whole chat.
      *
-     * The block contains the target and older messages. Newer history is not
-     * fetched; [MessageHistory.hasMoreNewer] tells the UI that "jump to
-     * latest" must refresh before it can land on the newest message.
+     * The block spans both sides of the target. A window that only reaches
+     * down to the target leaves a restored scroll anchor with nothing below
+     * it: the list clamps against its own end, so reopening the chat lands a
+     * screen above the message the reader left and saves that wrong anchor,
+     * which walked the position further up on every visit. Newer history is
+     * requested in the same call, so [MessageHistory.hasMoreNewer] stays true
+     * until a later page proves the chat ends.
      */
     suspend fun loadAround(messageId: Long, radius: Int = pageSize): Result<Boolean> =
         run {
@@ -420,9 +424,18 @@ class MessageHistoryController(
 
             val requestLimit = (radius + 1).coerceAtMost(100)
 
+            // Half of the block sits below the target: TDLib answers a
+            // negative offset with additional newer messages, so one request
+            // covers both directions and the anchor keeps a viewport of rows
+            // underneath it.
+            val newerShare = requestLimit / 2
+
             return@run try {
-                val page = pageLoader.load(fromMessageId = messageId, limit = requestLimit)
-                    .getOrThrow()
+                val page = pageLoader.load(
+                    fromMessageId = messageId,
+                    limit = requestLimit,
+                    offset = -newerShare
+                ).getOrThrow()
                 val block = page.messages
                     .filterNot { message -> message.messageId in deletedIds }
                     .filter { message -> message.sendState != MessageSendState.Failed }
@@ -445,6 +458,7 @@ class MessageHistoryController(
                             windowId = nextWindowId()
                         )
                     }
+
                     Result.success(block.any { message -> message.messageId == messageId })
                 }
             } catch (exception: CancellationException) {

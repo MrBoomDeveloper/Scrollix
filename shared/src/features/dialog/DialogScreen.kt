@@ -113,6 +113,8 @@ internal fun DialogScreen(
         history = viewModel.history,
         displayMessages = viewModel.displayMessages,
         initialMessageId = initialMessageId,
+        unreadAnchorMessageId = viewModel.unreadAnchorMessageId,
+        unreadAtOpen = viewModel.unreadAtOpen,
         savedPosition = remember(accountId, providerDialogId) {
             DialogScrollPositionStore.get(accountId, providerDialogId)
         },

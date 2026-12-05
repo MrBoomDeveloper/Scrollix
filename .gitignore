@@ -13,3 +13,5 @@ tdlib_files/
 xcuserdata
 .test_session/
 .test_session_2/
+*.keystore
+keystore.properties

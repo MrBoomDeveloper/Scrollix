@@ -57,4 +57,25 @@ interface MediaSession {
 
     /** Stops an in-flight download. Unknown or already finished ids are ignored. */
     suspend fun cancelMediaDownload(fileId: Int) = Unit
+
+    /**
+     * True when [loadMediaRange] can read a piece of a file on demand. A video
+     * surface uses this to start playback before the whole file arrived.
+     */
+    val supportsMediaRanges: Boolean get() = false
+
+    /**
+     * Reads [length] bytes of [fileId] starting at [offset].
+     *
+     * The provider may round the window to its own block size, in which case
+     * the answer starts at or before [offset] and holds more than asked; a
+     * caller must only consume what it requested. Null means the range could
+     * not be read and the caller has to download the whole file instead.
+     */
+    suspend fun loadMediaRange(
+        fileId: Int,
+        uniqueId: String?,
+        offset: Long,
+        length: Long
+    ): ByteArray? = null
 }

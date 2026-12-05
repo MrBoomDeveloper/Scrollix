@@ -15,6 +15,7 @@ import coil3.fetch.Fetcher
 import coil3.fetch.FetchResult
 import coil3.fetch.SourceFetchResult
 import coil3.key.Keyer
+import coil3.network.okhttp.OkHttpNetworkFetcherFactory
 import coil3.request.Options
 import okio.Buffer
 
@@ -81,6 +82,10 @@ internal fun ConfigureCoilImageLoader() {
             .components {
                 add(MediaImageFetcher.Factory())
                 add(MediaImageKeyer())
+                // Coil 3 ships no HTTP support of its own. Provider avatars and
+                // feed pictures are plain links (Reddit, MAX, VK), so without
+                // this fetcher they never load and the card keeps its initials.
+                add(OkHttpNetworkFetcherFactory())
             }
             // CacheStore owns the disk budget and the keep-media policy. Coil
             // must not create a second, uncontrolled media cache.

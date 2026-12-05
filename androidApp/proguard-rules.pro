@@ -1,21 +1,17 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# alpha-video builds its WebMFrame objects from native code: the C++ player
+# looks the class, its constructor and its getters up by name and aborts the
+# whole process with "JNI DETECTED ERROR IN APPLICATION: mid == null" when R8
+# has removed one of them. Nothing in these packages may be renamed or stripped.
+-keep class dev.mediacache.alphavideo.** { *; }
+-keep class dev.mediacache.rangesource.** { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Native methods are resolved by name inside libalphavideo.so and libtdjson, so
+# renaming them detaches the Java signature from the library that implements it.
+-keepclasseswithmembernames,includedescriptorclasses class * {
+    native <methods>;
+}
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Release crash reports are otherwise unreadable: obfuscated frames without a
+# line number say nothing about where the app broke.
+-keepattributes SourceFile,LineNumberTable
+-renamesourcefileattribute SourceFile

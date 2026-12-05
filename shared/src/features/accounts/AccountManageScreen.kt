@@ -4,6 +4,7 @@ import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountRecord
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.provider.AccountPreferencesSession
 import com.mrboomdev.scrollix.data.provider.ProviderRegistry
 import com.mrboomdev.scrollix.features.settings.SettingsBusinessContent
 import com.mrboomdev.scrollix.features.settings.SettingsNavRow
@@ -19,6 +20,7 @@ import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.delete_icon
 import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.devices_icon
+import com.mrboomdev.scrollix.ui.icons.settings_icon
 import com.mrboomdev.scrollix.ui.icons.info_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
 import com.mrboomdev.scrollix.ui.icons.reply_icon
@@ -119,6 +121,8 @@ internal fun AccountManageScreen(
     val sections = ManageSection.entries.filter { entry ->
         when (entry) {
             ManageSection.Profile -> session?.supportsProfileEditing == true
+            ManageSection.Preferences ->
+                (session as? AccountPreferencesSession)?.supportsAccountPreferences == true
             ManageSection.Overview,
 
             ManageSection.Sessions -> session?.supportsSessionManagement == true
@@ -173,6 +177,7 @@ internal fun AccountManageScreen(
                 }
 
                 ManageSection.Profile -> AccountProfileEditor(account.id)
+                ManageSection.Preferences -> AccountPreferencesContent(account.id)
                 ManageSection.Sessions -> SettingsSessionsContent(account.id)
                 ManageSection.Security -> SettingsTwoStepContent(account.id)
                 ManageSection.Privacy -> {
@@ -488,6 +493,7 @@ private enum class ManageSection(
 ) {
     Overview("Overview", "Profile, status and the default account", info_icon),
     Profile("Edit profile", "Photo, name, username and bio", edit_icon),
+    Preferences("Preferences", "Options this account keeps on its server", settings_icon),
     Sessions("Sessions", "Devices signed in to this account", devices_icon),
     Security("Security", "Password of the account's two-step verification", shield_icon),
     Privacy("Privacy", "Who can see your activity and write to you", visibility_icon),

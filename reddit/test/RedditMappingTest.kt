@@ -6,12 +6,12 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import com.mrboomdev.scrollix.data.contract.ContractPlatformStorage
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.reddit.network.RedditApi
 import com.mrboomdev.scrollix.data.reddit.network.RedditHttpResponse
 import com.mrboomdev.scrollix.data.reddit.network.redditUrlEncode
-import kotlin.test.assertTrue
 
 class RedditMappingTest {
     @Test
@@ -99,7 +99,7 @@ class RedditMappingTest {
 
         assertNotNull(item)
         assertEquals("r/news", item.communityName)
-        assertNotNull(item.imageUrl)
+        assertTrue(item.media.isNotEmpty())
         assertEquals("t3_1yc81ab", item.id)
     }
 

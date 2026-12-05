@@ -1,54 +1,143 @@
 package com.mrboomdev.scrollix.data.reddit
 
 import com.mrboomdev.scrollix.data.model.FeedComment
+import com.mrboomdev.scrollix.data.model.FeedMediaKind
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonArray
 import kotlinx.serialization.json.jsonObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RedditFeedMappingTest {
     @Test
-    fun postPreviewBecomesAFeedItem() {
-        val node = Json.parseToJsonElement(POST_PREVIEW).jsonObject
-        val item = mapRedditGraphQlFeedItem("account", node)
+    fun listingPostCarriesItsProfilesAndEveryGalleryImage() {
+        val post = Json.parseToJsonElement(GALLERY_POST).jsonObject
+        val item = mapRedditFeedItem("account", post)
 
         assertNotNull(item)
-        assertEquals("t3_1yc8r1l", item.id)
+        assertEquals("t3_abc123", item.id)
         assertEquals("u/bob", item.authorName)
-        assertEquals("https://i.redd.it/thumb.jpg", item.authorAvatar?.url)
+        assertEquals("bob", item.authorHandle)
         assertEquals("r/Android", item.communityName)
-        assertEquals(
-            "https://styles.redditmedia.com/t5/icon.png",
-            item.communityAvatar?.url
-        )
-        assertEquals("full markdown body", item.body)
-        assertEquals("https://i.redd.it/image.jpg", item.imageUrl)
-        assertEquals(42, item.likesCount)
-        assertEquals(7, item.commentsCount)
+        assertEquals("Android", item.communityId)
         assertEquals(1_796_408_843_000L, item.createdAt)
-        assertEquals("Android", item.providerDialogId)
-        assertEquals(redditId36ToLong("1yc8r1l"), item.providerMessageId)
+
+        // gallery_data decides the order, not the metadata's key order, and
+        // `&amp;` is unescaped or the image link never loads.
+        assertEquals(2, item.media.size)
+        assertEquals(
+            "https://i.redd.it/two.jpg?width=800&format=pjpg",
+            item.media[0].url
+        )
+        assertEquals(800, item.media[0].width)
+        assertEquals(1000, item.media[0].height)
+        assertEquals("https://i.redd.it/one.jpg", item.media[1].url)
+        assertTrue(item.media.all { media -> media.kind == FeedMediaKind.Photo })
     }
 
     @Test
-    fun epochSecondsAreScaledToMillis() {
-        val node = Json.parseToJsonElement(
-            POST_PREVIEW.replace("\"createdAt\": 1796408843000", "\"createdAt\": 1796408843")
+    fun animatedGalleryItemStaysAGif() {
+        val post = Json.parseToJsonElement(
+            """
+            {
+              "id": "anim",
+              "title": "Animated gallery",
+              "author": "bob",
+              "is_gallery": true,
+              "gallery_data": { "items": [ { "media_id": "a1" } ] },
+              "media_metadata": {
+                "a1": {
+                  "e": "AnimatedImage",
+                  "s": { "u": "https://i.redd.it/anim.gif", "x": 400, "y": 400 }
+                }
+              }
+            }
+            """
         ).jsonObject
 
-        assertEquals(1_796_408_843_000L, mapRedditGraphQlFeedItem("account", node)?.createdAt)
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertEquals(FeedMediaKind.Gif, item.media.single().kind)
     }
 
     @Test
-    fun sduiNodesWithoutAPostAreSkipped() {
-        val node = Json.parseToJsonElement("""{"__typename": "AdSpotlightVideoCell"}""")
-            .jsonObject
+    fun videoPostIsPlayableAndKeepsItsStill() {
+        val post = Json.parseToJsonElement(VIDEO_POST).jsonObject
+        val item = mapRedditFeedItem("account", post)
 
-        assertNull(mapRedditGraphQlFeedItem("account", node))
+        assertNotNull(item)
+        assertEquals(1, item.media.size)
+
+        val media = item.media.single()
+        assertEquals(FeedMediaKind.Video, media.kind)
+        assertEquals("https://v.redd.it/xyz/DASH_720.mp4?source=fallback", media.url)
+        assertEquals("https://external-preview.redd.it/still.jpg", media.thumbnailUrl)
+        assertEquals(1280, media.width)
+        assertEquals(720, media.height)
+    }
+
+    @Test
+    fun aDirectGifLinkBecomesAGif() {
+        val post = Json.parseToJsonElement(GIF_POST).jsonObject
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+
+        val media = item.media.single()
+        assertEquals(FeedMediaKind.Gif, media.kind)
+        assertEquals("https://i.imgur.com/animated.gif", media.url)
+        assertEquals("https://preview.redd.it/first-frame.png", media.thumbnailUrl)
+    }
+
+    @Test
+    fun aDirectImageLinkBecomesAPhoto() {
+        val post = Json.parseToJsonElement(
+            GIF_POST.replace(
+                "https://i.imgur.com/animated.gif",
+                "https://i.imgur.com/photo.jpg?width=600"
+            )
+        ).jsonObject
+
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertEquals(FeedMediaKind.Photo, item.media.single().kind)
+    }
+
+    @Test
+    fun aTextPostHasNoMedia() {
+        val post = Json.parseToJsonElement(TEXT_POST).jsonObject
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertTrue(item.media.isEmpty())
+    }
+
+    @Test
+    fun adultMediaStaysHiddenOnTheCard() {
+        val post = Json.parseToJsonElement(
+            GALLERY_POST.replace("\"is_gallery\": true", "\"is_gallery\": true, \"over_18\": true")
+        ).jsonObject
+
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertTrue(item.media.isEmpty())
+    }
+
+    @Test
+    fun deletedAuthorHasNoProfileToOpen() {
+        val post = Json.parseToJsonElement(
+            TEXT_POST.replace("\"author\": \"alice\"", "\"author\": \"[deleted]\"")
+        ).jsonObject
+
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertEquals(null, item.authorHandle)
     }
 
     @Test
@@ -106,42 +195,83 @@ class RedditFeedMappingTest {
     }
 
     private companion object {
-        const val POST_PREVIEW = """
+        const val GALLERY_POST = """
         {
-          "__typename": "PostPreviewComponent",
-          "id": "component-1",
-          "post": {
-            "__typename": "SubredditPost",
-            "id": "t3_1yc8r1l",
-            "createdAt": 1796408843000,
-            "title": "Hello Reddit",
-            "isNsfw": false,
-            "isSpoiler": false,
-            "score": 42,
-            "commentCount": 7,
-            "permalink": "/r/Android/comments/1yc8r1l/hello/",
-            "content": { "preview": "short preview", "markdown": "full markdown body" },
-            "authorInfo": {
-              "__typename": "Redditor",
-              "id": "t2_1",
-              "displayName": "bob",
-              "prefixedName": "u/bob",
-              "icon": { "url": "https://i.redd.it/thumb.jpg" }
+          "id": "abc123",
+          "name": "t3_abc123",
+          "title": "Gallery",
+          "author": "bob",
+          "subreddit": "Android",
+          "subreddit_name_prefixed": "r/Android",
+          "created_utc": 1796408843,
+          "score": 10,
+          "is_gallery": true,
+          "gallery_data": {
+            "items": [ { "media_id": "m2" }, { "media_id": "m1" } ]
+          },
+          "media_metadata": {
+            "m1": {
+              "e": "Image",
+              "s": { "u": "https://i.redd.it/one.jpg", "x": 600, "y": 400 }
             },
-            "media": {
-              "still": {
-                "content": {
-                  "url": "https://i.redd.it/image.jpg",
-                  "dimensions": { "width": 640, "height": 480 }
-                }
-              }
-            },
-            "subreddit": {
-              "name": "Android",
-              "prefixedName": "r/Android",
-              "styles": { "primaryColor": "#ff4500", "icon": "https://styles.redditmedia.com/t5/icon.png" }
+            "m2": {
+              "e": "Image",
+              "s": { "u": "https://i.redd.it/two.jpg?width=800&amp;format=pjpg", "x": 800, "y": 1000 }
             }
           }
+        }
+        """
+
+        const val VIDEO_POST = """
+        {
+          "id": "vid1",
+          "name": "t3_vid1",
+          "title": "A video",
+          "author": "bob",
+          "subreddit": "Android",
+          "created_utc": 1796408843,
+          "is_video": true,
+          "media": {
+            "reddit_video": {
+              "fallback_url": "https://v.redd.it/xyz/DASH_720.mp4?source=fallback",
+              "width": 1280,
+              "height": 720
+            }
+          },
+          "preview": {
+            "images": [
+              { "source": { "url": "https://external-preview.redd.it/still.jpg" } }
+            ]
+          }
+        }
+        """
+
+        const val GIF_POST = """
+        {
+          "id": "gif1",
+          "name": "t3_gif1",
+          "title": "A gif",
+          "author": "bob",
+          "subreddit": "Android",
+          "created_utc": 1796408843,
+          "url_overridden_by_dest": "https://i.imgur.com/animated.gif",
+          "preview": {
+            "images": [
+              { "source": { "url": "https://preview.redd.it/first-frame.png" } }
+            ]
+          }
+        }
+        """
+
+        const val TEXT_POST = """
+        {
+          "id": "txt1",
+          "name": "t3_txt1",
+          "title": "Just text",
+          "author": "alice",
+          "subreddit": "Android",
+          "created_utc": 1796408843,
+          "selftext": "body"
         }
         """
 

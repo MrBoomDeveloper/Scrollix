@@ -32,6 +32,9 @@ dependencies:
   - $libs.ksoup
   - $libs.coil.compose
   - $libs.coil.core
+  # Avatars and feed pictures arrive as links; without a network fetcher Coil
+  # silently renders nothing for them.
+  - $libs.coil.network.okhttp
   - $libs.okio
   - nl.jacobras:Human-Readable:2.0.0
   - org.jetbrains.kotlinx:kotlinx-datetime:0.8.0
@@ -54,6 +57,11 @@ dependencies@android:
   - $libs.lottie.android
   - $libs.alpha.video
   - $libs.alpha.video.vpx
+  # Video playback goes through Media3, whose DASH and HLS sources are what
+  # make a Reddit stream play with its audio track.
+  - $libs.media3.exoplayer
+  - $libs.media3.exoplayer.dash
+  - $libs.media3.exoplayer.hls
 
 test-dependencies:
   # Validates exported Room schemas and migrations on the JVM.

@@ -2,35 +2,10 @@ package com.mrboomdev.scrollix.ui.theme
 
 import androidx.compose.material3.Typography
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
-import androidx.compose.ui.text.font.FontWeight
-import com.mrboomdev.scrollix.resources.Res
-import com.mrboomdev.scrollix.resources.google_sans_flex_bold
-import com.mrboomdev.scrollix.resources.google_sans_flex_medium
-import com.mrboomdev.scrollix.resources.google_sans_flex_regular
-import org.jetbrains.compose.resources.Font
 
 @Composable
 internal fun scrollixTypography(): Typography {
-    val googleSansFlex = FontFamily(
-        Font(
-            resource = Res.font.google_sans_flex_regular,
-            weight = FontWeight.Normal,
-            style = FontStyle.Normal
-        ),
-        Font(
-            resource = Res.font.google_sans_flex_medium,
-            weight = FontWeight.Medium,
-            style = FontStyle.Normal
-        ),
-        Font(
-            resource = Res.font.google_sans_flex_bold,
-            weight = FontWeight.Bold,
-            style = FontStyle.Normal
-        )
-    )
-
+    val googleSansFlex = googleSansFlexFamily()
     val base = Typography()
 
     return base.copy(

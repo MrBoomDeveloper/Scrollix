@@ -13,6 +13,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -269,7 +270,7 @@ internal fun StickerTab(
                             pendingRemoveSticker = entry.media
                         }
 
-                        Box(
+                        BoxWithConstraints(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
@@ -284,7 +285,8 @@ internal fun StickerTab(
                             PickerSticker(
                                 media = entry.media,
                                 session = session,
-                                size = 52.dp
+                                size = maxWidth,
+                                contentPadding = 0.dp
                             )
                         }
                     }
@@ -295,7 +297,10 @@ internal fun StickerTab(
                         session = session
                     )
 
-                    is StickerEntry.Sticker -> Box(
+                    // The cell is the sticker: it fills the square the grid
+                    // hands it, so the only gap between two stickers is the
+                    // 5 dp the arrangement keeps.
+                    is StickerEntry.Sticker -> BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f),
@@ -304,8 +309,9 @@ internal fun StickerTab(
                         PickerSticker(
                             media = entry.media,
                             session = session,
-                            size = 52.dp,
-                            onClick = { onStickerSelected(entry.media) }
+                            size = maxWidth,
+                            onClick = { onStickerSelected(entry.media) },
+                            contentPadding = 0.dp
                         )
                     }
 
@@ -315,7 +321,7 @@ internal fun StickerTab(
                         session = entry.pack.source
                     )
 
-                    is StickerEntry.ForeignSticker -> Box(
+                    is StickerEntry.ForeignSticker -> BoxWithConstraints(
                         modifier = Modifier
                             .fillMaxWidth()
                             .aspectRatio(1f),
@@ -324,13 +330,14 @@ internal fun StickerTab(
                         PickerSticker(
                             media = entry.media,
                             session = entry.pack.source,
-                            size = 52.dp,
+                            size = maxWidth,
                             onClick = {
                                 onCrossProviderStickerSelected?.invoke(
                                     entry.pack.source,
                                     entry.media
                                 )
-                            }
+                            },
+                            contentPadding = 0.dp
                         )
                     }
                 }

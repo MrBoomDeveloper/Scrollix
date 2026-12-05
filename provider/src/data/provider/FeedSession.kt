@@ -3,6 +3,8 @@ package com.mrboomdev.scrollix.data.provider
 import com.mrboomdev.scrollix.data.model.FeedCommentThread
 import com.mrboomdev.scrollix.data.model.FeedKind
 import com.mrboomdev.scrollix.data.model.FeedPage
+import com.mrboomdev.scrollix.data.model.FeedSort
+import com.mrboomdev.scrollix.data.model.FeedTarget
 import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.model.SessionErrorCode
 import com.mrboomdev.scrollix.data.model.SessionException
@@ -31,6 +33,28 @@ interface FeedSession {
         limit: Int = 25
     ): Result<FeedPage>
 
+    /** The orderings a community or a user profile offers. */
+    val supportedSorts: Set<FeedSort>
+        get() = setOf(FeedSort.Hot)
+
+    /**
+     * Loads one page of a community's or a user's posts, which is what their
+     * profile screen shows. [id] is the community's name or the user's handle,
+     * without a prefix. Providers without profiles keep the default failure.
+     */
+    suspend fun loadTargetFeed(
+        target: FeedTarget,
+        id: String,
+        sort: FeedSort = FeedSort.Hot,
+        cursor: String? = null,
+        limit: Int = 25
+    ): Result<FeedPage> = Result.failure(
+        SessionException(
+            SessionErrorCode.Unsupported,
+            "Profiles are not supported by this messenger"
+        )
+    )
+
     /**
      * Loads the discussion of one post for the read-only comments screen.
      * [postId] is the [com.mrboomdev.scrollix.data.model.FeedItem.id] the feed
@@ -44,6 +68,18 @@ interface FeedSession {
             SessionErrorCode.Unsupported,
             "Comments are not supported by this messenger"
         )
+    )
+
+    /**
+     * Loads the branches a discussion hid behind its "more" marker, which is
+     * how a provider truncates a thread that does not fit one answer.
+     * [commentIds] are the ids [FeedCommentThread.pendingCommentIds] carried.
+     */
+    suspend fun loadMoreComments(
+        postId: String,
+        commentIds: List<String>
+    ): Result<com.mrboomdev.scrollix.data.model.FeedCommentPage> = Result.success(
+        com.mrboomdev.scrollix.data.model.FeedCommentPage()
     )
 
     /** Casts the reader's vote on a post of this feed. */

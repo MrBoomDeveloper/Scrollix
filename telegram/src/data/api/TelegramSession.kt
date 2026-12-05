@@ -921,6 +921,16 @@ class TelegramSession(
 
     override fun mediaDownloadProgress(fileId: Int): Float? = downloadFractions.value[fileId]
 
+    /** TDLib reads a window of any file, which is what streams a video. */
+    override val supportsMediaRanges: Boolean get() = true
+
+    override suspend fun loadMediaRange(
+        fileId: Int,
+        uniqueId: String?,
+        offset: Long,
+        length: Long
+    ): ByteArray? = loadMediaRangeImpl(fileId, offset, length)
+
     override suspend fun cancelMediaDownload(fileId: Int) {
         downloadFractions.update { fractions -> fractions - fileId }
 

@@ -127,52 +127,23 @@ internal fun mapRedditPost(
     )
 }
 
-/** One feed card. The same post shape backs both feed tabs. */
-internal fun mapRedditFeedItem(accountId: String, post: JsonObject): FeedItem? {
-    val id36 = post.string("id")
-        ?: post.string("name")?.removePrefix("t3_")
-        ?: return null
-
-    val title = post.string("title") ?: return null
-    val author = post.string("author") ?: "[deleted]"
-    val subreddit = post.string("subreddit")
-    val messageId = redditId36ToLong(id36)
-    val isNsfw = post.bool("over_18") ?: false
-
-    val communityName = post.string("subreddit_name_prefixed")
-        ?: subreddit?.let { name -> "r/$name" }
-
-    return FeedItem(
-        id = post.string("name") ?: "t3_$id36",
-        providerId = RedditProviderId,
-        accountId = accountId,
-        authorName = "u/$author",
-        authorAvatar = Avatar.fromName(author),
-        communityName = communityName,
-        communityAvatar = communityName?.let { name ->
-            Avatar.fromName(name).copy(url = redditCommunityIcon(post))
-        },
-        title = title,
-        body = post.string("selftext").orEmpty(),
-        imageUrl = redditImageUrl(post).takeUnless { isNsfw },
-        createdAt = (post.long("created_utc") ?: 0L) * 1_000L,
-        likesCount = post.int("score"),
-        commentsCount = post.int("num_comments"),
-        isNsfw = isNsfw,
-        isSpoiler = post.bool("spoiler") ?: false,
-        providerDialogId = subreddit,
-        providerMessageId = messageId
-    )
-}
-
 /**
  * Icon of the subreddit a payload describes: listings carry `community_icon`,
- * `about` pages and posts carry `icon_img`.
+ * `about` pages and posts carry `icon_img`, and a post asked for with
+ * `sr_detail` carries both inside `sr_detail`.
  */
-internal fun redditCommunityIcon(data: JsonObject): String? =
-    (data.string("community_icon") ?: data.string("icon_img"))
+internal fun redditCommunityIcon(data: JsonObject): String? {
+    val detail = data.obj("sr_detail")
+
+    return (
+        detail?.string("community_icon")
+            ?: detail?.string("icon_img")
+            ?: data.string("community_icon")
+            ?: data.string("icon_img")
+        )
         ?.takeIf { url -> url.startsWith("http") }
         ?.let(::redditUnescapeHtml)
+}
 
 /** Best preview image of a post, or null for text-only posts. */
 internal fun redditImageUrl(post: JsonObject): String? {

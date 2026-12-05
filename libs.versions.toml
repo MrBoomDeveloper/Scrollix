@@ -14,6 +14,7 @@ lottie = "6.7.1"
 reorderable = "3.1.0"
 coil = "3.6.3"
 okio = "3.18.2"
+media3 = "1.11.1"
 
 [libraries]
 logback-classic = { module = "ch.qos.logback:logback-classic", version = "1.6.2" }
@@ -48,4 +49,8 @@ reorderable = { module = "sh.calvin.reorderable:reorderable", version.ref = "reo
 ksoup = { module = "com.fleeksoft.ksoup:ksoup", version = "0.2.6" }
 coil-compose = { module = "io.coil-kt.coil3:coil-compose", version.ref = "coil" }
 coil-core = { module = "io.coil-kt.coil3:coil-core", version.ref = "coil" }
+coil-network-okhttp = { module = "io.coil-kt.coil3:coil-network-okhttp", version.ref = "coil" }
+media3-exoplayer = { module = "androidx.media3:media3-exoplayer", version.ref = "media3" }
+media3-exoplayer-dash = { module = "androidx.media3:media3-exoplayer-dash", version.ref = "media3" }
+media3-exoplayer-hls = { module = "androidx.media3:media3-exoplayer-hls", version.ref = "media3" }
 okio = { module = "com.squareup.okio:okio", version.ref = "okio" }
