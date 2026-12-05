@@ -233,7 +233,8 @@ private fun AuthChallengeContent(
                 url = url,
                 redirectUri = challenge.oauthRedirectUri.orEmpty(),
                 onRedirect = viewModel::completeOAuth,
-                onError = viewModel::reportCaptchaError
+                onError = viewModel::reportCaptchaError,
+                onCookies = viewModel::completeBrowserSignIn
             )
         }
 

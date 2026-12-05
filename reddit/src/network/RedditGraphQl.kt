@@ -39,7 +39,9 @@ private const val PostPreviewSelection = """
                     media {
                         still { content(maxWidth: 320) { url dimensions { width height } } }
                     }
-                    ... on SubredditPost { subreddit { name prefixedName } }
+                    ... on SubredditPost {
+                        subreddit { name prefixedName styles { primaryColor icon } }
+                    }
                 }
             }
 """
@@ -77,3 +79,58 @@ internal val RedditFollowingQuery = """
 
 /** Home variant value for the Following tab, as the app serializes it. */
 internal const val RedditFollowingHomeVariant = "FOLLOWING"
+
+/**
+ * `PostComments`, the operation the app uses for a post's discussion.
+ *
+ * The REST answer for `/comments/<id>` is a 403 block for third-party clients
+ * even with a signed-in token, so the discussion has to come from the same
+ * GraphQL service as the home feeds. `commentForest` already returns the tree
+ * flattened with a `depth`, which is the shape the read-only screen renders.
+ */
+internal val RedditPostCommentsQuery = """
+    query PostComments(${'$'}id: ID!, ${'$'}maxDepth: Int, ${'$'}count: Int) {
+        postInfoById(id: ${'$'}id) {
+            __typename
+            id
+            title
+            commentCount
+            commentForest(maxDepth: ${'$'}maxDepth, count: ${'$'}count) {
+                pageInfo { commentCount hasNextPage }
+                trees {
+                    depth
+                    node {
+                        __typename
+                        ... on Comment {
+                            id
+                            createdAt
+                            score
+                            isRemoved
+                            content { markdown }
+                            authorInfo {
+                                __typename
+                                ... on Redditor {
+                                    name
+                                    prefixedName
+                                    icon(maxWidth: 50) { url }
+                                }
+                            }
+                        }
+                        ... on DeletedComment { id }
+                    }
+                }
+            }
+            ... on SubredditPost {
+                authorInfo {
+                    __typename
+                    ... on Redditor {
+                        name
+                        prefixedName
+                        icon(maxWidth: 50) { url }
+                    }
+                }
+                subreddit { name prefixedName styles { primaryColor icon } }
+            }
+        }
+    }
+""".trimIndent()

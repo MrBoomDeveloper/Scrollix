@@ -9,6 +9,7 @@ import kotlin.test.assertNull
 import com.mrboomdev.scrollix.data.contract.ContractPlatformStorage
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.reddit.network.RedditApi
+import com.mrboomdev.scrollix.data.reddit.network.RedditHttpResponse
 import com.mrboomdev.scrollix.data.reddit.network.redditUrlEncode
 import kotlin.test.assertTrue
 
@@ -53,25 +54,42 @@ class RedditMappingTest {
     }
 
     @Test
-    fun oauthUrlCarriesClientRedirectAndState() {
+    fun loginRejectionIsReadPerFieldInsteadOfTheFirstValue() {
         val api = RedditApi(
             json = Json,
             storage = ContractPlatformStorage(),
             accountId = "account"
         )
 
-        val url = api.authorizationUrl(
-            clientId = "scrollix-client",
-            redirectUri = "reddit://reddit",
-            state = "state-123"
+        // Reddit answers with one entry per field and always flags
+        // recaptcha_token, which used to be read as the whole reason.
+        val message = api.loginFailure(
+            RedditHttpResponse(
+                status = 400,
+                body = "{\"error\":{\"params\":{\"identifier\":" +
+                    "\"USERNAME_DOES_NOT_EXIST\",\"recaptcha_token\":\"INVALID\"}," +
+                    "\"id\":\"LT9bXK\"}}"
+            )
+        ).message.orEmpty()
+
+        assertTrue(message.contains("does not exist"))
+        assertTrue(message.contains("reCAPTCHA"))
+        assertTrue(message.contains("browser"))
+    }
+
+    @Test
+    fun loginRejectionWithoutFieldErrorsFallsBackToTheStatus() {
+        val api = RedditApi(
+            json = Json,
+            storage = ContractPlatformStorage(),
+            accountId = "account"
         )
 
-        assertTrue(url.startsWith("https://www.reddit.com/api/v1/authorize.compact?"))
-        assertTrue(url.contains("client_id=scrollix-client"))
-        assertTrue(url.contains("redirect_uri=reddit%3A%2F%2Freddit"))
-        assertTrue(url.contains("state=state-123"))
-        assertTrue(url.contains("duration=permanent"))
-        assertTrue(url.contains("scope=identity%20read%20mysubreddits%20privatemessages"))
+        val message = api.loginFailure(
+            RedditHttpResponse(status = 400, body = "{}")
+        ).message.orEmpty()
+
+        assertEquals("Reddit refused the sign-in (HTTP 400)", message)
     }
 
     @Test

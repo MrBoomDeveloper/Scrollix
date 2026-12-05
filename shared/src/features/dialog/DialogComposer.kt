@@ -692,30 +692,30 @@ internal fun BoxScope.DialogComposer(
             // The emoji, sticker and GIF picker is part of the composer
             // layout on every screen size: it grows the composer instead
             // of floating over the chat and covering it.
-            if (showEmojiPicker && session != null) {
-                if (isDesktop) {
-                    // Desktop floats the picker above the button, so opening it
-                    // does not resize the whole chat.
-                    AnchoredPickerPopup(
-                        anchor = emojiPickerAnchor.value,
-                        onDismiss = { showEmojiPicker = false }
-                    ) {
-                        emojiPickerContent(
-                            Modifier
-                                .width(380.dp)
-                                .heightIn(max = 420.dp)
-                                // The panel keeps its own hover alive, so the
-                                // pointer moving into it does not close it.
-                                .hoverable(pickerInteraction)
-                        )
-                    }
-                } else {
+            if (isDesktop && session != null) {
+                // Desktop floats the picker above the button, so opening it
+                // does not resize the whole chat. The panel is composed even
+                // while closed: it has to animate out instead of vanishing.
+                AnchoredPickerPopup(
+                    anchor = emojiPickerAnchor.value,
+                    visible = showEmojiPicker,
+                    onDismiss = { showEmojiPicker = false }
+                ) {
                     emojiPickerContent(
                         Modifier
-                            .fillMaxWidth()
-                            .heightIn(max = 320.dp)
+                            .width(380.dp)
+                            .heightIn(max = 420.dp)
+                            // The panel keeps its own hover alive, so the
+                            // pointer moving into it does not close it.
+                            .hoverable(pickerInteraction)
                     )
                 }
+            } else if (showEmojiPicker && session != null) {
+                emojiPickerContent(
+                    Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp)
+                )
             }
                 }
 }

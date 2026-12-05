@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.data.provider
 import com.mrboomdev.scrollix.data.model.FeedCommentThread
 import com.mrboomdev.scrollix.data.model.FeedKind
 import com.mrboomdev.scrollix.data.model.FeedPage
+import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.model.SessionErrorCode
 import com.mrboomdev.scrollix.data.model.SessionException
 
@@ -43,5 +44,15 @@ interface FeedSession {
             SessionErrorCode.Unsupported,
             "Comments are not supported by this messenger"
         )
+    )
+
+    /** Casts the reader's vote on a post of this feed. */
+    suspend fun votePost(postId: String, vote: FeedVote): Result<Unit> = Result.failure(
+        SessionException(SessionErrorCode.Unsupported, "Voting is not supported")
+    )
+
+    /** Saves or unsaves a post of this feed in the reader's own list. */
+    suspend fun setPostSaved(postId: String, saved: Boolean): Result<Unit> = Result.failure(
+        SessionException(SessionErrorCode.Unsupported, "Saving posts is not supported")
     )
 }

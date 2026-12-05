@@ -28,6 +28,7 @@ import com.mrboomdev.scrollix.data.model.DialogFolder
 import com.mrboomdev.scrollix.data.model.DownloadedFile
 import com.mrboomdev.scrollix.data.model.FeedCommentThread
 import com.mrboomdev.scrollix.data.model.FeedKind
+import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.model.FeedPage
 import com.mrboomdev.scrollix.data.model.MessageHistory
 import com.mrboomdev.scrollix.data.model.MessageMedia
@@ -50,26 +51,25 @@ import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
 import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.reddit.network.RedditApi
-import com.mrboomdev.scrollix.data.reddit.network.RedditClientId
 import com.mrboomdev.scrollix.data.reddit.network.RedditListing
+import com.mrboomdev.scrollix.data.reddit.network.RedditSessionCookieName
 import com.mrboomdev.scrollix.data.reddit.network.obj
 import com.mrboomdev.scrollix.data.reddit.network.string
 import com.mrboomdev.scrollix.data.storage.CacheStore
 import com.mrboomdev.scrollix.data.storage.PlatformStorage
-import com.mrboomdev.scrollix.data.storage.currentTimeMillis
-import kotlin.random.Random
 
 /** How many default communities a fresh anonymous reader loads. */
 
 private const val RedditLoginChallengeId = "reddit-login"
-private const val RedditOAuthChallengeId = "reddit-oauth"
+private const val RedditBrowserChallengeId = "reddit-browser"
 
 /**
- * Redirect registered for the official Android client. The embedded browser
- * intercepts it before the custom scheme leaves the app, so no OS handler is
- * needed.
+ * Reddit's own sign-in page. It runs the reCAPTCHA its web client uses, which
+ * a third-party API call cannot satisfy, and leaves the `reddit_session`
+ * cookie the token exchange needs.
  */
-private const val DefaultRedditRedirectUri = "reddit://reddit"
+private const val RedditWebLoginUrl =
+    "https://www.reddit.com/login/?dest=https%3A%2F%2Fwww.reddit.com%2F"
 
 /**
  * Reddit provider session.
@@ -175,9 +175,9 @@ class RedditSession(
     private val historyCursors = mutableMapOf<String, String?>()
 
     private val dialogsMutex = Mutex()
-    private var pendingClientId = ""
-    private var pendingRedirectUri = ""
-    private var pendingState = ""
+
+    /** The browser reports its cookies on every page; one gets exchanged. */
+    private var browserSignInAttempted = false
     private var started = false
     internal var closed = false
         private set
@@ -229,6 +229,10 @@ class RedditSession(
      * The primary sign-in uses Reddit's own password endpoint, the same one
      * the Android application calls; the browser OAuth flow stays available
      * as a fallback when the session exchange is blocked.
+     *
+     * Reddit's password endpoint also demands a reCAPTCHA token signed by the
+     * official application, which a third-party client cannot produce, so the
+     * browser flow is the only sign-in that survives on every account.
      */
     private fun loginChallenge(
         error: String? = null,
@@ -239,8 +243,9 @@ class RedditSession(
         title = "Sign in to Reddit",
         description = "Sign in with your Reddit username and password to load " +
             "your own subscriptions into the Following feed. Scrollix only reads " +
-            "your profile and the communities you follow. You can also continue " +
-            "without an account.",
+            "your profile and the communities you follow. Reddit may refuse the " +
+            "password step with a captcha its own app solves; use browser sign-in " +
+            "in that case. You can also continue without an account.",
         fields = listOf(
             AuthField(
                 id = "identifier",
@@ -306,90 +311,64 @@ class RedditSession(
     override suspend fun performAuthAction(action: AuthAction) {
         when (action) {
             AuthAction.ContinueAnonymously -> loadAnonymous()
-            AuthAction.UseBrowser -> beginOAuth()
+            AuthAction.UseBrowser -> beginBrowserSignIn()
             else -> Unit
         }
     }
 
-    /** Browser fallback for accounts Reddit refuses to sign in by password. */
-    private fun beginOAuth() {
-        pendingClientId = RedditClientId
-        pendingRedirectUri = DefaultRedditRedirectUri
-        pendingState = "scrollix-${currentTimeMillis()}-${Random.nextLong()}"
+    /**
+     * Opens Reddit's own sign-in page in the embedded browser. Reddit stopped
+     * issuing OAuth client ids, and the password endpoint only accepts a
+     * reCAPTCHA token signed by the official application, so the browser is
+     * the only way in: it leaves the `reddit_session` cookie behind and
+     * [handleAuthCookies] trades that cookie for an API token.
+     */
+    private fun beginBrowserSignIn(error: String? = null) {
+        browserSignInAttempted = false
 
         _authState.value = AuthState.Challenge(
             AuthChallenge(
-                id = RedditOAuthChallengeId,
-                title = "Authorize Reddit",
-                description = "Sign in to Reddit in the page below. Scrollix only " +
-                    "reads your profile and the communities you follow.",
-                oauthUrl = api.authorizationUrl(
-                    clientId = pendingClientId,
-                    redirectUri = pendingRedirectUri,
-                    state = pendingState
-                ),
-                oauthRedirectUri = pendingRedirectUri,
-                actions = listOf(AuthAction.ContinueAnonymously)
+                id = RedditBrowserChallengeId,
+                title = "Sign in to Reddit",
+                description = "Sign in on Reddit's page below. Scrollix takes the " +
+                    "session Reddit sets there and asks its API for a token; your " +
+                    "password never reaches the app.",
+                oauthUrl = RedditWebLoginUrl,
+                actions = listOf(AuthAction.ContinueAnonymously),
+                error = error
             )
         )
     }
 
-    override suspend fun handleAuthRedirect(url: String): Boolean {
-        if (pendingState.isBlank()) return false
-        if (!url.startsWith(pendingRedirectUri)) return false
+    override suspend fun handleAuthCookies(cookies: Map<String, String>): Boolean {
+        val current = (_authState.value as? AuthState.Challenge)?.challenge
+        if (current?.id != RedditBrowserChallengeId) return false
 
-        val query = url.substringAfter('?', missingDelimiterValue = url.substringAfter('#'))
-        val params = query
-            .split('&')
-            .mapNotNull { part ->
-                val key = part.substringBefore('=', "")
-                if (key.isBlank()) null else key to part.substringAfter('=', "")
-            }
-            .toMap()
+        val cookie = cookies[RedditSessionCookieName]
+            ?.takeIf { value -> value.isNotBlank() }
+            ?: return false
 
-        if (params["state"] != pendingState) return false
-
-        val error = params["error"]
-        if (!error.isNullOrBlank()) {
-            resetPendingOAuth()
-            _authState.value = AuthState.Challenge(
-                loginChallenge(
-                    params["error_description"]?.takeIf { it.isNotBlank() }
-                        ?: "Reddit refused the authorization: $error"
-                )
-            )
-            return true
-        }
-
-        val code = params["code"]
-        if (code.isNullOrBlank()) return false
-
-        val clientId = pendingClientId
-        val redirectUri = pendingRedirectUri
-        resetPendingOAuth()
+        // The browser hands its cookies over after every page, so only the
+        // first one that carries a session is exchanged.
+        if (browserSignInAttempted) return false
+        browserSignInAttempted = true
 
         return try {
-            api.exchangeAuthorizationCode(code, clientId, redirectUri)
+            api.signInWithSessionCookie(cookie)
             loadSignedIn()
             true
         } catch (exception: CancellationException) {
             throw exception
         } catch (exception: Exception) {
-            _authState.value = AuthState.Challenge(
-                loginChallenge(exception.message ?: "Could not finish the Reddit sign-in")
+            beginBrowserSignIn(
+                exception.message ?: "Reddit did not accept the browser session"
             )
             true
         }
     }
 
-    private fun resetPendingOAuth() {
-        pendingClientId = ""
-        pendingRedirectUri = ""
-        pendingState = ""
-    }
-
     private suspend fun loadAnonymous() {
-        resetPendingOAuth()
+        browserSignInAttempted = false
         rememberAnonymousChoice()
         _authState.value = AuthState.Initializing
 
@@ -419,7 +398,9 @@ class RedditSession(
         _authState.value = AuthState.Initializing
 
         try {
-            val me = api.getObject("api/v1/me")
+            // Without raw_json Reddit answers with HTML-escaped URLs, and an
+            // avatar link containing `&amp;` never loads.
+            val me = api.getObject("api/v1/me", mapOf("raw_json" to "1"))
             val name = me.string("name").orEmpty().ifBlank { "reddit" }
             ownUsername = name
             val icon = me.string("icon_img")?.takeIf { it.isNotBlank() }
@@ -428,7 +409,9 @@ class RedditSession(
             _profile.value = AccountProfile(
                 displayName = name,
                 nickname = "u/$name",
-                avatar = icon?.let { url -> Avatar.fromName(name).copy(url = url) }
+                avatar = icon?.let { url ->
+                    Avatar.fromName(name).copy(url = redditUnescapeHtml(url))
+                }
             )
 
             dialogsMutex.withLock { loadSubscribedDialogs() }
@@ -782,6 +765,39 @@ class RedditSession(
         limit: Int
     ): Result<FeedCommentThread> = try {
         Result.success(loadRedditComments(postId, limit))
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception.asSessionException())
+    }
+
+    override suspend fun votePost(postId: String, vote: FeedVote): Result<Unit> =
+        feedPostAction(
+            path = "api/vote",
+            form = mapOf(
+                "id" to redditFullname(postId),
+                "dir" to vote.direction.toString()
+            )
+        )
+
+    override suspend fun setPostSaved(postId: String, saved: Boolean): Result<Unit> =
+        feedPostAction(
+            path = if (saved) "api/save" else "api/unsave",
+            form = mapOf("id" to redditFullname(postId))
+        )
+
+    /** Voting and saving are tied to a reader, not to the anonymous token. */
+    private suspend fun feedPostAction(
+        path: String,
+        form: Map<String, String>
+    ): Result<Unit> = try {
+        if (!api.hasUserToken) throw SessionException(
+            SessionErrorCode.Unauthorized,
+            "Sign in to Reddit to vote or save posts"
+        )
+
+        api.postAction(path, form)
+        Result.success(Unit)
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {

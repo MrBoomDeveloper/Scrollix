@@ -85,6 +85,11 @@ internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistor
             override fun alignAnchor(anchor: Long): Long {
                 return anchor and TdlibServerIdMask.inv()
             }
+
+            // The first id TDLib can ever hand out. Asking for it with a
+            // negative offset returns the chat's oldest messages, so a jump to
+            // the beginning is one request instead of a search over the ids.
+            override fun firstAnchor(): Long = 1L shl 20
         }
     )
 

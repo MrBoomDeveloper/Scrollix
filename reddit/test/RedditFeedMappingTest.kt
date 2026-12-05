@@ -21,6 +21,10 @@ class RedditFeedMappingTest {
         assertEquals("u/bob", item.authorName)
         assertEquals("https://i.redd.it/thumb.jpg", item.authorAvatar?.url)
         assertEquals("r/Android", item.communityName)
+        assertEquals(
+            "https://styles.redditmedia.com/t5/icon.png",
+            item.communityAvatar?.url
+        )
         assertEquals("full markdown body", item.body)
         assertEquals("https://i.redd.it/image.jpg", item.imageUrl)
         assertEquals(42, item.likesCount)
@@ -48,12 +52,11 @@ class RedditFeedMappingTest {
     }
 
     @Test
-    fun commentTreeIsFlattenedWithItsDepth() {
-        val children = Json.parseToJsonElement(COMMENTS).jsonArray
-            .map { element -> element.jsonObject }
-
+    fun commentForestKeepsEachTreesDepth() {
+        val forest = Json.parseToJsonElement(COMMENT_FOREST).jsonObject
         val comments = mutableListOf<FeedComment>()
-        collectRedditComments(children, comments)
+
+        collectRedditForestComments(forest, comments)
 
         assertEquals(2, comments.size)
 
@@ -63,23 +66,41 @@ class RedditFeedMappingTest {
         assertEquals("Top level", top.body)
         assertEquals(0, top.depth)
         assertEquals(5, top.score)
-        assertTrue(top.isOp)
-        assertEquals(100_000L, top.createdAt)
+        assertEquals(1_750_000_000_000L, top.createdAt)
 
         val reply = comments[1]
         assertEquals(1, reply.depth)
-        assertTrue(reply.isDeleted)
         assertEquals("t1_c2", reply.id)
+        assertTrue(reply.isDeleted)
     }
 
     @Test
-    fun morePlaceholderIsNotAComment() {
-        val node = Json.parseToJsonElement(
-            """{"kind": "more", "data": {"count": 3, "id": "abc"}}"""
+    fun publicListingCommentsAreFlattenedWhenGraphQlRefuses() {
+        // The fallback route is still the nested `replies` listing, so the walk
+        // has to keep each reply under its parent with the same depth.
+        val children = Json.parseToJsonElement(COMMENTS).jsonArray
+            .map { element -> element.jsonObject }
+        val comments = mutableListOf<FeedComment>()
+
+        collectRedditListingComments(children, comments)
+
+        assertEquals(2, comments.size)
+        assertEquals("u/alice", comments[0].authorName)
+        assertEquals(0, comments[0].depth)
+        assertTrue(comments[0].isOp)
+        assertEquals("t1_c2", comments[1].id)
+        assertEquals(1, comments[1].depth)
+        assertTrue(comments[1].isDeleted)
+    }
+
+    @Test
+    fun deletedCommentNodesAreSkipped() {
+        val forest = Json.parseToJsonElement(
+            """{"trees": [{"depth": 0, "node": {"__typename": "DeletedComment", "id": "c9"}}]}"""
         ).jsonObject
 
         val comments = mutableListOf<FeedComment>()
-        collectRedditComments(listOf(node), comments)
+        collectRedditForestComments(forest, comments)
 
         assertEquals(0, comments.size)
     }
@@ -115,8 +136,41 @@ class RedditFeedMappingTest {
                 }
               }
             },
-            "subreddit": { "name": "Android", "prefixedName": "r/Android" }
+            "subreddit": {
+              "name": "Android",
+              "prefixedName": "r/Android",
+              "styles": { "primaryColor": "#ff4500", "icon": "https://styles.redditmedia.com/t5/icon.png" }
+            }
           }
+        }
+        """
+
+        const val COMMENT_FOREST = """
+        {
+          "trees": [
+            {
+              "depth": 0,
+              "node": {
+                "__typename": "Comment",
+                "id": "t1_c1",
+                "createdAt": 1750000000000,
+                "score": 5,
+                "content": { "markdown": "Top level" },
+                "authorInfo": { "__typename": "Redditor", "name": "alice", "prefixedName": "u/alice" }
+              }
+            },
+            {
+              "depth": 1,
+              "node": {
+                "__typename": "Comment",
+                "id": "t1_c2",
+                "createdAt": 120000,
+                "isRemoved": true,
+                "content": { "markdown": "" },
+                "authorInfo": { "__typename": "UnavailableRedditor" }
+              }
+            }
+          ]
         }
         """
 

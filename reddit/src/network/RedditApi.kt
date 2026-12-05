@@ -28,6 +28,12 @@ import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 internal const val RedditClientId = "ohXpoqrZYub1kg"
 
 /**
+ * Cookie Reddit's own sign-in leaves behind. It is what the token endpoint
+ * reads, so the browser hands it over instead of the password.
+ */
+internal const val RedditSessionCookieName = "reddit_session"
+
+/**
  * Reddit rejects generic user agents outright (an HTML 403 instead of JSON),
  * so the client identifies exactly like the application the API expects.
  */
@@ -35,9 +41,10 @@ internal const val RedditUserAgent =
     "Reddit/Version 2026.49.0/Build 2649001/Android 14"
 
 private const val RedditApiBase = "https://oauth.reddit.com/"
+
+/** Host of the web JSON routes, which answer a plain reader without a token. */
+private const val RedditWebBase = "https://www.reddit.com/"
 private const val RedditTokenUrl = "https://www.reddit.com/api/v1/access_token"
-private const val RedditAuthorizeUrl =
-    "https://www.reddit.com/api/v1/authorize.compact"
 private const val RedditInstalledClientGrant =
     "https://oauth.reddit.com/grants/installed_client"
 private const val RedditLoginUrl =
@@ -46,10 +53,7 @@ private const val RedditSessionTokenUrl =
     "https://www.reddit.com/auth/v2/oauth/access-token/session"
 
 /** Cookie the password sign-in returns and the session exchange consumes. */
-private const val RedditSessionCookie = "reddit_session="
-
-/** Scopes needed to identify the reader and read the communities they follow. */
-internal const val RedditUserScopes = "identity read mysubreddits privatemessages"
+private const val RedditSessionCookie = RedditSessionCookieName + "="
 
 /** Reddit's documented value for clients that do not track a device. */
 private const val RedditDoNotTrackDeviceId = "DO_NOT_TRACK_THIS_DEVICE"
@@ -366,7 +370,10 @@ internal class RedditApi(
         cookie: String,
         loid: String?
     ): String {
+        // The token endpoints of this family take the client in the body next
+        // to the scopes; an empty `client` is answered with INVALID.
         val body = buildJsonObject {
+            put("client", RedditClientId)
             put(
                 "scopes",
                 JsonArray(
@@ -432,37 +439,79 @@ internal class RedditApi(
         return token
     }
 
-    private fun loginFailure(response: RedditHttpResponse): SessionException {
-        val root = runCatching {
+    /**
+     * Explains why the password sign-in was refused. Reddit reports one entry
+     * per field under `params`, and `recaptcha_token` is always among them
+     * because a third-party client cannot produce the token its own app
+     * mints, so each field is read separately instead of taking the first
+     * value — which reported every rejection as a captcha.
+     */
+    internal fun loginFailure(response: RedditHttpResponse): SessionException {
+        val blocked = response.body.trimStart().startsWith("<")
+        val params = runCatching {
             json.parseToJsonElement(response.body).jsonObject
         }.getOrNull()
-        val code = root?.obj("error")
+            ?.obj("error")
             ?.obj("params")
-            ?.values
-            ?.firstNotNullOfOrNull { element -> element.asStringOrNull() }
-        val blocked = response.body.trimStart().startsWith("<")
 
-        val message = when (code) {
-            "USERNAME_DOES_NOT_EXIST" -> "That Reddit account does not exist"
-            "BAD_PASSWORD",
-            "BAD_PASSWORD_MATCH",
-            "INCORRECT_USERNAME_OR_PASSWORD" -> "Incorrect Reddit password"
-            "TWO_FA_REQUIRED",
-            "TWO_FA_REQUIRED_ALT" -> "Enter the two-factor code and try again"
-            "OTP_INVALID",
-            "WRONG_OTP" -> "The two-factor code is incorrect"
-            "RATELIMIT",
-            "RATELIMIT_INITIAL" -> "Reddit is limiting sign-in attempts, try again later"
-            "RECAPTCHA_TOKEN_INVALID",
-            "INVALID" -> "Reddit requires a captcha. Use browser sign-in instead"
-            else -> when {
+        val problems = buildList {
+            params?.string("identifier")?.let { code ->
+                add(
+                    when (code.uppercase()) {
+                        "USERNAME_DOES_NOT_EXIST" -> "That Reddit account does not exist"
+                        "INVALID", "REQUIRED", "MISSING" ->
+                            "Reddit did not accept that username or email"
+                        else -> "Reddit did not accept the username or email ($code)"
+                    }
+                )
+            }
+
+            params?.string("password")?.let { code ->
+                add(
+                    when (code.uppercase()) {
+                        "BAD_PASSWORD", "BAD_PASSWORD_MATCH", "INCORRECT_USERNAME_OR_PASSWORD" ->
+                            "Incorrect Reddit password"
+                        "INVALID", "REQUIRED", "MISSING" ->
+                            "Reddit did not accept that password"
+                        else -> "Reddit did not accept the password ($code)"
+                    }
+                )
+            }
+
+            params?.string("otp")?.let { code ->
+                add(
+                    when (code.uppercase()) {
+                        "WRONG_OTP", "OTP_INVALID", "INVALID" ->
+                            "The two-factor code is incorrect"
+                        "TWO_FA_REQUIRED", "TWO_FA_REQUIRED_ALT" ->
+                            "Enter the two-factor code and try again"
+                        else -> "Reddit did not accept the two-factor code ($code)"
+                    }
+                )
+            }
+
+            // This one is not a captcha the reader can solve: Reddit wants a
+            // reCAPTCHA Enterprise token signed by the official application.
+            params?.string("recaptcha_token")
+                ?.takeIf { code -> code.equals("INVALID", ignoreCase = true) }
+                ?.let {
+                    add(
+                        "Reddit requires a reCAPTCHA token that only its own app can " +
+                            "produce, so sign in through the browser instead"
+                    )
+                }
+        }
+
+        val message = problems.takeIf { list -> list.isNotEmpty() }
+            ?.joinToString(". ")
+            ?: when {
                 blocked -> "Reddit blocked the password sign-in (HTTP ${response.status}). " +
                     "Use browser sign-in instead."
-                response.status == 401 -> "Reddit refused the username or password"
                 response.status == 429 -> "Reddit is limiting sign-in attempts, try again later"
+                response.status in 500..599 -> "Reddit is having trouble, try again later"
+                response.status == 401 -> "Reddit refused the username or password"
                 else -> "Reddit refused the sign-in (HTTP ${response.status})"
             }
-        }
 
         return SessionException(
             code = when {
@@ -503,41 +552,26 @@ internal class RedditApi(
     }
 
     /**
-     * Builds the page the embedded browser opens. [state] is returned to the
-     * redirect URL unchanged and must be checked before the code is used.
+     * Signs in with the `reddit_session` cookie Reddit's own web page set. The
+     * token endpoint reads exactly that cookie, so the browser's sign-in
+     * becomes an API token without the password reaching the app. Reddit also
+     * no longer issues OAuth client ids, which leaves this the only way in for
+     * a third-party client.
      */
-    fun authorizationUrl(clientId: String, redirectUri: String, state: String): String {
-        val query = listOf(
-            "client_id" to clientId,
-            "response_type" to "code",
-            "state" to state,
-            "redirect_uri" to redirectUri,
-            "duration" to "permanent",
-            "scope" to RedditUserScopes
-        ).joinToString("&") { (key, value) ->
-            "${redditUrlEncode(key)}=${redditUrlEncode(value)}"
+    internal suspend fun signInWithSessionCookie(cookie: String) {
+        val value = cookie.trim()
+        if (value.isBlank()) throw SessionException(
+            SessionErrorCode.Unauthorized,
+            "Reddit returned an empty session"
+        )
+
+        val session = if (value.startsWith(RedditSessionCookie, ignoreCase = true)) {
+            value
+        } else {
+            RedditSessionCookie + value
         }
 
-        return "$RedditAuthorizeUrl?$query"
-    }
-
-    /** Exchanges the authorization code for a user token and a refresh token. */
-    suspend fun exchangeAuthorizationCode(
-        code: String,
-        clientId: String,
-        redirectUri: String
-    ) {
-        oauthClientId = clientId
-
-        requestToken(
-            form = listOf(
-                "grant_type" to "authorization_code",
-                "code" to code,
-                "redirect_uri" to redirectUri
-            ),
-            clientId = clientId,
-            userToken = true
-        )
+        exchangeSessionForToken(session, loid)
     }
 
     private suspend fun request(url: String, token: String): RedditHttpResponse? {
@@ -736,6 +770,36 @@ internal class RedditApi(
             }
     }
 
+    /**
+     * Runs a POST whose answer is Reddit's `json`/`jquery` status envelope
+     * rather than the resource. Voting and saving report a refusal inside a 200
+     * answer, so the envelope is what tells success from "please log in".
+     */
+    suspend fun postAction(path: String, form: Map<String, String>) {
+        val root = postForm(path, form)
+        val text = root.toString()
+
+        // A logged-out vote is answered with a 200 and a `jquery` alert that
+        // says "Please log in", so the envelope decides, not the status.
+        val loggedOut = "USER_REQUIRED" in text || "Please log in" in text
+        val errors = root.obj("json")?.array("errors")?.objects().orEmpty()
+
+        if (loggedOut || errors.isNotEmpty()) {
+            throw SessionException(
+                code = if (loggedOut) {
+                    SessionErrorCode.Unauthorized
+                } else {
+                    SessionErrorCode.InvalidRequest
+                },
+                message = if (loggedOut) {
+                    "Sign in to Reddit to vote or save posts"
+                } else {
+                    "Reddit did not accept that change"
+                }
+            )
+        }
+    }
+
     private suspend fun postRequest(
         url: String,
         body: ByteArray,
@@ -756,14 +820,75 @@ internal class RedditApi(
         throw exception
     }
 
-    private fun buildUrl(path: String, query: Map<String, String>): String {
+    private fun buildUrl(
+        path: String,
+        query: Map<String, String>,
+        base: String = RedditApiBase
+    ): String {
         val queryString = query.entries
             .filter { (_, value) -> value.isNotEmpty() }
             .joinToString("&") { (key, value) ->
                 "${redditUrlEncode(key)}=${redditUrlEncode(value)}"
             }
 
-        return "$RedditApiBase$path" + if (queryString.isEmpty()) "" else "?$queryString"
+        return "$base$path" + if (queryString.isEmpty()) "" else "?$queryString"
+    }
+
+    /**
+     * Reads a route of the public web JSON, like `comments/<id>.json`.
+     *
+     * The internal GraphQL endpoint answers 401 to a token it does not
+     * recognize, and this client cannot mint the device token the official app
+     * presents. The public route serves the same thread to an anonymous
+     * browser, so it is the fallback for reads that GraphQL refuses.
+     */
+    suspend fun publicListings(
+        path: String,
+        query: Map<String, String> = emptyMap()
+    ): List<RedditListing> {
+        val url = buildUrl(path, query, base = RedditWebBase)
+
+        val response = try {
+            redditHttpRequest(
+                url = url,
+                headers = mapOf(
+                    "User-Agent" to RedditUserAgent,
+                    "Accept" to "application/json"
+                )
+            )
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            null
+        } ?: throw SessionException(SessionErrorCode.Network, "Reddit did not answer")
+
+        if (response.status !in 200..299) throw httpFailure(response)
+
+        val root = runCatching { json.parseToJsonElement(response.body) }
+            .getOrElse { cause ->
+                throw SessionException(
+                    code = if (response.body.trimStart().startsWith("<")) {
+                        SessionErrorCode.Unauthorized
+                    } else {
+                        SessionErrorCode.Unknown
+                    },
+                    message = "Reddit returned an unreadable response",
+                    cause = cause
+                )
+            } as? JsonArray
+            ?: throw SessionException(
+                SessionErrorCode.InvalidRequest,
+                "Reddit returned no listing pages"
+            )
+
+        return root.objects().map { page ->
+            val data = page.obj("data")
+
+            RedditListing(
+                children = data.array("children").objects(),
+                after = data.string("after")
+            )
+        }
     }
 
     private fun invalidateToken() {

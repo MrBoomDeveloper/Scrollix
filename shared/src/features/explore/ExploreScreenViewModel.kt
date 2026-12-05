@@ -8,6 +8,7 @@ import androidx.lifecycle.viewModelScope
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.FeedItem
 import com.mrboomdev.scrollix.data.model.FeedKind
+import com.mrboomdev.scrollix.data.model.FeedVote
 import com.mrboomdev.scrollix.data.provider.FeedSession
 import kotlinx.coroutines.launch
 
@@ -169,6 +170,68 @@ internal class ExploreScreenViewModel : ViewModel() {
                 )
             )
         }
+    }
+
+    /**
+     * Casts a vote and updates the card at once, so the arrow reacts on tap.
+     * A provider refusal puts the card back the way it was.
+     */
+    fun vote(item: FeedItem, direction: Int) {
+        if (direction == 0) return
+
+        val nextVote = if (item.userVote == direction) 0 else direction
+        val session = sessionOf(item) ?: return
+
+        updateItem(item) { existing ->
+            existing.copy(
+                userVote = nextVote,
+                likesCount = (existing.likesCount ?: 0) + (nextVote - existing.userVote)
+            )
+        }
+
+        val vote = when (nextVote) {
+            1 -> FeedVote.Up
+            -1 -> FeedVote.Down
+            else -> FeedVote.None
+        }
+
+        viewModelScope.launch {
+            session.votePost(item.id, vote).onFailure {
+                updateItem(item) { existing ->
+                    existing.copy(
+                        userVote = item.userVote,
+                        likesCount = item.likesCount
+                    )
+                }
+            }
+        }
+    }
+
+    /** Bookmarks the post, or removes it from the reader's saved list. */
+    fun toggleSaved(item: FeedItem) {
+        val session = sessionOf(item) ?: return
+        val nextSaved = !item.isSaved
+
+        updateItem(item) { existing -> existing.copy(isSaved = nextSaved) }
+
+        viewModelScope.launch {
+            session.setPostSaved(item.id, nextSaved).onFailure {
+                updateItem(item) { existing -> existing.copy(isSaved = item.isSaved) }
+            }
+        }
+    }
+
+    private fun updateItem(item: FeedItem, transform: (FeedItem) -> FeedItem) {
+        fun List<FeedItem>.updated() = map { existing ->
+            if (existing.key == item.key) transform(existing) else existing
+        }
+
+        forYou = forYou.copy(items = forYou.items.updated())
+        following = following.copy(items = following.items.updated())
+    }
+
+    private fun sessionOf(item: FeedItem): FeedSession? = feedSessions.firstOrNull { session ->
+        session.feedProviderId == item.providerId && session.accountId == item.accountId
     }
 
     private fun stateOf(kind: FeedKind): ExploreFeedState = when (kind) {

@@ -18,5 +18,26 @@ internal expect suspend fun vkHttpRequest(
     timeoutSeconds: Int = 30
 ): String?
 
+/** Status and body of one answer, including non-2xx ones. */
+internal data class VkHttpResponse(
+    val status: Int,
+    val body: String
+)
+
+/**
+ * Executes one request and keeps the body even when the status is an error.
+ *
+ * `oauth.vk.com/token` reports a refused sign-in with a 4xx status and a JSON
+ * body (`need_captcha`, `need_validation`, flood control), so the sign-in path
+ * cannot use [vkHttpRequest], which drops everything but a 2xx body.
+ */
+internal expect suspend fun vkHttpResponse(
+    url: String,
+    method: String = "GET",
+    contentType: String? = null,
+    body: ByteArray? = null,
+    timeoutSeconds: Int = 30
+): VkHttpResponse?
+
 /** Reads a local attachment into memory for upload. Null when unreadable. */
 internal expect suspend fun vkReadFileBytes(path: String): ByteArray?

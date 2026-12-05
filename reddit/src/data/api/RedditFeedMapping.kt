@@ -41,6 +41,11 @@ internal fun mapRedditGraphQlFeedItem(accountId: String, node: JsonObject): Feed
     val community = subreddit?.string("prefixedName")
         ?: subreddit?.string("name")?.let { name -> "r/$name" }
 
+    // The node carries the icon the feed preview shows next to the name.
+    val communityIcon = subreddit?.obj("styles")
+        ?.string("icon")
+        ?.takeIf { url -> url.startsWith("http") }
+
     val content = post.obj("content")
     val createdAt = post.long("createdAt")?.let(::redditTimestampMillis) ?: 0L
 
@@ -52,6 +57,9 @@ internal fun mapRedditGraphQlFeedItem(accountId: String, node: JsonObject): Feed
         authorAvatar = Avatar.fromName(authorName)
             .copy(url = authorInfo?.obj("icon")?.string("url")),
         communityName = community,
+        communityAvatar = community?.let { name ->
+            Avatar.fromName(name).copy(url = communityIcon)
+        },
         title = title,
         body = content?.string("markdown") ?: content?.string("preview").orEmpty(),
         imageUrl = post.obj("media")

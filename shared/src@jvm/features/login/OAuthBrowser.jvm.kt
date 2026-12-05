@@ -29,10 +29,16 @@ import dev.datlag.kcef.KCEFClient
 import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.browser.CefRendering
+import org.cef.callback.CefCookieVisitor
 import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
+import org.cef.misc.BoolRef
+import org.cef.network.CefCookie
+import org.cef.network.CefCookieManager
 import org.cef.network.CefRequest
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 
 @Composable
@@ -41,10 +47,12 @@ actual fun OAuthBrowser(
     redirectUri: String,
     onRedirect: (String) -> Unit,
     onError: (String) -> Unit,
+    onCookies: (Map<String, String>) -> Unit,
     modifier: Modifier
 ) {
     val latestOnRedirect by rememberUpdatedState(onRedirect)
     val latestOnError by rememberUpdatedState(onError)
+    val latestOnCookies by rememberUpdatedState(onCookies)
     var initializing by remember(url) { mutableStateOf(!EmbeddedBrowser.isReady) }
     var initError by remember(url) { mutableStateOf<String?>(null) }
 
@@ -111,7 +119,8 @@ actual fun OAuthBrowser(
                     redirectUri = redirectUri,
                     delivered = delivered,
                     onRedirect = { target -> latestOnRedirect(target) },
-                    onError = { message -> latestOnError(message) }
+                    onError = { message -> latestOnError(message) },
+                    onCookies = { cookies -> latestOnCookies(cookies) }
                 )
             }.getOrNull()
         }
@@ -156,12 +165,34 @@ private fun createOAuthBrowser(
     redirectUri: String,
     delivered: AtomicBoolean,
     onRedirect: (String) -> Unit,
-    onError: (String) -> Unit
+    onError: (String) -> Unit,
+    onCookies: (Map<String, String>) -> Unit
 ): OAuthBrowserSession {
     val client = KCEF.newClientBlocking()
 
     client.addLoadHandler(
         object : CefLoadHandlerAdapter() {
+            /**
+             * visitUrlCookies answers on CEF's own thread, so the read must
+             * not block the one that reported the navigation.
+             */
+            fun deliverCookies(frame: CefFrame?, fallbackUrl: String?) {
+                val target = frame?.takeIf { it.isMain }?.url ?: fallbackUrl ?: return
+
+                Thread {
+                    val cookies = readBrowserCookies(target)
+                    if (cookies.isNotEmpty()) onCookies(cookies)
+                }.apply { isDaemon = true }.start()
+            }
+
+            override fun onLoadEnd(
+                browser: CefBrowser?,
+                frame: CefFrame?,
+                httpStatusCode: Int
+            ) {
+                deliverCookies(frame, null)
+            }
+
             override fun onLoadError(
                 browser: CefBrowser?,
                 frame: CefFrame?,
@@ -215,4 +246,40 @@ private fun createOAuthBrowser(
 
     val browser = client.createBrowser(url, CefRendering.DEFAULT, false)
     return OAuthBrowserSession(client, browser)
+}
+
+/** Every cookie the browser holds for [url], which is what a web sign-in leaves. */
+private fun readBrowserCookies(url: String): Map<String, String> {
+    val manager = runCatching { CefCookieManager.getGlobalManager() }
+        .getOrNull()
+        ?: return emptyMap()
+
+    val cookies = LinkedHashMap<String, String>()
+    val finished = CountDownLatch(1)
+
+    val visited = runCatching {
+        manager.visitUrlCookies(
+            url,
+            true,
+            object : CefCookieVisitor {
+                override fun visit(
+                    cookie: CefCookie?,
+                    count: Int,
+                    total: Int,
+                    delete: BoolRef?
+                ): Boolean {
+                    if (cookie != null) cookies[cookie.name] = cookie.value
+                    if (total <= 0 || count >= total - 1) finished.countDown()
+                    return true
+                }
+            }
+        )
+    }.getOrDefault(false)
+
+    // An empty answer means the visitor was never called, so waiting for it
+    // would only block for the timeout.
+    if (!visited) return cookies
+    finished.await(2, TimeUnit.SECONDS)
+
+    return cookies
 }

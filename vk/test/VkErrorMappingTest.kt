@@ -2,9 +2,12 @@ package com.mrboomdev.scrollix.data.vk.network
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import com.mrboomdev.scrollix.data.model.SessionErrorCode
 import com.mrboomdev.scrollix.data.model.SessionException
+import com.mrboomdev.scrollix.data.vk.describeVkSignInError
+import com.mrboomdev.scrollix.data.vk.isVkPasswordFloodControl
 
 class VkErrorMappingTest {
     @Test
@@ -60,5 +63,42 @@ class VkErrorMappingTest {
     @Test
     fun `unsupported features use the shared unsupported code`() {
         assertEquals(SessionErrorCode.Unsupported, vkUnsupported("Polls").code)
+    }
+
+    @Test
+    fun `flood controlled sign-in names the block instead of vk text`() {
+        assertEquals(
+            "VK blocked password sign-in after too many attempts. Wait a few hours, " +
+                "or sign in with an access token instead.",
+            describeVkSignInError(
+                error = "9;Flood control",
+                description = "Det har gjorts för många försök att logga in på det " +
+                    "här kontot med lösenord.",
+                errorType = "password_bruteforce_attempt"
+            )
+        )
+    }
+
+    @Test
+    fun `flood control is told apart from wrong credentials`() {
+        assertTrue(isVkPasswordFloodControl("9;Flood control", "password_bruteforce_attempt"))
+        assertTrue(isVkPasswordFloodControl("9;Flood control"))
+        assertFalse(isVkPasswordFloodControl("invalid_grant"))
+    }
+
+    @Test
+    fun `wrong credentials are named without vk description`() {
+        assertEquals(
+            "VK rejected the phone number or the password",
+            describeVkSignInError("invalid_grant", "Invalid username or password")
+        )
+    }
+
+    @Test
+    fun `unknown sign-in errors keep the vk description`() {
+        assertEquals(
+            "Account is temporarily frozen",
+            describeVkSignInError("unknown_error", "Account is temporarily frozen")
+        )
     }
 }

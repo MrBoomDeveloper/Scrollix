@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.explore
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -33,6 +34,10 @@ fun FeedPost(
 	dislikesCount: Int?,
 	votesCount: Int?,
 	commentsCount: Int?,
+	/** The reader already upvoted, downvoted or saved this post. */
+	isUpvoted: Boolean = false,
+	isDownvoted: Boolean = false,
+	isSaved: Boolean = false,
 	onLike: (() -> Unit)?,
 	onDislike: (() -> Unit)?,
 	onComments: (() -> Unit)? = null,
@@ -114,7 +119,7 @@ fun FeedPost(
 				PaddingValues()
 			} else ButtonDefaults.TextButtonContentPadding
 
-			onLike?.also { onLike ->
+							onLike?.also { onLike ->
 				TextButton(
 					modifier = voteButtonModifier,
 					contentPadding = voteButtonPadding,
@@ -122,6 +127,11 @@ fun FeedPost(
 				) {
 					Icon(
 						modifier = Modifier.size(ButtonDefaults.IconSize),
+						tint = if (isUpvoted) {
+							MaterialTheme.colorScheme.primary
+						} else {
+							LocalContentColor.current
+						},
 						imageVector = like_icon,
 						contentDescription = null
 					)
@@ -153,6 +163,11 @@ fun FeedPost(
 				) {
 					Icon(
 						modifier = Modifier.size(ButtonDefaults.IconSize),
+						tint = if (isDownvoted) {
+							MaterialTheme.colorScheme.primary
+						} else {
+							LocalContentColor.current
+						},
 						imageVector = dislike_icon,
 						contentDescription = null
 					)
@@ -201,6 +216,11 @@ fun FeedPost(
 				) {
 					Icon(
 						modifier = Modifier.size(ButtonDefaults.IconSize),
+						tint = if (isSaved) {
+							MaterialTheme.colorScheme.primary
+						} else {
+							LocalContentColor.current
+						},
 						imageVector = bookmark_icon,
 						contentDescription = null
 					)

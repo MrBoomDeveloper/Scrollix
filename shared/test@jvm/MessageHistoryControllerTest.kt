@@ -529,6 +529,83 @@ class MessageHistoryControllerTest {
     }
 
     @Test
+    fun `jump to the beginning asks for the first page in one request`() = runBlocking {
+        // Telegram answers a negative offset from the very first id with the
+        // chat's oldest page, so the jump must not search the id range for it:
+        // that search is what made the button take seconds on a big chat.
+        val mask = 0xFFFFFL
+        val newest = 300L shl 20
+        val anchor = 1L shl 20
+        var requests = 0
+
+        val controller = controller(
+            align = { value -> value and mask.inv() },
+            firstAnchor = anchor,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                requests++
+
+                if (offset < 0) {
+                    val first = fromMessageId shr 20
+                    val last = minOf(newest shr 20, first + limit - 1)
+                    Result.success(page((first..last).map { id -> message(id shl 20) }))
+                } else {
+                    val start = if (fromMessageId == 0L) newest else fromMessageId
+                    val end = maxOf(1L shl 20, start - ((limit - 1) shl 20))
+                    Result.success(
+                        page(((start shr 20) downTo (end shr 20)).map { id -> message(id shl 20) })
+                    )
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        val beforeJump = requests
+
+        assertTrue(controller.jumpToBeginning(limit = 10).getOrThrow())
+
+        assertEquals(1, requests - beforeJump)
+        assertEquals((1L..10L).map { id -> id shl 20 }, ids(controller))
+    }
+
+    @Test
+    fun `an anchor answer that is not the start falls back to the search`() = runBlocking {
+        val mask = 0xFFFFFL
+        val newest = 300L shl 20
+        val anchor = 1L shl 20
+        var lied = false
+
+        val controller = controller(
+            align = { value -> value and mask.inv() },
+            firstAnchor = anchor,
+            fetchWithOffset = { fromMessageId, limit, offset ->
+                if (offset < 0) {
+                    val first = if (fromMessageId == anchor && !lied) {
+                        lied = true
+                        100L
+                    } else {
+                        fromMessageId shr 20
+                    }
+                    val last = minOf(newest shr 20, first + limit - 1)
+                    Result.success(page((first..last).map { id -> message(id shl 20) }))
+                } else {
+                    val start = if (fromMessageId == 0L) newest else fromMessageId
+                    val end = maxOf(1L shl 20, start - ((limit - 1) shl 20))
+                    Result.success(
+                        page(((start shr 20) downTo (end shr 20)).map { id -> message(id shl 20) })
+                    )
+                }
+            }
+        )
+
+        controller.loadLatest(limit = 10)
+        assertTrue(controller.jumpToBeginning(limit = 10).getOrThrow())
+
+        // A block that starts mid-chat must never be presented as the start.
+        assertEquals((1L..10L).map { id -> id shl 20 }, ids(controller))
+        assertFalse(controller.state.value.hasMoreOlder)
+    }
+
+    @Test
     fun `a late seed after an empty page is ignored`() = runBlocking {
         val controller = controller { _, _ -> Result.success(page(emptyList())) }
 
@@ -822,6 +899,7 @@ class MessageHistoryControllerTest {
         maxRequestsPerPage: Int = 8,
         initialMessages: List<ChatMessage> = emptyList(),
         align: (Long) -> Long = { anchor -> anchor },
+        firstAnchor: Long? = null,
         fetchWithOffset: (suspend (fromMessageId: Long, limit: Int, offset: Int) -> Result<MessagePage>)? = null,
         fetch: suspend (fromMessageId: Long, limit: Int) -> Result<MessagePage> = { fromMessageId, limit ->
             val loader = fetchWithOffset ?: error("No page loader provided")
@@ -848,6 +926,8 @@ class MessageHistoryControllerTest {
                 }
 
                 override fun alignAnchor(anchor: Long): Long = align(anchor)
+
+                override fun firstAnchor(): Long? = firstAnchor
             },
             maxJumpPages = maxJumpPages,
             maxRequestsPerPage = maxRequestsPerPage,

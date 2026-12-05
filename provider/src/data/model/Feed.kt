@@ -10,6 +10,13 @@ enum class FeedKind {
     Following
 }
 
+/** Direction of a vote, matching the values Reddit's vote endpoint takes. */
+enum class FeedVote(val direction: Int) {
+    Down(-1),
+    None(0),
+    Up(1)
+}
+
 /**
  * One provider-independent post of a feed. Providers map their own post shape
  * onto this so the Explore screen never depends on a concrete messenger.
@@ -25,6 +32,8 @@ data class FeedItem(
     val authorAvatar: Avatar? = null,
     /** Community or channel the post belongs to, already display-ready. */
     val communityName: String? = null,
+    /** Avatar of that community; null when the provider exposes none. */
+    val communityAvatar: Avatar? = null,
     val title: String,
     val body: String = "",
     val imageUrl: String? = null,
@@ -36,7 +45,11 @@ data class FeedItem(
     val isSpoiler: Boolean = false,
     /** Dialog that shows the post's discussion, when the provider has one. */
     val providerDialogId: String? = null,
-    val providerMessageId: Long? = null
+    val providerMessageId: Long? = null,
+    /** The reader's own vote: 1 up, -1 down, 0 none. */
+    val userVote: Int = 0,
+    /** True when the reader saved (bookmarked) the post. */
+    val isSaved: Boolean = false
 ) {
     /** Identity used to merge pages and key list rows across accounts. */
     val key: String

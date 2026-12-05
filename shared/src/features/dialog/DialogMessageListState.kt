@@ -119,6 +119,14 @@ class DialogMessageListState internal constructor(
     internal var newestSeenId: Long? = startNewestId
     internal var isPaging = false
 
+    /**
+     * True when the window the last update left behind ended at the chat's
+     * newest message. A window that is still filling towards the newest one
+     * raises its newest id on every page; treating that as incoming messages
+     * showed "New messages" in a chat that had none.
+     */
+    internal var windowWasAtChatEnd = false
+
     private var queuedJumpMessageId: Long? = null
 
     /** Set when the user dismisses the wait for the beginning. */
@@ -463,8 +471,10 @@ fun rememberDialogMessageListState(
 
         val newest = history.newestMessageId ?: return@LaunchedEffect
         val previous = state.newestSeenId
+        val windowWasAtEnd = state.windowWasAtChatEnd
 
         state.newestSeenId = newest
+        state.windowWasAtChatEnd = state.endsAtChatNewest
 
         if (previous == null || previous == newest) return@LaunchedEffect
 
@@ -473,6 +483,10 @@ fun rememberDialogMessageListState(
         // newer may pull the viewport down; otherwise finding the
         // beginning bounced straight back to the newest message.
         if (newest < previous) return@LaunchedEffect
+
+        // History that arrived below a window which did not reach the chat's
+        // end is older than the reader has loaded, not newly written.
+        if (!windowWasAtEnd) return@LaunchedEffect
 
         val index = latestDisplayMessages.value.lastIndex
         if (index < 0) return@LaunchedEffect

@@ -142,6 +142,7 @@ internal fun ExploreScreen(
                 ExploreFeed(
                     kind = kind,
                     state = state,
+                    viewModel = viewModel,
                     onLoadMore = { viewModel.loadMore(kind) },
                     onOpenComments = onOpenComments
                 )
@@ -154,6 +155,7 @@ internal fun ExploreScreen(
 private fun ExploreFeed(
     kind: FeedKind,
     state: ExploreFeedState,
+    viewModel: ExploreScreenViewModel,
     onLoadMore: () -> Unit,
     onOpenComments: (accountId: String, postId: String) -> Unit
 ) {
@@ -202,10 +204,15 @@ private fun ExploreFeed(
                     }
                     .padding(horizontal = 12.dp, vertical = 8.dp),
 
-                authorAvatar = item.authorAvatar ?: Avatar.fromName(item.authorName),
-                authorName = item.authorName,
+                // A Reddit card leads with the community it was posted in;
+                // the reader's name follows it, like on the site.
+                authorAvatar = item.communityAvatar
+                    ?: item.communityName?.let { name -> Avatar.fromName(name) }
+                    ?: item.authorAvatar
+                    ?: Avatar.fromName(item.authorName),
+                authorName = item.communityName ?: item.authorName,
                 subtitle = listOfNotNull(
-                    item.communityName,
+                    item.authorName.takeIf { item.communityName != null },
                     formatTime(item.createdAt).takeIf { item.createdAt > 0 }
                 ).joinToString(" · ").takeIf { line -> line.isNotBlank() },
                 text = buildString {
@@ -217,16 +224,19 @@ private fun ExploreFeed(
                     }
                 },
                 imageUrl = item.imageUrl,
-                likesCount = item.likesCount,
-                dislikesCount = item.dislikesCount,
-                votesCount = null,
+                likesCount = null,
+                dislikesCount = null,
+                votesCount = item.likesCount,
                 commentsCount = item.commentsCount,
-                onLike = null,
-                onDislike = null,
+                isUpvoted = item.userVote > 0,
+                isDownvoted = item.userVote < 0,
+                isSaved = item.isSaved,
+                onLike = { viewModel.vote(item, 1) },
+                onDislike = { viewModel.vote(item, -1) },
                 onComments = {
                     onOpenComments(item.accountId, item.id)
                 },
-                onBookmark = null,
+                onBookmark = { viewModel.toggleSaved(item) },
                 onShare = null
             )
 

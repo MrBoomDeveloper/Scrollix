@@ -15,6 +15,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
+import coil3.compose.AsyncImage
 import com.mrboomdev.scrollix.data.model.Avatar
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -25,6 +26,7 @@ fun AvatarImage(
     avatar: Avatar?
 ) {
     val bytes = avatar?.image
+    val url = avatar?.url
     var loaded by remember(bytes) { mutableStateOf(false) }
 
     // Keyed on the picture itself, not on the row: a decoded avatar draws in
@@ -81,6 +83,16 @@ fun AvatarImage(
                 contentScale = ContentScale.Crop,
                 onSuccess = { loaded = true },
                 onError = { loaded = false }
+            )
+        } else if (!url.isNullOrBlank()) {
+            // Providers that hand over a link instead of bytes (Reddit, MAX,
+            // VK) have nothing to decode here: the initials stay behind the
+            // picture while it downloads, and remain if the host refuses it.
+            AsyncImage(
+                model = url,
+                contentDescription = null,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
             )
         }
     }

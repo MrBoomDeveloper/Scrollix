@@ -399,6 +399,16 @@ class VkSession(
                         )
                     }
 
+                    // The password grant itself is closed for a while, so
+                    // retrying the form would only be refused again; the
+                    // token is the way in that VK still accepts.
+                    outcome.floodControlled -> {
+                        pendingSignIn = null
+                        _authState.value = AuthState.Challenge(
+                            tokenChallenge(error = outcome.message)
+                        )
+                    }
+
                     // A rejected code or captcha keeps the step open with the
                     // same credentials, so the user only retypes the answer.
                     code != null && pending != null -> {

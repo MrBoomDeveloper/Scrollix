@@ -49,6 +49,13 @@ fun interface MessagePageLoader {
      * message can exist at or below that anchor.
      */
     fun alignAnchor(anchor: Long): Long = anchor
+
+    /**
+     * An id before the chat's first message, whose page the provider answers
+     * with the oldest messages of the chat. Null when the provider has no such
+     * shortcut and the start has to be searched for.
+     */
+    fun firstAnchor(): Long? = null
 }
 
 /**
@@ -135,6 +142,9 @@ class MessageHistoryController(
 
     /** [MessageHistory.hasMoreNewer] as it was when the gap was created. */
     private var gapTailHasMoreNewer = false
+
+    /** First message id found by a previous jump in this window. */
+    private var knownFirstId: Long? = null
 
     /**
      * Ids deleted while the dialog was open. A page that was already in
@@ -454,24 +464,20 @@ class MessageHistoryController(
      */
     suspend fun jumpToBeginning(limit: Int = pageSize): Result<Boolean> =
         run {
-            val upper = synchronized(previewLock) { _state.value.newestMessageId }
+            val snapshot = synchronized(previewLock) { _state.value }
+            val upper = snapshot.newestMessageId
                 ?: return@run Result.success(false)
 
-            return@run try {
-                // The search is a handful of one-message requests and it has
-                // no deadline: the loading dialog offers cancelling the wait,
-                // so a slow server cannot trap the chat in a skeleton that
-                // gives up before reaching the beginning.
-                val firstId = findFirstMessageId(upper)
+            // A window that already starts at the first message has nothing to
+            // fetch: searching again would spend dozens of probes to find a
+            // start the window is already sitting on.
+            if (snapshot.messages.isNotEmpty() && !snapshot.hasMoreOlder) {
+                return@run Result.success(true)
+            }
 
+            return@run try {
                 val pageLimit = limit.coerceIn(2, 100)
-                val page = pageLoader.load(
-                    fromMessageId = firstId,
-                    limit = pageLimit,
-                    // TDLib has no "oldest page" call; a negative offset asks
-                    // for the first message plus newer messages around it.
-                    offset = -(pageLimit - 1)
-                ).getOrThrow()
+                val page = loadHeadPage(pageLimit, upper).getOrThrow()
 
                 val head = page.messages
                     .filterNot { message -> message.messageId in deletedIds }
@@ -745,6 +751,52 @@ class MessageHistoryController(
         } catch (exception: Exception) {
             Result.failure(exception)
         }
+    }
+
+    /**
+     * The oldest page of the chat, in as few requests as the provider allows.
+     *
+     * Telegram answers a negative offset from the very first possible id with
+     * the chat's first page, so the start arrives in one request; that answer
+     * is used only once a probe proves nothing sits older than it. A provider
+     * without the shortcut, and any answer that does not check out, falls back
+     * to the binary search of [findFirstMessageId], which costs a logarithmic
+     * number of tiny requests instead of the single one.
+     */
+    private suspend fun loadHeadPage(pageLimit: Int, upper: Long): Result<MessagePage> {
+        // An earlier jump in this window already found the start.
+        knownFirstId?.let { firstId ->
+            return pageLoader.load(firstId, pageLimit, offset = -(pageLimit - 1))
+        }
+
+        pageLoader.firstAnchor()?.let { anchor ->
+            val page = pageLoader.load(anchor, pageLimit, offset = -(pageLimit - 1)).getOrNull()
+
+            if (page != null && page.messages.isNotEmpty() && isChatStart(page)) {
+                knownFirstId = page.messages.minOf { message -> message.messageId }
+                return Result.success(page)
+            }
+        }
+
+        val firstId = findFirstMessageId(upper)
+        knownFirstId = firstId
+
+        // TDLib has no "oldest page" call; a negative offset asks for the
+        // first message plus newer messages around it.
+        return pageLoader.load(firstId, pageLimit, offset = -(pageLimit - 1))
+    }
+
+    /** True when no message exists older than the oldest one in [page]. */
+    private suspend fun isChatStart(page: MessagePage): Boolean {
+        val oldest = page.messages.minOf { message -> message.messageId }
+        val probeAnchor = pageLoader.alignAnchor(oldest - 1)
+
+        // No message can exist at or below that anchor, so the page is the
+        // beginning without another request.
+        if (probeAnchor <= 0) return true
+
+        val probe = pageLoader.load(probeAnchor, limit = 1).getOrNull() ?: return false
+        return probe.messages.none { message -> message.messageId < oldest }
     }
 
     /**

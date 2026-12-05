@@ -116,6 +116,19 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         }
     }
 
+    /**
+     * Cookies the embedded sign-in page holds. Reddit turns its session
+     * cookie into an API token, so the browser has to hand them over.
+     */
+    fun completeBrowserSignIn(cookies: Map<String, String>) {
+        val activeSession = session ?: return
+        if (cookies.isEmpty()) return
+
+        viewModelScope.launch {
+            activeSession.handleAuthCookies(cookies)
+        }
+    }
+
     fun submitCaptcha(token: String) {
         if (session == null || isBusy) return
 

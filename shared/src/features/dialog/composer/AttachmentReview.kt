@@ -441,9 +441,12 @@ internal fun AttachmentReviewDialog(
                 }
             )
         }
-    } else if (showAnchoredPicker && session != null) {
+    } else if (session != null) {
+        // Composed even while folded so the panel animates away instead of
+        // disappearing the frame the pointer leaves it.
         AnchoredPickerPopup(
             anchor = emojiAnchor,
+            visible = showAnchoredPicker,
             onDismiss = { showEmojiPicker = false }
         ) {
             EmojiPicker(

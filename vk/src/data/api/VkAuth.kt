@@ -9,7 +9,7 @@ import com.mrboomdev.scrollix.data.vk.network.int
 import com.mrboomdev.scrollix.data.vk.network.long
 import com.mrboomdev.scrollix.data.vk.network.percentEncode
 import com.mrboomdev.scrollix.data.vk.network.string
-import com.mrboomdev.scrollix.data.vk.network.vkHttpRequest
+import com.mrboomdev.scrollix.data.vk.network.vkHttpResponse
 
 /**
  * Client credentials of the official VK for Android application.
@@ -56,10 +56,13 @@ internal sealed interface VkSignInOutcome {
     /**
      * @param unsupportedClient true when VK refuses password sign-in for the
      * account, so the user has to paste an access token instead.
+     * @param floodControlled true when VK blocked the password grant itself
+     * after too many attempts, which leaves the token as the way in.
      */
     data class Failed(
         val message: String,
-        val unsupportedClient: Boolean = false
+        val unsupportedClient: Boolean = false,
+        val floodControlled: Boolean = false
     ) : VkSignInOutcome
 }
 
@@ -104,8 +107,8 @@ internal suspend fun requestVkToken(
 
     AppLog.protocol("vk", "out oauth token", "username=${fields["username"]}")
 
-    val answer = try {
-        vkHttpRequest(
+    val response = try {
+        vkHttpResponse(
             url = VkTokenEndpoint,
             method = "POST",
             contentType = "application/x-www-form-urlencoded",
@@ -118,10 +121,17 @@ internal suspend fun requestVkToken(
         return VkSignInOutcome.Failed(
             exception.message ?: "VK did not answer the sign-in request"
         )
-    } ?: return VkSignInOutcome.Failed("VK did not answer the sign-in request")
+    } ?: return VkSignInOutcome.Failed(
+        "VK did not answer the sign-in request. Check the connection and try again."
+    )
 
-    val root = runCatching { json.parseToJsonElement(answer).jsonObject }.getOrNull()
-        ?: return VkSignInOutcome.Failed("VK returned an unreadable sign-in response")
+    // A refused sign-in comes back as a 4xx with a JSON body, so the status
+    // only matters when the body is not JSON at all.
+    val root = runCatching { json.parseToJsonElement(response.body).jsonObject }
+        .getOrNull()
+        ?: return VkSignInOutcome.Failed(
+            "VK refused the sign-in (HTTP ${response.status})"
+        )
 
     root.string("error")?.let { error ->
         return when (error) {
@@ -141,18 +151,19 @@ internal suspend fun requestVkToken(
                 unsupportedClient = true
             )
 
-            else -> VkSignInOutcome.Failed(
-                message = root.string("error_description")
-                    ?: root.string("error_msg")
-                    ?: when (error) {
-                        "invalid_grant", "invalid_request" ->
-                            "VK rejected the phone number or the password"
-                        "too_many_requests", "too_many" ->
-                            "VK is limiting sign-in attempts. Wait a minute and try again."
-                        "account_blocked" -> "This VK account is blocked"
-                        else -> "VK: $error"
-                    }
-            )
+            else -> {
+                val errorType = root.string("error_type")
+
+                VkSignInOutcome.Failed(
+                    message = describeVkSignInError(
+                        error = error,
+                        description = root.string("error_description")
+                            ?: root.string("error_msg"),
+                        errorType = errorType
+                    ),
+                    floodControlled = isVkPasswordFloodControl(error, errorType)
+                )
+            }
         }
     }
 
@@ -164,6 +175,41 @@ internal suspend fun requestVkToken(
         ?: 0L
 
     return VkSignInOutcome.SignedIn(token = token, userId = userId)
+}
+
+/**
+ * Explains a refused password grant.
+ *
+ * VK localizes `error_description` to the region of the server that answered,
+ * and it reports too many password attempts as `9;Flood control` with
+ * `error_type=password_bruteforce_attempt`, so the known answers get their own
+ * text before the server's own description is shown.
+ */
+/** True when VK stopped accepting passwords for the account, not the password itself. */
+internal fun isVkPasswordFloodControl(error: String, errorType: String? = null): Boolean =
+    errorType == "password_bruteforce_attempt" ||
+        error.contains("Flood control", ignoreCase = true)
+
+internal fun describeVkSignInError(
+    error: String,
+    description: String?,
+    errorType: String? = null
+): String = when {
+    isVkPasswordFloodControl(error, errorType) ->
+        "VK blocked password sign-in after too many attempts. Wait a few hours, " +
+            "or sign in with an access token instead."
+
+    error == "invalid_grant" || error == "invalid_request" ->
+        "VK rejected the phone number or the password"
+
+    error == "too_many_requests" || error == "too_many" ->
+        "VK is limiting sign-in attempts. Wait a minute and try again."
+
+    error == "account_blocked" -> "This VK account is blocked"
+
+    !description.isNullOrBlank() -> description
+
+    else -> "VK: $error"
 }
 
 /**

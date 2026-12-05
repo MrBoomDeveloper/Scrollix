@@ -2,6 +2,7 @@ package com.mrboomdev.scrollix.features.login
 
 import android.annotation.SuppressLint
 import android.graphics.Color
+import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
@@ -26,10 +27,12 @@ actual fun OAuthBrowser(
     redirectUri: String,
     onRedirect: (String) -> Unit,
     onError: (String) -> Unit,
+    onCookies: (Map<String, String>) -> Unit,
     modifier: Modifier
 ) {
     val latestOnRedirect by rememberUpdatedState(onRedirect)
     val latestOnError by rememberUpdatedState(onError)
+    val latestOnCookies by rememberUpdatedState(onCookies)
     val delivered = remember(url, redirectUri) { AtomicBoolean(false) }
 
     key(url, redirectUri) {
@@ -79,6 +82,22 @@ actual fun OAuthBrowser(
                             }
                         }
 
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                            super.onPageFinished(view, url)
+                            deliverCookies(url, latestOnCookies)
+                        }
+
+                        // A single-page sign-in can finish without a new
+                        // document, so its cookie only shows up here.
+                        override fun doUpdateVisitedHistory(
+                            view: WebView?,
+                            url: String?,
+                            isReload: Boolean
+                        ) {
+                            super.doUpdateVisitedHistory(view, url, isReload)
+                            deliverCookies(url, latestOnCookies)
+                        }
+
                         override fun onReceivedError(
                             view: WebView?,
                             request: WebResourceRequest?,
@@ -100,4 +119,29 @@ actual fun OAuthBrowser(
             }
         )
     }
+}
+
+/** Reports the cookies of a loaded page, which is what a web sign-in leaves behind. */
+private fun deliverCookies(
+    url: String?,
+    onCookies: (Map<String, String>) -> Unit
+) {
+    if (url.isNullOrBlank()) return
+
+    val cookies = readBrowserCookies(url)
+    if (cookies.isNotEmpty()) onCookies(cookies)
+}
+
+/** Every cookie the browser holds for [url]. */
+private fun readBrowserCookies(url: String): Map<String, String> {
+    val header = runCatching { CookieManager.getInstance().getCookie(url) }
+        .getOrNull()
+        ?: return emptyMap()
+
+    return header.split(';').mapNotNull { part ->
+        val separator = part.indexOf('=')
+        if (separator <= 0) return@mapNotNull null
+
+        part.substring(0, separator).trim() to part.substring(separator + 1).trim()
+    }.toMap()
 }

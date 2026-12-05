@@ -22,6 +22,13 @@ import com.mrboomdev.scrollix.data.reddit.network.string
 private const val PreviewDescriptionLimit = 160
 
 /**
+ * Reddit HTML-escapes URLs (`&amp;`) unless the request asks for `raw_json=1`,
+ * which breaks avatar links, so every mapped URL goes through this.
+ */
+internal fun redditUnescapeHtml(value: String): String =
+    value.replace("&amp;", "&").replace("\\/", "/")
+
+/**
  * Reddit's `id36` is the base-36 form of the post's numeric id, and its
  * `name` is `t3_<id36>`. Decoding it gives a stable Long that is unique per
  * post and sorts the same way as the numeric id, which is what the message
@@ -32,6 +39,10 @@ internal fun redditId36ToLong(id36: String): Long? =
 
 internal fun redditLongToId36(id: Long): String =
     id.toString(36)
+
+/** Fullname (`t3_<id36>`) the vote and save endpoints take for a post. */
+internal fun redditFullname(postId: String): String =
+    if (postId.startsWith("t3_")) postId else "t3_$postId"
 
 /** Subreddit's channel dialog. Subreddits are this provider's channels. */
 internal fun mapRedditSubreddit(accountId: String, data: JsonObject): Dialog? {
@@ -70,8 +81,7 @@ internal fun mapRedditSubreddit(accountId: String, data: JsonObject): Dialog? {
         avatar = Avatar(
             initials = title.removePrefix("r/").take(1).uppercase(),
             colorSeed = name.hashCode(),
-            url = (data.string("community_icon") ?: data.string("icon_img"))
-                ?.takeIf { url -> url.startsWith("http") }
+            url = redditCommunityIcon(data)
         )
     )
 }
@@ -129,14 +139,19 @@ internal fun mapRedditFeedItem(accountId: String, post: JsonObject): FeedItem? {
     val messageId = redditId36ToLong(id36)
     val isNsfw = post.bool("over_18") ?: false
 
+    val communityName = post.string("subreddit_name_prefixed")
+        ?: subreddit?.let { name -> "r/$name" }
+
     return FeedItem(
         id = post.string("name") ?: "t3_$id36",
         providerId = RedditProviderId,
         accountId = accountId,
         authorName = "u/$author",
         authorAvatar = Avatar.fromName(author),
-        communityName = post.string("subreddit_name_prefixed")
-            ?: subreddit?.let { name -> "r/$name" },
+        communityName = communityName,
+        communityAvatar = communityName?.let { name ->
+            Avatar.fromName(name).copy(url = redditCommunityIcon(post))
+        },
         title = title,
         body = post.string("selftext").orEmpty(),
         imageUrl = redditImageUrl(post).takeUnless { isNsfw },
@@ -149,6 +164,15 @@ internal fun mapRedditFeedItem(accountId: String, post: JsonObject): FeedItem? {
         providerMessageId = messageId
     )
 }
+
+/**
+ * Icon of the subreddit a payload describes: listings carry `community_icon`,
+ * `about` pages and posts carry `icon_img`.
+ */
+internal fun redditCommunityIcon(data: JsonObject): String? =
+    (data.string("community_icon") ?: data.string("icon_img"))
+        ?.takeIf { url -> url.startsWith("http") }
+        ?.let(::redditUnescapeHtml)
 
 /** Best preview image of a post, or null for text-only posts. */
 internal fun redditImageUrl(post: JsonObject): String? {

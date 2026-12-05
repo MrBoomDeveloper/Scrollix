@@ -22,7 +22,17 @@ internal actual suspend fun vkHttpRequest(
     contentType: String?,
     body: ByteArray?,
     timeoutSeconds: Int
-): String? = withContext(Dispatchers.IO) {
+): String? = vkHttpResponse(url, method, contentType, body, timeoutSeconds)
+    ?.takeIf { response -> response.status in 200..299 }
+    ?.body
+
+internal actual suspend fun vkHttpResponse(
+    url: String,
+    method: String,
+    contentType: String?,
+    body: ByteArray?,
+    timeoutSeconds: Int
+): VkHttpResponse? = withContext(Dispatchers.IO) {
     runCatching {
         val mediaType = contentType?.toMediaTypeOrNull()
         val requestBody = when {
@@ -44,8 +54,10 @@ internal actual suspend fun vkHttpRequest(
             .newCall(request)
             .execute()
             .use { response ->
-                if (!response.isSuccessful) return@withContext null
-                response.body?.string()
+                VkHttpResponse(
+                    status = response.code,
+                    body = response.body?.string().orEmpty()
+                )
             }
     }.getOrNull()
 }

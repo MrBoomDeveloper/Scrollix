@@ -103,6 +103,13 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun handleAuthRedirect(url: String): Boolean = false
 
     /**
+     * Hands over the cookies the embedded sign-in browser holds after a page
+     * load. Providers whose API is reached through a web session turn the one
+     * Reddit sets into a token. Returns true when they were consumed.
+     */
+    suspend fun handleAuthCookies(cookies: Map<String, String>): Boolean = false
+
+    /**
      * Approves a login on another device by passing the link encoded in the
      * QR code that device shows. Only works for an authorized session.
      */
