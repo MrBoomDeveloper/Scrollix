@@ -66,6 +66,7 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -102,6 +103,8 @@ internal fun ColumnScope.DialogMessageArea(
     settings: AppSettings,
     scope: CoroutineScope,
     searchQuery: TextFieldState,
+    /** Height of the keyboard at the screen level, before imePadding(). */
+    imeBottom: Int,
     composerInset: Dp,
     messageListState: DialogMessageListState,
     listState: LazyListState,
@@ -252,6 +255,35 @@ internal fun ColumnScope.DialogMessageArea(
                     // waited for the finger to leave the list must be applied
                     // by the pass that follows the gesture.
                     val isScrolling = listState.isScrollInProgress
+
+                    // The reader's own last position decides whether the
+                    // keyboard may carry the list with it. Only a finished
+                    // scroll updates it: collapsing the viewport flips
+                    // canScrollForward too, and that must not be mistaken for
+                    // the reader moving away from the newest message.
+                    var followNewest by remember(providerDialogId) {
+                        mutableStateOf(true)
+                    }
+
+                    LaunchedEffect(listState) {
+                        snapshotFlow { listState.isScrollInProgress }
+                            .collect { scrolling ->
+                                if (!scrolling) {
+                                    followNewest = !listState.canScrollForward
+                                }
+                            }
+                    }
+
+                    var previousImeBottom by remember { mutableIntStateOf(0) }
+
+                    LaunchedEffect(imeBottom) {
+                        val opened = imeBottom > 0 && previousImeBottom == 0
+                        previousImeBottom = imeBottom
+
+                        if (opened && followNewest) {
+                            messageListState.requestBottomPin()
+                        }
+                    }
 
                     // The keyboard (and the strip of its own actions) takes
                     // its room from the viewport, not from the scroll offset.
@@ -474,14 +506,24 @@ internal fun ColumnScope.DialogMessageArea(
 
                                         if (systemReduceMotion()) {
                                             flash.snapTo(1f)
-                                            delay(700)
+                                            delay(1_400)
                                             flash.snapTo(0f)
                                             return@LaunchedEffect
                                         }
 
+                                        // A bright, slow pulse: the previous
+                                        // one was easy to miss on a dim chat
+                                        // background and gone before the eye
+                                        // found the row.
                                         flash.snapTo(0f)
-                                        flash.animateTo(1f, tween(durationMillis = 150))
-                                        flash.animateTo(0f, tween(durationMillis = 850))
+                                        flash.animateTo(1f, tween(durationMillis = 160))
+                                        flash.animateTo(
+                                            targetValue = 0f,
+                                            animationSpec = tween(
+                                                durationMillis = 800,
+                                                delayMillis = 1_200
+                                            )
+                                        )
                                     }
 
                                     Column(
@@ -873,4 +915,4 @@ internal fun ColumnScope.DialogMessageArea(
 private val MessageRowSpacing = 2.dp
 
 /** Peak tint of a row the reader has just jumped to. */
-private const val MessageFlashAlpha = 0.18f
+private const val MessageFlashAlpha = 0.35f

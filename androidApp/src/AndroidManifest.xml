@@ -72,15 +72,22 @@
                 <category android:name="android.intent.category.LAUNCHER"/>
             </intent-filter>
 
-            <!-- t.me/telegram.me links are opened inside the app. -->
-            <intent-filter>
+            <!-- t.me/telegram.me links are opened inside the app. The
+                 verification request is best effort: the domain's asset
+                 links belong to Telegram's own apps, so Android may keep a
+                 browser as the handler. The matching hosts are still
+                 registered here so the chooser lists Scrollix. -->
+            <intent-filter android:autoVerify="true">
                 <action android:name="android.intent.action.VIEW"/>
                 <category android:name="android.intent.category.DEFAULT"/>
                 <category android:name="android.intent.category.BROWSABLE"/>
                 <data android:scheme="http" />
                 <data android:scheme="https" />
                 <data android:host="t.me" />
+                <data android:host="www.t.me" />
                 <data android:host="telegram.me" />
+                <data android:host="www.telegram.me" />
+                <data android:host="telegram.dog" />
             </intent-filter>
 
             <intent-filter>

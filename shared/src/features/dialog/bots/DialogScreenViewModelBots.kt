@@ -199,18 +199,6 @@ internal fun DialogScreenViewModel.sendInlineBotResult(result: InlineBotResult) 
     }
 }
 
-/** Sends every message of a saved quick reply into this chat. */
-internal fun DialogScreenViewModel.sendBusinessQuickReply(shortcutId: Int) {
-    val currentSession = session ?: return
-
-    viewModelScope.launch {
-        currentSession.sendBusinessQuickReply(providerDialogId, shortcutId)
-            .onFailure { failure ->
-                NoticeCenter.error(failure.message ?: "The quick reply was not sent")
-            }
-    }
-}
-
 /** Replaces the slash token with a picked command and leaves the caret after it. */
 internal fun DialogScreenViewModel.applyBotCommand(command: BotCommandInfo) {
     recordComposerEdit(ComposerEditKind.Discrete)

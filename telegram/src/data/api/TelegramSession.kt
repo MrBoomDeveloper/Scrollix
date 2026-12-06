@@ -193,10 +193,12 @@ class TelegramSession(
     internal val customEmojiCache = mutableMapOf<Long, Sticker>()
     internal val customEmojiCacheMutex = Mutex()
 
-    /** Business quick replies, kept current by `updateQuickReplyShortcut`. */
+    /**
+     * Shortcuts of the greeting and away messages, kept current by
+     * `updateQuickReplyShortcut`. They are internal: quick replies are not a
+     * feature of this client.
+     */
     internal val _businessQuickReplies = MutableStateFlow<List<BusinessQuickReply>>(emptyList())
-    override val businessQuickReplies: StateFlow<List<BusinessQuickReply>> =
-        _businessQuickReplies.asStateFlow()
 
     /** Owned stars, kept current by `updateOwnedStarCount`. */
     internal val _starBalance = MutableStateFlow(0L)
@@ -1148,9 +1150,6 @@ class TelegramSession(
     override suspend fun setBusinessGreeting(text: String?): Result<Unit> = setBusinessGreetingImpl(text)
     override suspend fun setBusinessAway(text: String?, outsideOpeningHours: Boolean): Result<Unit> = setBusinessAwayImpl(text, outsideOpeningHours)
     override suspend fun setBusinessOpeningHours(timeZoneId: String, intervals: List<com.mrboomdev.scrollix.data.model.BusinessHoursInterval>): Result<Unit> = setBusinessOpeningHoursImpl(timeZoneId, intervals)
-    override suspend fun createBusinessQuickReply(name: String, text: String): Result<Unit> = createBusinessQuickReplyImpl(name, text)
-    override suspend fun deleteBusinessQuickReply(shortcutId: Int): Result<Unit> = deleteBusinessQuickReplyImpl(shortcutId)
-    override suspend fun sendBusinessQuickReply(providerDialogId: String, shortcutId: Int): Result<Unit> = sendBusinessQuickReplyImpl(providerDialogId, shortcutId)
 
     override suspend fun loadStickerSet(setId: Long): Result<StickerSetInfo> = loadStickerSetImpl(setId)
     override suspend fun loadStickerSetByName(name: String, kind: StickerPackKind): Result<StickerSetInfo> = loadStickerSetByNameImpl(name, kind)

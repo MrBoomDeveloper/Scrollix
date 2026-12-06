@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
+import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.features.dialog.composer.VideoNoteRecordingOverlay
 import com.mrboomdev.scrollix.features.dialog.message.MessageActionOverlayHost
 import com.mrboomdev.scrollix.features.dialog.search.DialogSearchBar
@@ -79,6 +80,11 @@ internal fun DialogScreen(
     )
 
     val composerInset = with(LocalDensity.current) { viewModel.composerHeightPx.toDp() }
+
+    // Read before imePadding() consumes the inset: the message list needs to
+    // know when the keyboard takes the viewport, not how much padding the
+    // column already applied.
+    val imeBottom = WindowInsets.ime.getBottom(LocalDensity.current)
     val emojiPickerAnchor = remember { mutableStateOf<Rect?>(null) }
     val emojiButtonInteraction = remember { MutableInteractionSource() }
 
@@ -185,6 +191,17 @@ internal fun DialogScreen(
     }
 
     with(viewModel) {
+        // The live-location banner must disappear when the share expires, so
+        // the clock that gates it keeps ticking while the chat is open.
+        var liveClock by remember { mutableLongStateOf(currentTimeMillis()) }
+
+        LaunchedEffect(Unit) {
+            while (true) {
+                delay(30_000)
+                liveClock = currentTimeMillis()
+            }
+        }
+
         // A circle video message owns the whole screen while it is recorded,
         // exactly like the message menu does.
         val isVideoNoteRecording =
@@ -214,43 +231,51 @@ internal fun DialogScreen(
                 )
                 .imePadding()
         ) {
-            DialogHeader(
-                accountId = accountId,
-                providerDialogId = providerDialogId,
-                isTwoPaneWindow = isTwoPaneWindow,
-                isMobileLayout = isMobileLayout,
-                onOpenProfile = onOpenProfile,
-                onManageChat = onManageChat,
-                onBack = onBack,
-                ui = viewModel
+            // Search owns the top of the screen: the header and the pins
+            // would compete with the results for the little vertical space a
+            // phone has, so they step aside while it is open.
+            if (!searchOpen) {
+                DialogHeader(
+                    accountId = accountId,
+                    providerDialogId = providerDialogId,
+                    isTwoPaneWindow = isTwoPaneWindow,
+                    isMobileLayout = isMobileLayout,
+                    onOpenProfile = onOpenProfile,
+                    onManageChat = onManageChat,
+                    onBack = onBack,
+                    ui = viewModel
+                )
+
+                HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+
+                activeLiveLocation(liveClock)?.let { liveMessage ->
+                    LiveLocationBanner(
+                        onOpen = {
+                            searchOpen = false
+                            searchQuery.clearText()
+                            scrollRequest = ScrollRequest.Message(liveMessage.messageId)
+                        },
+                        onStop = { stopLiveLocation(liveMessage.messageId) }
+                    )
+                }
+
+                dialog?.pinnedMessageId?.let { pinnedId ->
+                    PinnedMessageBanner(
+                        preview = pinnedPreview,
+                        onOpen = {
+                            searchOpen = false
+                            searchQuery.clearText()
+                            scrollRequest = ScrollRequest.Message(pinnedId)
+                        },
+                        onUnpin = { showUnpinConfirmation = true }
+                    )
+                }
+            }
+
+            DialogSearchBar(
+                ui = viewModel,
+                onOpenFilters = { showSearchFilters = true }
             )
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
-
-            activeLiveLocation?.let { liveMessage ->
-                LiveLocationBanner(
-                    onOpen = {
-                        searchOpen = false
-                        searchQuery.clearText()
-                        scrollRequest = ScrollRequest.Message(liveMessage.messageId)
-                    },
-                    onStop = { stopLiveLocation(liveMessage.messageId) }
-                )
-            }
-
-            dialog?.pinnedMessageId?.let { pinnedId ->
-                PinnedMessageBanner(
-                    preview = pinnedPreview,
-                    onOpen = {
-                        searchOpen = false
-                        searchQuery.clearText()
-                        scrollRequest = ScrollRequest.Message(pinnedId)
-                    },
-                    onUnpin = { showUnpinConfirmation = true }
-                )
-            }
-
-            DialogSearchBar(ui = viewModel)
 
             // Translating a chat fans out into one request per message; the
             // row shows how far it got and lets the user stop early.
@@ -354,6 +379,7 @@ internal fun DialogScreen(
                         settings = settings,
                         scope = scope,
                         searchQuery = searchQuery,
+                        imeBottom = imeBottom,
                         composerInset = composerInset,
                         messageListState = messageListState,
                         listState = listState,
@@ -648,10 +674,7 @@ private fun DialogHeader(
                     )
                 }
 
-				if (
-					session?.supportsMessageAutoDelete == true &&
-					dialog?.isSavedMessages != true
-				) {
+				if (canSetAutoDelete(dialog, session?.supportsMessageAutoDelete == true)) {
 					DropdownMenuItem(
 						leadingIcon = {
 							Icon(
@@ -688,4 +711,4 @@ private fun DialogHeader(
     }
 }
 /** How long a jumped-to row stays marked, a little past its fade-out. */
-private const val MessageFlashDurationMillis = 1400L
+private const val MessageFlashDurationMillis = 2_200L

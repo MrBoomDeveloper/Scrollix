@@ -81,6 +81,13 @@ data class Dialog(
     val lastMessageIsRead: Boolean = false,
     val timestamp: Long,
     val unreadCount: Int = 0,
+    /**
+     * Id of the last incoming message the account read, as the provider knows
+     * it. The row after it is the first unread one; the chat opens there
+     * instead of at the newest message. Not cached, so it is 0 on an offline
+     * start and the unread count alone estimates the boundary.
+     */
+    @Transient val lastReadInboxMessageId: Long = 0,
     /** Provider-reported unread mentions of this account in the chat. */
     val unreadMentionCount: Int = 0,
     /** Provider-reported unread reactions to this account's messages. */
@@ -90,6 +97,12 @@ data class Dialog(
     val role: ChatRole? = null,
     /** Whether this account may open the management screen. */
     val canManageChat: Boolean = false,
+    /** Whether this account may change the chat's info and auto-delete timer. */
+    @Transient val canChangeInfo: Boolean = false,
+    @Transient val canInviteUsers: Boolean = false,
+    @Transient val canRestrictMembers: Boolean = false,
+    @Transient val canPromoteMembers: Boolean = false,
+    @Transient val canManageVideoChats: Boolean = false,
     val isPublic: Boolean = false,
     val username: String? = null,
     val slowModeSeconds: Int = 0,

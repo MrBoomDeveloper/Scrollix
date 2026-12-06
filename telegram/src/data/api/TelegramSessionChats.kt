@@ -578,9 +578,15 @@ internal fun TelegramSession.requestChannelPostRights(chatId: Long) {
 
     if (!shouldRequest) return
 
-    val userId = currentUserId ?: return
-
     scope.launch {
+        // The first sync can run before `getMe` answers; asking for the role
+        // without an id used to leave the channel marked as never requested,
+        // so an admin's composer never appeared.
+        val userId = resolveCurrentUserId() ?: run {
+            _channelPostRightRequests.update { requested -> requested - chatId }
+            return@launch
+        }
+
         val allowed = when (val result = client.getChatMember(
             chatId,
             MessageSenderUser(userId)
@@ -685,6 +691,12 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
             requestChannelPostRights(entry.chatId)
         }
 
+        // Admin rights are per-chat; a member only has the default chat
+        // permissions. Every capability below combines the two instead of
+        // reading one field for an unrelated right.
+        val roleState = _chatRoles.value[identity.remoteId]
+        val admin = roleState?.permissions
+
         return Dialog(
             providerId = providerId,
             accountId = accountId,
@@ -720,24 +732,30 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
                 lastMessage.id <= entry.lastReadOutboxMessageId,
             timestamp = (lastMessage?.date ?: 0).toLong() * 1000L,
             unreadCount = entry.unreadCount,
+            lastReadInboxMessageId = entry.lastReadInboxMessageId,
             unreadMentionCount = entry.unreadMentionCount,
             unreadReactionCount = entry.unreadReactionCount,
             draftText = entry.draftText,
             memberCount = _memberCounts.value[identity.remoteId]?.takeIf { it > 0 },
-            role = _chatRoles.value[identity.remoteId]?.role,
-            canManageChat = _chatRoles.value[identity.remoteId]
-                ?.permissions
-                ?.canManageChat == true,
+            role = roleState?.role,
+            canManageChat = admin?.canManageChat == true,
+            canChangeInfo = admin?.canChangeInfo == true ||
+                entry.permissions.canChangeInfo,
+            canInviteUsers = admin?.canInviteUsers == true ||
+                entry.permissions.canInviteUsers,
+            canRestrictMembers = admin?.canRestrictMembers == true,
+            canPromoteMembers = admin?.canPromoteMembers == true,
+            canManageVideoChats = admin?.canManageVideoChats == true,
             messageAutoDeleteTime = entry.messageAutoDeleteTime,
             canBeDeletedForAllUsers = entry.canBeDeletedForAllUsers,
             pinnedMessageId = _pinnedMessageIds.value[entry.chatId]?.takeIf { it > 0 },
         canSendMessages = entry.permissions.canSendBasicMessages ||
             (isChannelChat && _channelPostRights.value[entry.chatId] == true),
-        canPinMessages = entry.permissions.canPinMessages,
-        // Only moderators may delete someone else's message; every
-        // account may delete its own.
-        canDeleteMessages = entry.type !is ChatTypePrivate &&
-            entry.permissions.canChangeInfo,
+        canPinMessages = entry.permissions.canPinMessages ||
+            admin?.canPinMessages == true,
+        // Deleting someone else's message is a delete-messages right, not a
+        // change-info one; every account may delete its own messages.
+        canDeleteMessages = admin?.canDeleteMessages == true,
         isPinned = mainPosition?.isPinned == true,
             isMarkedAsUnread = entry.isMarkedAsUnread,
             isVerified = when (val type = entry.type) {

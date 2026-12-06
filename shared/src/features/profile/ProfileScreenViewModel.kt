@@ -37,6 +37,10 @@ internal class ProfileScreenViewModel(
     var isMuted by mutableStateOf<Boolean?>(null)
         private set
 
+    /** True while a leave request is in flight. */
+    var isLeaving by mutableStateOf(false)
+        private set
+
     val isSubscribed: Boolean
         get() = subscriptionOverride ?: details?.isSubscribed == true
 
@@ -51,6 +55,10 @@ internal class ProfileScreenViewModel(
     }
 
     fun load() {
+        // The screen is keyed by userId, but a reload must not keep painting
+        // the previous profile while the new one is on its way.
+        details = null
+
         viewModelScope.launch {
             details = if (ownAccount) {
                 session?.loadOwnProfile()?.getOrNull()
@@ -140,6 +148,25 @@ internal class ProfileScreenViewModel(
                 details = details?.copy(isContact = true)
                 actionError = it.message ?: "Failed to remove the contact"
             }
+        }
+    }
+
+    /** Leaves the group or channel; [onLeft] runs after the server accepted. */
+    fun leaveChat(onLeft: () -> Unit) {
+        val currentSession = session ?: return
+        if (isLeaving) return
+
+        isLeaving = true
+        actionError = null
+
+        viewModelScope.launch {
+            currentSession.leaveChat(providerDialogId).onSuccess {
+                onLeft()
+            }.onFailure {
+                actionError = it.message ?: "Failed to leave the chat"
+            }
+
+            isLeaving = false
         }
     }
 

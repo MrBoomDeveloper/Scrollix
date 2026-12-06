@@ -5,9 +5,14 @@ import com.mrboomdev.scrollix.platform.audio.createVoicePlayer
 
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.toComposeImageBitmap
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bytedeco.ffmpeg.global.avutil.AV_PIX_FMT_RGBA
 import org.bytedeco.ffmpeg.global.avutil.AV_SAMPLE_FMT_S16
 import org.bytedeco.javacv.FFmpegFrameGrabber
@@ -62,6 +67,13 @@ internal class JvmVideoPlayer : VideoPlayback {
     private var thread: Thread? = null
     private var session: Any? = null
 
+    /** Closing a grabber or opening the sound card must never run on Main. */
+    private val io = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /** A source opened by a stopped player must not start afterwards. */
+    @Volatile
+    private var generation = 0L
+
     @Volatile
     private var paused = true
 
@@ -70,12 +82,24 @@ internal class JvmVideoPlayer : VideoPlayback {
 
     private var durationMs = 0L
 
-    override fun load(bytes: ByteArray, startPositionMs: Long, autoPlay: Boolean): Boolean {
-        stop()
-        this.bytes = bytes
+    override suspend fun load(
+        bytes: ByteArray,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        stopBlocking()
+        val token = generation
+        this@JvmVideoPlayer.bytes = bytes
 
-        return try {
+        try {
             openGrabber(bytes, startPositionMs)
+
+            // The screen may have been left while the file was opening.
+            if (generation != token) {
+                runCatching { grabber?.close() }
+                grabber = null
+                return@withContext false
+            }
 
             _state.value = VideoPlaybackState(
                 positionMs = startPositionMs,
@@ -107,13 +131,22 @@ internal class JvmVideoPlayer : VideoPlayback {
      * opened here rather than lazily, so a source FFmpeg cannot demux answers
      * false and the caller downloads the file as before.
      */
-    override fun loadUrl(url: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
-        stop()
-        return startStream(url, startPositionMs, autoPlay)
+    override suspend fun loadUrl(
+        url: String,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        stopBlocking()
+        startStream(url, startPositionMs, autoPlay, generation)
     }
 
-    override fun loadStream(media: StreamingMedia, startPositionMs: Long, autoPlay: Boolean): Boolean {
-        stop()
+    override suspend fun loadStream(
+        media: StreamingMedia,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean = withContext(Dispatchers.IO) {
+        stopBlocking()
+        val token = generation
 
         // A window that takes a while to arrive is what the viewer is waiting
         // on, so the server is the one that reports it, together with how much
@@ -124,22 +157,38 @@ internal class JvmVideoPlayer : VideoPlayback {
                 onBuffering = ::reportBuffering,
                 onProgress = ::reportProgress
             )
-        }.getOrNull() ?: return false
+        }.getOrNull() ?: return@withContext false
 
-        if (!startStream(server.url, startPositionMs, autoPlay)) {
+        if (!startStream(server.url, startPositionMs, autoPlay, token)) {
             server.close()
-            return false
+            return@withContext false
         }
 
         source = server
-        return true
+        true
     }
 
-    private fun startStream(url: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
+    private fun startStream(
+        url: String,
+        startPositionMs: Long,
+        autoPlay: Boolean,
+        token: Long
+    ): Boolean {
         streamUrl = url
 
         return try {
             openStreamGrabber(url, startPositionMs)
+
+            if (generation != token) {
+                // The screen is gone; close quietly instead of publishing an
+                // error nobody can see any more.
+                runCatching { grabber?.close() }
+                grabber = null
+                closeLine()
+                closeStream()
+                durationMs = 0L
+                return false
+            }
 
             _state.value = VideoPlaybackState(
                 positionMs = startPositionMs,
@@ -210,8 +259,13 @@ internal class JvmVideoPlayer : VideoPlayback {
     override fun play() {
         if (bytes == null && streamUrl == null) return
 
+        // Reopening the source is decode work; the caller only asked to play.
         if (durationMs > 0L && _state.value.positionMs >= durationMs) {
-            seekTo(0L)
+            io.launch {
+                seekBlocking(0L)
+                play()
+            }
+            return
         }
 
         paused = false
@@ -234,7 +288,11 @@ internal class JvmVideoPlayer : VideoPlayback {
         _state.value = _state.value.copy(isPlaying = false)
     }
 
-    override fun seekTo(positionMs: Long) {
+    override suspend fun seekTo(positionMs: Long) = withContext(Dispatchers.IO) {
+        seekBlocking(positionMs)
+    }
+
+    private fun seekBlocking(positionMs: Long) {
         val data = bytes
         val stream = streamUrl
         if (data == null && stream == null) return
@@ -277,6 +335,10 @@ internal class JvmVideoPlayer : VideoPlayback {
     }
 
     override fun stop() {
+        val currentGrabber = grabber
+        val currentSource = source
+
+        generation++
         paused = true
         session = null
         stopThread()
@@ -284,12 +346,34 @@ internal class JvmVideoPlayer : VideoPlayback {
 
         // Closing the line is what unblocks a decode thread parked in write().
         closeLine()
+        grabber = null
+        source = null
+        bytes = null
+        streamUrl = null
+        durationMs = 0L
+        _state.value = VideoPlaybackState()
+
+        // FFmpeg's close can wait on the read it is aborting, so the UI thread
+        // only hands it to the decoder thread that owns it.
+        io.launch {
+            runCatching { currentGrabber?.close() }
+            currentSource?.close()
+        }
+    }
+
+    /** The blocking half of [stop], used when the caller already runs on IO. */
+    private fun stopBlocking() {
+        generation++
+        paused = true
+        session = null
+        stopThread()
+        audio.stop()
+        closeLine()
         runCatching { grabber?.close() }
         grabber = null
         bytes = null
         durationMs = 0L
         closeStream()
-        _state.value = VideoPlaybackState()
     }
 
     private fun openGrabber(data: ByteArray, startPositionMs: Long) {
@@ -439,6 +523,18 @@ internal class JvmVideoPlayer : VideoPlayback {
         // A stream's audio is pushed by the decode thread from the same
         // grabber, so the voice player never sees it.
         if (streamUrl != null) return
+
+        val token = session ?: return
+        io.launch { startAudioBlocking(token) }
+    }
+
+    /**
+     * Opens the sound card off the main thread. The voice player decodes the
+     * whole file before its own thread starts, which used to freeze the
+     * window on every play.
+     */
+    private fun startAudioBlocking(token: Any) {
+        if (session !== token) return
 
         val data = bytes ?: return
         audio.setVolume(if (muted) 0f else 1f)

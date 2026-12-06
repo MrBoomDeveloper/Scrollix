@@ -117,6 +117,32 @@ fun SettingsDataUsageContent() {
 
         SettingsSwitch(
             icon = send_icon,
+            title = "Auto-play videos and GIFs in Explore",
+            description = "Play an Explore card's video or GIF without opening " +
+                "the viewer. Turn it off to save data and battery.",
+            checked = settings.autoplayFeedMedia,
+            onCheckedChange = { enabled ->
+                AppSettingsStore.update { current ->
+                    current.copy(autoplayFeedMedia = enabled)
+                }
+            }
+        )
+
+        SettingsSwitch(
+            icon = data_usage_icon,
+            title = "Blur adult media in Explore",
+            description = "Opt in to keeping NSFW posts blurred until they are " +
+                "tapped. Off by default, so they are drawn like any other post.",
+            checked = settings.blurNsfwMedia,
+            onCheckedChange = { enabled ->
+                AppSettingsStore.update { current ->
+                    current.copy(blurNsfwMedia = enabled)
+                }
+            }
+        )
+
+        SettingsSwitch(
+            icon = send_icon,
             title = "Compress photos",
             description = "The provider compresses a photo when it is sent as a " +
                 "photo. Turn this off to send photos as files and keep the " +

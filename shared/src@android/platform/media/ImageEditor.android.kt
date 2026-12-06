@@ -5,12 +5,15 @@ import com.mrboomdev.scrollix.ui.components.photoeditor.EditorLayer
 import com.mrboomdev.scrollix.ui.components.photoeditor.PixelImage
 import com.mrboomdev.scrollix.ui.components.photoeditor.StickerLayer
 import com.mrboomdev.scrollix.ui.components.photoeditor.TextLayer
+import com.mrboomdev.scrollix.ui.components.photoeditor.firstFrame
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Matrix
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Typeface
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -19,6 +22,7 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.UUID
 import kotlin.math.max
+import kotlin.math.min
 
 actual suspend fun loadEditableSource(path: String, maxEdge: Int): EditableSource? =
     withContext(Dispatchers.IO) {
@@ -69,7 +73,9 @@ actual suspend fun drawEditorTextLayers(
     image: PixelImage,
     layers: List<EditorLayer>
 ): PixelImage = withContext(Dispatchers.Default) {
-    val bitmap = Bitmap.createBitmap(image.pixels, image.width, image.height, Bitmap.Config.ARGB_8888)
+    // createBitmap(pixels, …) returns an immutable bitmap, and Canvas rejects
+    // it. Allocate a mutable buffer first, then upload the pixels into it.
+    val bitmap = mutableBitmapFrom(image.pixels, image.width, image.height)
     val canvas = Canvas(bitmap)
     val longestSide = max(image.width, image.height).toFloat()
 
@@ -101,18 +107,50 @@ actual suspend fun drawEditorTextLayers(
             }
 
             is StickerLayer -> {
-                val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-                    textSize = (layer.size * longestSide).coerceAtLeast(1f)
-                    textAlign = Paint.Align.CENTER
-                }
+                val asset = layer.asset
+                val frame = asset?.firstFrame()
 
-                drawCenteredText(
-                    canvas = canvas,
-                    text = layer.glyph,
-                    centerX = layer.x * image.width,
-                    centerY = layer.y * image.height,
-                    paint = paint
-                )
+                if (asset != null && frame != null) {
+                    val bitmap = Bitmap.createBitmap(
+                        frame.pixels,
+                        frame.width,
+                        frame.height,
+                        Bitmap.Config.ARGB_8888
+                    )
+
+                    // Fit the sticker's own aspect ratio into the square
+                    // selected by its size, centred on the layer point.
+                    val box = (layer.size * longestSide).coerceAtLeast(1f)
+                    val scale = min(box / frame.width, box / frame.height)
+                    val stickerWidth = frame.width * scale
+                    val stickerHeight = frame.height * scale
+                    val left = layer.x * image.width - stickerWidth / 2f
+                    val top = layer.y * image.height - stickerHeight / 2f
+                    val source: Rect? = null
+
+                    canvas.drawBitmap(
+                        bitmap,
+                        source,
+                        RectF(left, top, left + stickerWidth, top + stickerHeight),
+                        Paint(Paint.FILTER_BITMAP_FLAG or Paint.ANTI_ALIAS_FLAG)
+                    )
+
+                    bitmap.recycle()
+                } else {
+                    // Old documents and tests still carry a text glyph.
+                    val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        textSize = (layer.size * longestSide).coerceAtLeast(1f)
+                        textAlign = Paint.Align.CENTER
+                    }
+
+                    drawCenteredText(
+                        canvas = canvas,
+                        text = layer.glyph,
+                        centerX = layer.x * image.width,
+                        centerY = layer.y * image.height,
+                        paint = paint
+                    )
+                }
             }
 
             else -> Unit
@@ -124,6 +162,13 @@ actual suspend fun drawEditorTextLayers(
     bitmap.recycle()
 
     PixelImage(image.width, image.height, out)
+}
+
+/** An ARGB_8888 bitmap that a Canvas may draw into. */
+private fun mutableBitmapFrom(pixels: IntArray, width: Int, height: Int): Bitmap {
+    val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+    bitmap.setPixels(pixels, 0, width, 0, 0, width, height)
+    return bitmap
 }
 
 /** Draws text with its visual center at ([centerX], [centerY]). */

@@ -195,10 +195,13 @@ internal fun CommonGroupsSection(
 
 @Composable
 internal fun ProfileScreenActions(
-    dialog: Dialog?,
+    kind: DialogKind?,
+    role: ChatRole?,
     phoneNumber: String?,
     isChannel: Boolean,
     isSubscribed: Boolean,
+    /** False while neither the profile nor the chat role knows the membership. */
+    isMembershipKnown: Boolean = true,
     isUpdatingSubscription: Boolean,
     isMuted: Boolean?,
     canBlock: Boolean,
@@ -211,19 +214,28 @@ internal fun ProfileScreenActions(
     onMessage: () -> Unit,
     onToggleSubscription: () -> Unit,
     onToggleMute: () -> Unit,
-    onToggleBlock: () -> Unit
+    onToggleBlock: () -> Unit,
+    onLeave: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
 
     // An owner cannot unfollow what they own, so the subscription button is
     // not offered on a channel the reader owns.
-    val isOwner = dialog?.role == ChatRole.Owner
+    val isOwner = role == ChatRole.Owner
 
     // Notification settings only make sense for chats the account is part of.
-    // A group or channel the user has not joined has nothing to mute.
-    val isMemberChat = dialog?.kind == DialogKind.Group ||
-        dialog?.kind == DialogKind.Channel
-    val showMute = !isMemberChat || isSubscribed
+    // A group or channel the user has not joined has nothing to mute. A group
+    // owner is a member even though its `isSubscribed` is not reported, so the
+    // role counts as membership too.
+    val isMemberChat = kind == DialogKind.Group ||
+        kind == DialogKind.Channel
+    val isMemberRole = role == ChatRole.Member ||
+        role == ChatRole.Administrator ||
+        role == ChatRole.Owner
+    val showMute = !isMemberChat || isSubscribed || isMemberRole
+
+    // Leaving is offered only to a non-owner member of a group or channel.
+    val canLeave = isMemberChat && !isOwner && (isSubscribed || isMemberRole)
 
     Row(
         horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -232,7 +244,9 @@ internal fun ProfileScreenActions(
             Modifier.weight(1f)
         } else Modifier
 
-        if(isChannel && !isOwner) {
+        // Without a known membership the button would show a wrong "Follow"
+        // for a channel the account already joined, so it waits.
+        if(isChannel && !isOwner && isMembershipKnown) {
             Button(
                 modifier = actionModifier,
                 enabled = !isUpdatingSubscription,
@@ -258,7 +272,7 @@ internal fun ProfileScreenActions(
 
         // A direct chat without a phone number has nothing to dial, so the
         // call button is not offered for it.
-        if (dialog?.kind == DialogKind.Direct &&
+        if (kind == DialogKind.Direct &&
             phoneNumber?.isNotBlank() == true &&
             getPlatform().name.startsWith("Android")
         ) {
@@ -300,7 +314,7 @@ internal fun ProfileScreenActions(
 
         // An empty menu must not leave a dead "more" button behind, which is
         // what a service account (no blocking) used to get.
-        val hasMenuOptions = canBlock || canManageContacts
+        val hasMenuOptions = canBlock || canManageContacts || canLeave
 
         if (hasMenuOptions) {
             Box {
@@ -373,6 +387,24 @@ internal fun ProfileScreenActions(
                             }
                         )
                     }
+
+                    if (canLeave) {
+                        DropdownMenuItem(
+                            leadingIcon = {
+                                Icon(
+                                    imageVector = logout_icon,
+                                    contentDescription = null
+                                )
+                            },
+                            text = {
+                                Text(if (isChannel) "Leave channel" else "Leave group")
+                            },
+                            onClick = {
+                                menuExpanded = false
+                                onLeave()
+                            }
+                        )
+                    }
                 }
             }
         }
@@ -380,11 +412,11 @@ internal fun ProfileScreenActions(
 }
 
 internal val ProfileUrlPattern = Regex(
-    """(?:https?://|www\.|t\.me/)[^\s]+""",
+    """(?:https?://|www\.|t\.me/)[^\s]+|@[A-Za-z0-9_]{4,}""",
     RegexOption.IGNORE_CASE
 )
 
-/** Renders profile text, turning every URL in it into a clickable link. */
+/** Renders profile text, turning every URL and @mention into a clickable link. */
 @Composable
 internal fun ProfileLinkText(
     text: String,
@@ -398,20 +430,24 @@ internal fun ProfileLinkText(
             var cursor = 0
 
             for (match in ProfileUrlPattern.findAll(text)) {
-                val url = match.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '{', '}')
+                val isMention = match.value.startsWith("@")
+                val visible = if (isMention) {
+                    match.value
+                } else {
+                    match.value.trimEnd('.', ',', ';', ':', '!', '?', ')', ']', '{', '}')
+                }
 
-                if (url.isEmpty()) continue
+                if (visible.isEmpty()) continue
 
                 if (match.range.first > cursor) {
                     append(text.substring(cursor, match.range.first))
                 }
 
-                val target = if (url.startsWith("http://", ignoreCase = true) ||
-                    url.startsWith("https://", ignoreCase = true)
-                ) {
-                    url
-                } else {
-                    "https://$url"
+                val target = when {
+                    isMention -> "https://t.me/${visible.removePrefix("@")}"
+                    visible.startsWith("http://", ignoreCase = true) ||
+                        visible.startsWith("https://", ignoreCase = true) -> visible
+                    else -> "https://$visible"
                 }
 
                 withLink(
@@ -432,10 +468,10 @@ internal fun ProfileLinkText(
                         }
                     )
                 ) {
-                    append(url)
+                    append(visible)
                 }
 
-                cursor = match.range.first + url.length
+                cursor = match.range.first + visible.length
             }
 
             if (cursor < text.length) {

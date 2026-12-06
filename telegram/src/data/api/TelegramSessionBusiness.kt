@@ -139,69 +139,6 @@ internal suspend fun TelegramSession.setBusinessOpeningHoursImpl(
     }
 }
 
-internal suspend fun TelegramSession.createBusinessQuickReplyImpl(
-    name: String,
-    text: String
-): Result<Unit> {
-    val shortcutName = name.trim()
-    val content = text.trim()
-
-    if (shortcutName.isEmpty() || content.isEmpty()) {
-        return Result.failure(IllegalArgumentException("A quick reply needs a name and a text"))
-    }
-
-    return runRequest {
-        client.addQuickReplyShortcutMessage(
-            shortcutName = shortcutName,
-            replyToMessageId = 0,
-            inputMessageContent = textContent(content)
-        )
-    }
-}
-
-internal suspend fun TelegramSession.deleteBusinessQuickReplyImpl(
-    shortcutId: Int
-): Result<Unit> {
-    val result = runRequest { client.deleteQuickReplyShortcut(shortcutId) }
-
-    if (result.isSuccess) {
-        _businessQuickReplies.value = _businessQuickReplies.value
-            .filterNot { shortcut -> shortcut.id == shortcutId }
-    }
-
-    return result
-}
-
-internal suspend fun TelegramSession.sendBusinessQuickReplyImpl(
-    providerDialogId: String,
-    shortcutId: Int
-): Result<Unit> {
-    val chatId = providerDialogId.toLongOrNull()
-        ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
-
-    return try {
-        when (val result = client.sendQuickReplyShortcutMessages(
-            chatId = chatId,
-            shortcutId = shortcutId,
-            sendingId = 0
-        )) {
-            is TdlResult.Success -> {
-                result.result.messages.forEach { message ->
-                    message?.let(::upsertMessage)
-                }
-
-                Result.success(Unit)
-            }
-
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
-        }
-    } catch (exception: CancellationException) {
-        throw exception
-    } catch (exception: Exception) {
-        Result.failure(exception)
-    }
-}
-
 /**
  * Keeps one shortcut in the published list. The first message is what the
  * greeting editor and the picker show, so it is read here.

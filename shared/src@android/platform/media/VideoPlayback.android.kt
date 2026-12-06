@@ -19,12 +19,14 @@ import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
 import java.io.IOException
 import kotlin.math.min
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancelChildren
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +35,9 @@ import kotlinx.coroutines.withContext
 import java.io.File
 
 actual fun createVideoPlayer(): VideoPlayback = AndroidVideoPlayer()
+
+/** How long an opened source may take to reach READY before it is a failure. */
+private const val MediaOpenTimeoutMs = 20_000L
 
 /**
  * Media3-backed playback.
@@ -55,6 +60,12 @@ internal class AndroidVideoPlayer : VideoPlayback {
     private var tempFile: File? = null
     private var pollJob: kotlinx.coroutines.Job? = null
 
+    /** A play pressed before the source was ready must survive the wait. */
+    private var pendingPlay = false
+
+    /** Completed by the listener once the source can render or failed. */
+    private var readySignal: CompletableDeferred<Boolean>? = null
+
     @Volatile
     private var muted = false
 
@@ -68,58 +79,55 @@ internal class AndroidVideoPlayer : VideoPlayback {
         textureView = null
     }
 
-    override fun load(bytes: ByteArray, startPositionMs: Long, autoPlay: Boolean): Boolean {
+    override suspend fun load(
+        bytes: ByteArray,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean {
         stop()
-
-        _state.value = VideoPlaybackState(isBuffering = true)
 
         val temp = runCatching {
             File.createTempFile("video", ".mp4", AndroidAppContext.context.cacheDir)
         }.getOrNull() ?: return false
 
-        tempFile = temp
+        _state.value = VideoPlaybackState(isBuffering = true)
 
         // Writing the file is disk work; the player itself must be driven from
-        // the main thread, which is where the cache directory write is left
-        // behind.
-        scope.launch {
-            val written = withContext(Dispatchers.IO) {
-                runCatching { temp.writeBytes(bytes) }.isSuccess
-            }
-
-            if (!written) {
-                _state.value = VideoPlaybackState(error = "Can't play this video")
-                return@launch
-            }
-
-            startSource(
-                item = MediaItem.fromUri(android.net.Uri.fromFile(temp)),
-                startPositionMs = startPositionMs,
-                autoPlay = autoPlay
-            )
+        // the main thread.
+        val written = withContext(Dispatchers.IO) {
+            runCatching { temp.writeBytes(bytes) }.isSuccess
         }
 
-        return true
+        if (!written) {
+            temp.delete()
+            _state.value = VideoPlaybackState(error = "Can't play this video")
+            return false
+        }
+
+        tempFile = temp
+
+        return startAndAwait(startPositionMs, autoPlay) { current ->
+            current.setMediaItem(MediaItem.fromUri(android.net.Uri.fromFile(temp)))
+        }
     }
 
-    override fun loadUrl(url: String, startPositionMs: Long, autoPlay: Boolean): Boolean {
+    override suspend fun loadUrl(
+        url: String,
+        startPositionMs: Long,
+        autoPlay: Boolean
+    ): Boolean {
         if (url.isBlank()) return false
 
         stop()
-        _state.value = VideoPlaybackState(isBuffering = true)
 
         // A manifest URL is opened by the matching media source factory: DASH
         // for a `.mpd`, HLS for a `.m3u8`, progressive otherwise.
-        startSource(
-            item = MediaItem.fromUri(url),
-            startPositionMs = startPositionMs,
-            autoPlay = autoPlay
-        )
-
-        return true
+        return startAndAwait(startPositionMs, autoPlay) { current ->
+            current.setMediaItem(MediaItem.fromUri(url))
+        }
     }
 
-    override fun loadStream(
+    override suspend fun loadStream(
         media: StreamingMedia,
         startPositionMs: Long,
         autoPlay: Boolean
@@ -129,17 +137,32 @@ internal class AndroidVideoPlayer : VideoPlayback {
         val source = ProgressiveMediaSource.Factory(DataSource.Factory { StreamingDataSource(media) })
             .createMediaSource(MediaItem.fromUri("scrollix-stream://media/${media.fileId}"))
 
-        startSource(source, startPositionMs, autoPlay)
-        return true
+        return startAndAwait(startPositionMs, autoPlay) { current ->
+            current.setMediaSource(source)
+        }
     }
 
-    private fun startSource(item: MediaItem, startPositionMs: Long, autoPlay: Boolean) {
+    /**
+     * Starts a source and waits until it can actually render, so the caller
+     * knows whether to fall back to a download instead of reporting success
+     * the moment `prepare()` was called.
+     */
+    private suspend fun startAndAwait(
+        startPositionMs: Long,
+        autoPlay: Boolean,
+        setMedia: (ExoPlayer) -> Unit
+    ): Boolean = withContext(Dispatchers.Main) {
         val current = ensurePlayer()
 
-        _state.value = VideoPlaybackState(isBuffering = true)
-        current.setMediaItem(item)
+        readySignal?.complete(false)
+        val signal = CompletableDeferred<Boolean>()
+        readySignal = signal
 
-        current.playWhenReady = autoPlay
+        _state.value = VideoPlaybackState(isBuffering = true)
+        setMedia(current)
+
+        current.playWhenReady = autoPlay || pendingPlay
+        pendingPlay = false
 
         if (startPositionMs > 0L) {
             current.seekTo(startPositionMs)
@@ -147,21 +170,18 @@ internal class AndroidVideoPlayer : VideoPlayback {
 
         current.prepare()
         startPolling(current)
-    }
 
-    private fun startSource(source: MediaSource, startPositionMs: Long, autoPlay: Boolean) {
-        val current = ensurePlayer()
-
-        _state.value = VideoPlaybackState(isBuffering = true)
-        current.setMediaSource(source)
-        current.playWhenReady = autoPlay
-
-        if (startPositionMs > 0L) {
-            current.seekTo(startPositionMs)
+        if (current.playbackState == Player.STATE_READY) {
+            signal.complete(true)
         }
 
-        current.prepare()
-        startPolling(current)
+        val ready = withTimeoutOrNull(MediaOpenTimeoutMs) { signal.await() } ?: false
+
+        if (!ready) {
+            _state.value = _state.value.copy(isBuffering = false)
+        }
+
+        ready
     }
 
     private fun ensurePlayer(): ExoPlayer {
@@ -188,6 +208,10 @@ internal class AndroidVideoPlayer : VideoPlayback {
                     isPlaying = created.isPlaying,
                     durationMs = created.duration.msOrZero()
                 )
+
+                if (playbackState == Player.STATE_READY) {
+                    readySignal?.complete(true)
+                }
             }
 
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -200,6 +224,8 @@ internal class AndroidVideoPlayer : VideoPlayback {
                     isBuffering = false,
                     error = "Can't play this video"
                 )
+
+                readySignal?.complete(false)
             }
         })
 
@@ -210,23 +236,33 @@ internal class AndroidVideoPlayer : VideoPlayback {
     }
 
     override fun play() {
-        val current = player ?: return
+        val current = player
+
+        if (current == null) {
+            // The viewer may draw its play button before the source is ready.
+            pendingPlay = true
+            return
+        }
 
         runCatching { current.play() }
         _state.value = _state.value.copy(isPlaying = true)
     }
 
     override fun pause() {
+        pendingPlay = false
+
         player?.let { current ->
             runCatching { current.pause() }
             _state.value = _state.value.copy(isPlaying = false)
         }
     }
 
-    override fun seekTo(positionMs: Long) {
-        player?.let { current ->
-            runCatching { current.seekTo(positionMs) }
-            _state.value = _state.value.copy(positionMs = positionMs)
+    override suspend fun seekTo(positionMs: Long) {
+        withContext(Dispatchers.Main) {
+            player?.let { current ->
+                runCatching { current.seekTo(positionMs) }
+                _state.value = _state.value.copy(positionMs = positionMs)
+            }
         }
     }
 
@@ -236,6 +272,9 @@ internal class AndroidVideoPlayer : VideoPlayback {
     }
 
     override fun stop() {
+        pendingPlay = false
+        readySignal?.complete(false)
+        readySignal = null
         pollJob?.cancel()
         pollJob = null
         scope.coroutineContext.cancelChildren()

@@ -6,6 +6,7 @@ import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.ChatMessageThread
 import com.mrboomdev.scrollix.data.model.MessageReactionInfo
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
+import com.mrboomdev.scrollix.data.model.groupMessageAlbums
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.ReactionPreference
@@ -90,6 +91,14 @@ internal fun ChannelCommentsScreen(
     var input by remember(messageId) { mutableStateOf("") }
     var isSending by remember(messageId) { mutableStateOf(false) }
 
+    // The provider returns album members as separate messages. Grouping them
+    // keeps one row per album and gives the list unique keys.
+    val commentRows = remember(thread?.messages) {
+        thread?.messages.orEmpty()
+            .groupMessageAlbums()
+            .distinctBy { message -> message.rowId }
+    }
+
     // Reactions are applied optimistically, so the tap answers at once.
     val reactions = remember(messageId) { mutableStateMapOf<Long, List<MessageReactionInfo>>() }
 
@@ -137,17 +146,21 @@ internal fun ChannelCommentsScreen(
 
         reactions[message.messageId] = existing.toggled(option, added = !chosen)
 
+        // Comments live in the discussion chat, so the reaction has to be
+        // addressed there; using the channel id never reached them.
+        val reactionChatId = thread?.chatId ?: providerDialogId
+
         scope.launch {
             val result = if (chosen) {
                 current.removeMessageReaction(
-                    providerDialogId = providerDialogId,
+                    providerDialogId = reactionChatId,
                     messageId = message.messageId,
                     emoji = option.emoji,
                     customEmojiId = option.customEmojiId
                 )
             } else {
                 current.addMessageReaction(
-                    providerDialogId = providerDialogId,
+                    providerDialogId = reactionChatId,
                     messageId = message.messageId,
                     emoji = option.emoji,
                     customEmojiId = option.customEmojiId
@@ -250,7 +263,7 @@ internal fun ChannelCommentsScreen(
                         }
 
                         items(
-                            items = thread?.messages.orEmpty(),
+                            items = commentRows,
                             key = ChatMessage::rowId
                         ) { message ->
                             CommentMessageRow(
@@ -308,7 +321,12 @@ internal fun ChannelCommentsScreen(
 
                             current.sendMessageToThread(
                                 threadChatId = targetChat,
-                                rootMessageId = messageId,
+                                // The discussion chat roots comments under its
+                                // own message id, which is not the channel
+                                // post's id.
+                                rootMessageId = thread?.messageThreadId
+                                    ?.takeIf { it != 0L }
+                                    ?: messageId,
                                 text = text
                             ).onSuccess {
                                 input = ""

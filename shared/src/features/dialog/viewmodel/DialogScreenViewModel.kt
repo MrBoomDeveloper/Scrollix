@@ -164,8 +164,6 @@ internal class DialogScreenViewModel(
     internal var attachmentSendJob: kotlinx.coroutines.Job? = null
     var showAttachmentMenu by mutableStateOf(false)
     var showPollDialog by mutableStateOf(false)
-    /** Picker of the account's saved quick replies. */
-    var showQuickReplies by mutableStateOf(false)
     var showLocationDialog by mutableStateOf(false)
     /** The composer's scheduling picker; true while it is open. */
     var showSchedulePicker by mutableStateOf(false)
@@ -324,12 +322,26 @@ internal class DialogScreenViewModel(
     var searchReachedEnd by mutableStateOf(false)
         internal set
 
-    var searchFilter by mutableStateOf(DialogSearchFilter.All)
+    /** Person whose messages the in-chat search shows; null means anyone. */
+    var searchSenderId by mutableStateOf<Long?>(null)
         internal set
 
-    /** Date window applied to the loaded in-chat search page. */
+    var searchSenderName by mutableStateOf<String?>(null)
+        internal set
+
+    /** Narrows the results to this account's own messages. */
+    var searchFromMe by mutableStateOf(false)
+        internal set
+
+    /** Media kind the in-chat results show; [DialogSearchFilter.All] keeps all. */
+    var searchMediaFilter by mutableStateOf(DialogSearchFilter.All)
+        internal set
+
+    /** Date window applied to the loaded in-chat page. */
     var searchDateFilter by mutableStateOf(SearchDateFilter.AnyTime)
         internal set
+
+    var showSearchFilters by mutableStateOf(false)
 
     var headerStatus by mutableStateOf<DialogHeaderStatus?>(null)
         internal set

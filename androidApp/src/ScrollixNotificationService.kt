@@ -13,6 +13,11 @@ import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Log
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
+import androidx.work.WorkManager
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.setBackgroundServiceRunning
@@ -26,6 +31,8 @@ private const val ServiceChannelId = "background_connection"
 private const val ServiceChannelName = "Background connection"
 private const val ServiceNotificationId = 0x5C001
 private const val RestartAction = "com.mrboomdev.scrollix.notifications.RESTART_SERVICE"
+private const val RestartWorkName = "scrollix_notification_service_restart"
+private const val ServiceLogTag = "ScrollixService"
 
 /**
  * Keeps the signed-in sessions, their notification listeners and the outgoing
@@ -66,6 +73,10 @@ class ScrollixNotificationService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
+        // The swipe is the last moment the app may still start its own
+        // foreground service. Ask for it again right away; the alarm below is
+        // only the fallback for when that allowance is already gone.
+        start(this)
         scheduleRestart(this)
         super.onTaskRemoved(rootIntent)
     }
@@ -146,11 +157,48 @@ class ScrollixNotificationService : Service() {
     }
 
     companion object {
-        fun start(context: Context) {
-            runCatching {
+        /**
+         * Starts the connection service. A rejected start (Android 12+ throws
+         * ForegroundServiceStartNotAllowedException, which is an
+         * IllegalStateException, or a SecurityException for a missing
+         * permission) falls back to an expedited worker, so the service is not
+         * simply lost with the task.
+         *
+         * @return whether the foreground service accepted the request.
+         */
+        fun start(context: Context, scheduleFallback: Boolean = true): Boolean {
+            return runCatching {
                 context.startForegroundService(
                     Intent(context, ScrollixNotificationService::class.java)
                 )
+
+                true
+            }.getOrElse { error ->
+                Log.w(ServiceLogTag, "Could not start the notification service", error)
+
+                if (scheduleFallback) {
+                    scheduleExpeditedRestart(context)
+                }
+
+                false
+            }
+        }
+
+        private fun scheduleExpeditedRestart(context: Context) {
+            runCatching {
+                val request = OneTimeWorkRequestBuilder<ScrollixSyncWorker>()
+                    // WorkManager may downgrade an expedited request when the
+                    // device quota is exhausted; it must still run eventually.
+                    .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+                    .build()
+
+                WorkManager.getInstance(context).enqueueUniqueWork(
+                    RestartWorkName,
+                    ExistingWorkPolicy.REPLACE,
+                    request
+                )
+            }.onFailure { error ->
+                Log.w(ServiceLogTag, "Could not enqueue the service restart worker", error)
             }
         }
 

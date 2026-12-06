@@ -96,7 +96,10 @@ internal enum class SettingsCategory(
     Data(
         "Data and network",
         "Traffic on this device and data saver",
-        listOf("data saver", "traffic", "auto-play", "compression", "network")
+        listOf(
+            "data saver", "traffic", "auto-play", "compression", "network",
+            "nsfw", "adult", "explore", "blur"
+        )
     ),
     Notifications(
         "Notifications",
@@ -172,6 +175,16 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
         SettingsCategory.Data,
         "Auto-play round video notes",
         listOf("video note", "autoplay", "data saver")
+    ),
+    SettingsEntry(
+        SettingsCategory.Data,
+        "Auto-play videos and GIFs in Explore",
+        listOf("explore", "feed", "video", "gif", "autoplay", "data saver")
+    ),
+    SettingsEntry(
+        SettingsCategory.Data,
+        "Blur adult media in Explore",
+        listOf("nsfw", "adult", "blur", "spoiler", "explore")
     ),
     SettingsEntry(
         SettingsCategory.Data,

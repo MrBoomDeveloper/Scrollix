@@ -12,6 +12,7 @@ import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.storage.AppSettings
 import com.mrboomdev.scrollix.data.storage.DefaultReactionBar
 import com.mrboomdev.scrollix.features.dialog.canBeEdited
+import com.mrboomdev.scrollix.features.dialog.canReportMessages
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
 import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
@@ -30,7 +31,6 @@ import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.forward_icon
 import com.mrboomdev.scrollix.ui.icons.info_icon
 import com.mrboomdev.scrollix.ui.icons.link_icon
-import com.mrboomdev.scrollix.ui.icons.more_vertical_icon
 import com.mrboomdev.scrollix.ui.icons.push_pin_icon
 import com.mrboomdev.scrollix.ui.icons.reply_icon
 import com.mrboomdev.scrollix.ui.icons.select_check_box_icon
@@ -46,6 +46,8 @@ import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -172,7 +174,6 @@ private fun MessageActionOverlay(
     var reactionsSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
     var bottomSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
     var showAllReactions by remember(message.messageId) { mutableStateOf(false) }
-    var showMoreActions by remember(message.messageId) { mutableStateOf(false) }
 
     // Bubble bounds arrive in window coordinates, but this overlay may itself
     // sit in a pane (two-pane layout). Subtract the pane origin once measured.
@@ -344,16 +345,13 @@ private fun MessageActionOverlay(
                 )
             }
 
-            // Everything below is a rare action: it stays behind "More" so
-            // the card opens with the six actions a message is used for.
-            if (showMoreActions) {
-                add(
-                    OverlayAction("Select", select_check_box_icon) {
-                        dismissThen {
-                            ui.selectedMessageIds = message.allMessageIds.toSet()
-                        }
+            add(
+                OverlayAction("Select", select_check_box_icon) {
+                    dismissThen {
+                        ui.selectedMessageIds = message.allMessageIds.toSet()
                     }
-                )
+                }
+            )
 
             if (
                 session?.supportsTranslation == true &&
@@ -399,22 +397,21 @@ private fun MessageActionOverlay(
                 )
             }
 
-                if (session?.supportsReporting == true && !message.isService) {
-                    add(
-                        OverlayAction("Report", info_icon) {
-                            dismissThen { ui.reportMessage = message }
-                        }
-                    )
-                }
-            }
-
-            add(
-                OverlayAction(
-                    label = if (showMoreActions) "Less" else "More",
-                    icon = more_vertical_icon,
-                    onClick = { showMoreActions = !showMoreActions }
+            // Telegram refuses reports for chats this account owns or
+            // administers; the row must not be offered there.
+            if (
+                !message.isService &&
+                canReportMessages(
+                    dialog = dialog,
+                    supportsReporting = session?.supportsReporting == true
                 )
-            )
+            ) {
+                add(
+                    OverlayAction("Report", info_icon) {
+                        dismissThen { ui.reportMessage = message }
+                    }
+                )
+            }
         }
     }
 
@@ -478,16 +475,59 @@ private fun MessageActionOverlay(
         // metadata + actions below. Clamping the block keeps the reaction
         // capsule below the safe area and the card above the navigation bar.
         val minBubbleTop = topLimitPx + reactionHeightPx + gapPx
-        val maxBubbleTop = (bottomLimitPx - bottomHeightPx - gapPx - bubbleHeightPx)
-            .coerceAtLeast(minBubbleTop)
+        val maxBubbleTop = (bottomLimitPx - bubbleHeightPx).coerceAtLeast(minBubbleTop)
         val desiredBubbleTop = if (localAnchor == Rect.Zero) {
             (screenHeightPx - bubbleHeightPx) / 2f
         } else {
             localAnchor.top
         }
-        val bubbleY = desiredBubbleTop.coerceIn(minBubbleTop, maxBubbleTop)
+        var bubbleTarget = desiredBubbleTop.coerceIn(minBubbleTop, maxBubbleTop)
+
+        // A card that no longer fits under the bubble pulls the bubble up a
+        // little, so both stay reachable.
+        val roomBelow = bottomLimitPx - (bubbleTarget + bubbleHeightPx + gapPx)
+
+        if (roomBelow < bottomHeightPx) {
+            bubbleTarget = (bubbleTarget - (bottomHeightPx - roomBelow))
+                .coerceAtLeast(minBubbleTop)
+        }
+
+        // Start at the message's real place and animate into the clamped one:
+        // the menu visibly makes room instead of hopping.
+        val bubbleStart = if (localAnchor == Rect.Zero) {
+            bubbleTarget
+        } else {
+            localAnchor.top.coerceIn(
+                topLimitPx,
+                (screenHeightPx - bubbleHeightPx).coerceAtLeast(topLimitPx)
+            )
+        }
+        val animatedBubbleTop = remember(message.messageId) {
+            Animatable(bubbleStart)
+        }
+
+        LaunchedEffect(bubbleTarget, bubbleSize, bottomSize) {
+            if (bubbleSize.height > 0 && bottomSize.height > 0) {
+                animatedBubbleTop.animateTo(bubbleTarget, tween(durationMillis = 220))
+            }
+        }
+
+        val bubbleY = animatedBubbleTop.value
         val reactionY = bubbleY - gapPx - reactionHeightPx
-        val bottomY = bubbleY + bubbleHeightPx + gapPx
+
+        // The card's bottom sticks to the safe edge when the message pushes it
+        // past the screen. Whatever does not fit is reached by scrolling the
+        // card itself, never by cutting its last rows off.
+        val preferredCardTop = bubbleY + bubbleHeightPx + gapPx
+        val cardTop = if (preferredCardTop + bottomHeightPx <= bottomLimitPx) {
+            preferredCardTop
+        } else {
+            (bottomLimitPx - bottomHeightPx).coerceAtLeast(topLimitPx)
+        }
+        val cardMaxHeight = with(density) {
+            (bottomLimitPx - cardTop).coerceAtLeast(0f).toDp()
+        }
+        val bottomY = cardTop
 
         Box(
             modifier = Modifier
@@ -554,6 +594,8 @@ private fun MessageActionOverlay(
                     translationY = (1f - appear.value) * 12.dp.toPx()
                 }
                 .width(panelWidth)
+                .heightIn(max = cardMaxHeight)
+                .verticalScroll(rememberScrollState())
                 .pointerInput(Unit) { detectTapGestures { } }
                 .onSizeChanged { size -> bottomSize = size }
         ) {

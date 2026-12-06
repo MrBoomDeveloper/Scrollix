@@ -44,8 +44,15 @@ class StreamingMedia(
 interface VideoPlayback {
     val state: StateFlow<VideoPlaybackState>
 
-    /** Loads a downloaded video and optionally starts playing it. */
-    fun load(
+    /**
+     * Loads a downloaded video and optionally starts playing it.
+     *
+     * Opening a file and decoding its first frame block the thread that runs
+     * them, so every platform runs this off the main thread. Callers are
+     * coroutines: a `LaunchedEffect` already is one, and a click handler has to
+     * start its own scope.
+     */
+    suspend fun load(
         bytes: ByteArray,
         startPositionMs: Long = 0L,
         autoPlay: Boolean = true
@@ -54,9 +61,13 @@ interface VideoPlayback {
     /**
      * Plays a stream straight from a URL - DASH, HLS or a progressive file -
      * without downloading it first. A platform whose decoder cannot open a
-     * stream keeps returning false, and the caller falls back to [load].
+     * stream returns false, and the caller falls back to [load].
+     *
+     * The network open happens inside this call, never on the caller's thread.
+     * The result reports whether the player reached a playable state, not just
+     * whether the source was accepted.
      */
-    fun loadUrl(
+    suspend fun loadUrl(
         url: String,
         startPositionMs: Long = 0L,
         autoPlay: Boolean = true
@@ -67,7 +78,7 @@ interface VideoPlayback {
      * full download. A platform without range reads returns false and the
      * caller downloads the file as before.
      */
-    fun loadStream(
+    suspend fun loadStream(
         media: StreamingMedia,
         startPositionMs: Long = 0L,
         autoPlay: Boolean = true
@@ -75,8 +86,12 @@ interface VideoPlayback {
 
     fun play()
     fun pause()
-    fun seekTo(positionMs: Long)
+
+    /** Seeks inside the opened source; reopening a stream may block. */
+    suspend fun seekTo(positionMs: Long)
     fun setMuted(muted: Boolean) {}
+
+    /** Releases the player. Must never wait on the decoder it interrupts. */
     fun stop()
 }
 

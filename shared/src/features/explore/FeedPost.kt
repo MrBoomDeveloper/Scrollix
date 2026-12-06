@@ -31,6 +31,8 @@ fun FeedPost(
 	text: String?,
 	/** Attachments, in the provider's order. */
 	media: List<FeedMedia> = emptyList(),
+	/** Adult post: its media stays blurred until the reader taps it. */
+	isNsfw: Boolean = false,
 	/** Opens attachment [index] in the fullscreen viewer. */
 	onOpenMedia: ((index: Int) -> Unit)? = null,
 	likesCount: Int?,
@@ -156,6 +158,7 @@ fun FeedPost(
 				.padding(start = 48.dp)
 				.fillMaxWidth(),
 			media = media,
+			isNsfw = isNsfw,
 			onOpenMedia = onOpenMedia
 		)
 

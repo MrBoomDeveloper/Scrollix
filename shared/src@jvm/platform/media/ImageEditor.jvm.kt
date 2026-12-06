@@ -5,6 +5,7 @@ import com.mrboomdev.scrollix.ui.components.photoeditor.EditorLayer
 import com.mrboomdev.scrollix.ui.components.photoeditor.PixelImage
 import com.mrboomdev.scrollix.ui.components.photoeditor.StickerLayer
 import com.mrboomdev.scrollix.ui.components.photoeditor.TextLayer
+import com.mrboomdev.scrollix.ui.components.photoeditor.firstFrame
 
 import androidx.compose.ui.graphics.ImageBitmap
 import kotlinx.coroutines.Dispatchers
@@ -73,6 +74,10 @@ actual suspend fun drawEditorTextLayers(
         RenderingHints.KEY_TEXT_ANTIALIASING,
         RenderingHints.VALUE_TEXT_ANTIALIAS_ON
     )
+    graphics.setRenderingHint(
+        RenderingHints.KEY_INTERPOLATION,
+        RenderingHints.VALUE_INTERPOLATION_BILINEAR
+    )
 
     val longestSide = max(image.width, image.height).toFloat()
 
@@ -99,20 +104,42 @@ actual suspend fun drawEditorTextLayers(
             }
 
             is StickerLayer -> {
-                val font = Font(
-                    "SansSerif",
-                    Font.PLAIN,
-                    (layer.size * longestSide).roundToInt().coerceAtLeast(1)
-                )
+                val frame = layer.asset?.firstFrame()
 
-                paintCentered(
-                    graphics = graphics,
-                    text = layer.glyph,
-                    centerX = layer.x * image.width,
-                    centerY = layer.y * image.height,
-                    font = font,
-                    color = Color.WHITE
-                )
+                if (frame != null) {
+                    val sticker = frame.toBufferedImage()
+                    val box = (layer.size * longestSide).coerceAtLeast(1f)
+                    val scale = min(box / frame.width, box / frame.height)
+                    val stickerWidth = (frame.width * scale).roundToInt().coerceAtLeast(1)
+                    val stickerHeight = (frame.height * scale).roundToInt().coerceAtLeast(1)
+                    val left = (layer.x * image.width - stickerWidth / 2f).roundToInt()
+                    val top = (layer.y * image.height - stickerHeight / 2f).roundToInt()
+
+                    graphics.drawImage(
+                        sticker,
+                        left,
+                        top,
+                        stickerWidth,
+                        stickerHeight,
+                        null
+                    )
+                } else {
+                    // Old documents and tests still carry a text glyph.
+                    val font = Font(
+                        "SansSerif",
+                        Font.PLAIN,
+                        (layer.size * longestSide).roundToInt().coerceAtLeast(1)
+                    )
+
+                    paintCentered(
+                        graphics = graphics,
+                        text = layer.glyph,
+                        centerX = layer.x * image.width,
+                        centerY = layer.y * image.height,
+                        font = font,
+                        color = Color.WHITE
+                    )
+                }
             }
 
             else -> Unit

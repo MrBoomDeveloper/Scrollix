@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.dialog
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.ChatMessageThread
 import com.mrboomdev.scrollix.data.model.Dialog
+import com.mrboomdev.scrollix.data.model.groupMessageAlbums
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.features.home.key
 
@@ -65,6 +66,14 @@ fun MessageThreadDialog(
     var input by remember(rootMessage.messageId) { mutableStateOf("") }
     var isSending by remember(rootMessage.messageId) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+
+    // Album members arrive as separate messages; group them so the list has
+    // one row per album and no repeated keys.
+    val threadRows = remember(thread?.messages) {
+        thread?.messages.orEmpty()
+            .groupMessageAlbums()
+            .distinctBy { message -> message.rowId }
+    }
 
     fun reload() {
         scope.launch {
@@ -167,7 +176,7 @@ fun MessageThreadDialog(
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 items(
-                                    items = thread?.messages.orEmpty(),
+                                    items = threadRows,
                                     key = { message -> message.rowId }
                                 ) { message ->
                                     ThreadMessageRow(message)
@@ -207,7 +216,12 @@ fun MessageThreadDialog(
 
                                     session.sendMessageToThread(
                                         threadChatId = targetChat,
-                                        rootMessageId = rootMessage.messageId,
+                                        // A channel post's comments live in the
+                                        // discussion chat under that chat's own
+                                        // root id.
+                                        rootMessageId = thread?.messageThreadId
+                                            ?.takeIf { it != 0L }
+                                            ?: rootMessage.messageId,
                                         text = text
                                     ).onSuccess {
                                         input = ""

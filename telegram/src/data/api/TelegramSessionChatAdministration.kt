@@ -136,8 +136,6 @@ internal fun ChatInviteLink.toInfo() = ChatInviteLinkInfo(
  * dialog list can decide whether to show the management entry point.
  */
 internal fun TelegramSession.requestChatRole(chat: Chat) {
-    val ownUserId = currentUserId ?: return
-
     val key = when (val type = chat.type) {
         is ChatTypeSupergroup -> "supergroup:${type.supergroupId}"
         is ChatTypeBasicGroup -> "basicGroup:${type.basicGroupId}"
@@ -151,6 +149,14 @@ internal fun TelegramSession.requestChatRole(chat: Chat) {
     _requestedChatRoles.update { it + key }
 
     scope.launch {
+        // The signed-in user may not be cached yet when the first chats are
+        // restored, which used to drop the role request for good and left the
+        // admin-only actions (auto-delete, management) hidden.
+        val ownUserId = resolveCurrentUserId() ?: run {
+            _requestedChatRoles.update { it - key }
+            return@launch
+        }
+
         val status = try {
             when (
                 val result = client.getChatMember(

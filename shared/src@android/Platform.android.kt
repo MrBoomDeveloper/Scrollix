@@ -103,6 +103,27 @@ actual fun openNotificationSettings() {
     runCatching { AndroidAppContext.context.startActivity(intent) }
 }
 
+actual fun supportsAppLinkHandlerSettings(): Boolean =
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+
+actual fun openAppLinkHandlerSettings(): Boolean {
+    val context = AndroidAppContext.context
+    val packageUri = Uri.parse("package:${context.packageName}")
+
+    // "Open by default" is where App Links are enabled per app; older
+    // releases only have the application details screen.
+    val intent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        Intent(Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS, packageUri)
+    } else {
+        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, packageUri)
+    }.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+
+    return runCatching {
+        context.startActivity(intent)
+        true
+    }.getOrDefault(false)
+}
+
 private fun hasLocationPermission(): Boolean {
     val context = AndroidAppContext.context
 

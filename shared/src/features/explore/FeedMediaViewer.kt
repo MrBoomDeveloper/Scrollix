@@ -59,7 +59,9 @@ private fun FeedMedia.fullscreenEntry(
     loadVideo: (suspend (FeedMedia) -> ByteArray?)?,
     caption: String
 ): FullscreenMediaEntry {
-    val isVideo = kind == FeedMediaKind.Video
+    // A GIF that carries a manifest is a real video stream, not a still.
+    val isVideo = kind == FeedMediaKind.Video ||
+        (kind == FeedMediaKind.Gif && !streamUrl.isNullOrBlank())
 
     return FullscreenMediaEntry(
         isVideo = isVideo,

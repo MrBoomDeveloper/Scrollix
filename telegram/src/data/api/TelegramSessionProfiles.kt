@@ -181,6 +181,10 @@ internal suspend fun TelegramSession.supergroupProfile(
         is TdlResult.Failure -> null
     }
 
+    // `getChatMember` is the source of truth, but it can fail while the
+    // session is still connecting. The role loaded for the dialog list is the
+    // same fact and keeps a subscribed channel from showing "Follow".
+    val knownRole = _chatRoles.value["supergroup:${type.supergroupId}"]?.role
     val isSubscribed = resolveCurrentUserId()?.let { meId ->
         when (val result = client.getChatMember(
             chatId = chat.id,
@@ -189,7 +193,7 @@ internal suspend fun TelegramSession.supergroupProfile(
             is TdlResult.Success -> result.result.status.isSubscribed()
             is TdlResult.Failure -> null
         }
-    }
+    } ?: knownRole?.let { role -> role != com.mrboomdev.scrollix.data.model.ChatRole.Banned }
 
     return UserProfileDetails(
         displayName = chat.title,

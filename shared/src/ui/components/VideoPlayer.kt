@@ -33,7 +33,9 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -59,6 +61,7 @@ fun VideoPlayer(
     isActive: Boolean = true
 ) {
     val player = remember(media.fileId, media.fileUniqueId) { createVideoPlayer() }
+    val scope = rememberCoroutineScope()
     val state by player.state.collectAsState()
     var loadError by remember(media.fileId, media.fileUniqueId) {
         mutableStateOf<String?>(null)
@@ -249,7 +252,7 @@ fun VideoPlayer(
                         seekValue = value.toLong()
                     },
                     onValueChangeFinished = {
-                        player.seekTo(seekValue)
+                        scope.launch { player.seekTo(seekValue) }
                         isSeeking = false
                     },
                     valueRange = 0f..durationMs.toFloat().coerceAtLeast(1f)

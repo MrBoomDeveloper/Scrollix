@@ -29,6 +29,7 @@ import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
 import com.mrboomdev.scrollix.isExpandedLayout
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetTarget
@@ -70,6 +71,10 @@ internal fun ProfileScreen(
     }
 ) {
     val isWide = isExpandedLayout()
+
+    // A user profile is addressed by userId even when it is opened from a
+    // group member list, where the dialog behind it is the group.
+    val isUserProfile = userId != null
     val session = remember(accountId) { ApiManager.session(accountId) }
     val starBalance by session?.starBalance?.collectAsState()
         ?: remember { mutableStateOf(0L) }
@@ -82,8 +87,13 @@ internal fun ProfileScreen(
     val isUpdatingSubscription = viewModel.isUpdatingSubscription
     val actionError = viewModel.actionError
     val isMuted = viewModel.isMuted
-    val isSubscribed = viewModel.isSubscribed
-    var showAvatarGallery by remember(accountId, providerDialogId) {
+    // The profile payload may not know the membership yet while the dialog's
+    // role already does; either one proves the account is in the chat.
+    val isSubscribed = viewModel.isSubscribed ||
+        entry?.dialog?.role == com.mrboomdev.scrollix.data.model.ChatRole.Member ||
+        entry?.dialog?.role == com.mrboomdev.scrollix.data.model.ChatRole.Administrator ||
+        entry?.dialog?.role == com.mrboomdev.scrollix.data.model.ChatRole.Owner
+    var showAvatarViewer by remember(accountId, providerDialogId, userId) {
         mutableStateOf(false)
     }
     var showContactEditor by remember(accountId, providerDialogId) {
@@ -97,15 +107,48 @@ internal fun ProfileScreen(
     var openedEmojiPackId by remember(accountId, providerDialogId) {
         mutableStateOf<Long?>(null)
     }
+    var confirmLeaveChat by remember(accountId, providerDialogId) {
+        mutableStateOf(false)
+    }
     val scope = rememberCoroutineScope()
 
     val dialog = entry?.dialog
     val profile = details
-    val isChannel = (details?.kind ?: dialog?.kind) == DialogKind.Channel
-    val displayName = profile?.displayName ?: dialog?.title ?: "Profile"
-    val avatar = profile?.avatar
-        ?: dialog?.avatar
-        ?: Avatar.fromName(displayName)
+
+    // Actions follow the profile's own kind. A user is always a direct chat;
+    // the dialog behind a member profile is the group and must not decide
+    // what the buttons do.
+    val profileKind = when {
+        details?.kind != null -> details.kind
+        isUserProfile -> DialogKind.Direct
+        else -> dialog?.kind
+    }
+    val isChannel = profileKind == DialogKind.Channel
+
+    val displayName = if (isUserProfile) {
+        profile?.displayName ?: "Profile"
+    } else {
+        profile?.displayName ?: dialog?.title ?: "Profile"
+    }
+    val avatar = if (isUserProfile) {
+        profile?.avatar ?: Avatar.fromName(displayName)
+    } else {
+        profile?.avatar ?: dialog?.avatar ?: Avatar.fromName(displayName)
+    }
+
+    if (confirmLeaveChat) {
+        ConfirmDeleteDialog(
+            title = if (isChannel) "Leave channel?" else "Leave group?",
+            message = "${displayName} stays available for the other members; " +
+                "only this account leaves it.",
+            confirmLabel = "Leave",
+            onConfirm = {
+                confirmLeaveChat = false
+                viewModel.leaveChat(onLeft = onBack)
+            },
+            onDismiss = { confirmLeaveChat = false }
+        )
+    }
 
     if (confirmRemoveContact) {
         ConfirmDeleteDialog(
@@ -155,7 +198,12 @@ internal fun ProfileScreen(
 
             // Only owners and administrators see the management entry point;
             // everybody else keeps the plain profile.
-            if (!ownAccount && dialog?.canManageChat == true && onManageChat != null) {
+            if (
+                !ownAccount &&
+                !isUserProfile &&
+                dialog?.canManageChat == true &&
+                onManageChat != null
+            ) {
                 IconButton(onClick = onManageChat) {
                     Icon(
                         imageVector = edit_icon,
@@ -167,7 +215,7 @@ internal fun ProfileScreen(
 
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-        if (entry == null && profile == null && !ownAccount) {
+        if (entry == null && profile == null && !ownAccount && !isUserProfile) {
             Text(
                 modifier = Modifier.padding(24.dp),
                 text = "This dialog is no longer available.",
@@ -177,7 +225,23 @@ internal fun ProfileScreen(
             return@Column
         }
 
-        val emojiStatusId = dialog?.emojiStatusId ?: profile?.emojiStatusId
+        val emojiStatusId = profile?.emojiStatusId
+            ?: if (isUserProfile) null else dialog?.emojiStatusId
+
+        // A user profile shows the skeleton until its own payload arrives:
+        // painting the group's title or avatar first was the flash this
+        // screen had to get rid of.
+        if (isUserProfile && profile == null) {
+            SkeletonList(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f)
+                    .padding(24.dp),
+                rows = 6
+            )
+
+            return@Column
+        }
         val accentColors = (
             if (isSystemInDarkTheme()) {
                 profile?.accentColorsDark
@@ -208,9 +272,15 @@ internal fun ProfileScreen(
             showContactEditor = true
         }
 
-        val sharedMedia = remember(accountId, providerDialogId, session) {
+        val sharedMedia = remember(accountId, providerDialogId, session, isUserProfile, dialog?.kind) {
             providerDialogId
-                .takeIf { id -> id.isNotBlank() && !ownAccount }
+                .takeIf { id ->
+                    id.isNotBlank() &&
+                        !ownAccount &&
+                        // A member profile is addressed through its group;
+                        // the group's media is not this user's profile.
+                        (!isUserProfile || dialog?.kind == DialogKind.Direct)
+                }
                 ?.let { id -> SharedMediaController(session, id) }
         }
 
@@ -284,39 +354,47 @@ internal fun ProfileScreen(
                                     } else {
                                         Modifier
                                     }.then(
-                                        if (profile?.userId != null) {
-                                            Modifier.clickable { showAvatarGallery = true }
-                                        } else {
-                                            Modifier
-                                        }
+                                        // The same viewer opens for a group or
+                                        // channel: its current photo is the one
+                                        // page the provider exposes.
+                                        Modifier.clickable { showAvatarViewer = true }
                                     )),
                                     avatar = avatar
                                 )
 
                                 AnimatedVisibility(isWide && !ownAccount) {
                                     ProfileScreenActions(
-                                        dialog = dialog,
+                                        kind = profileKind,
+                                        role = if (isUserProfile) null else dialog?.role,
                                         phoneNumber = profile?.phoneNumber,
                                         isChannel = isChannel,
                                         isSubscribed = isSubscribed,
+                                        isMembershipKnown = details?.isSubscribed != null ||
+                                            dialog?.role != null,
                                         isUpdatingSubscription = isUpdatingSubscription,
                                         isMuted = isMuted,
-                                        canBlock = dialog?.kind == DialogKind.Direct &&
-                                            details?.userId != null &&
+                                        canBlock = isUserProfile &&
                                             details?.canBlock != false,
                                         isBlocked = details?.isBlocked == true,
-                                        canManageContacts = dialog?.kind == DialogKind.Direct &&
+                                        canManageContacts = isUserProfile &&
                                             details?.canManageContacts == true,
                                         isContact = details?.isContact == true,
                                         stretch = false,
                                         onEditContact = openContactEditor,
                                         onRemoveContact = { confirmRemoveContact = true },
                                         onMessage = {
-                                            onMessage(details?.discussionChatId ?: providerDialogId)
+                                            onMessage(
+                                                if (isUserProfile) {
+                                                    providerDialogId
+                                                } else {
+                                                    details?.discussionChatId ?: providerDialogId
+                                                }
+                                            )
                                         },
                                         onToggleSubscription = viewModel::toggleSubscription,
                                         onToggleMute = viewModel::toggleMute,
-                                        onToggleBlock = viewModel::toggleBlock
+                                        onToggleBlock = viewModel::toggleBlock,
+                                        onLeave = { confirmLeaveChat = true }
                                     )
                                 }
 
@@ -347,7 +425,10 @@ internal fun ProfileScreen(
                                     textAlign = TextAlign.Center
                                 )
 
-                                if (profile?.isVerified == true || dialog?.isVerified == true) {
+                                if (
+                                    profile?.isVerified == true ||
+                                    (!isUserProfile && dialog?.isVerified == true)
+                                ) {
                                     Icon(
                                         modifier = Modifier.size(22.dp),
                                         tint = MaterialTheme.colorScheme.primary,
@@ -416,34 +497,43 @@ internal fun ProfileScreen(
 
                         AnimatedVisibility(!isWide && !ownAccount) {
                             ProfileScreenActions(
-                                dialog = dialog,
+                                kind = profileKind,
+                                role = if (isUserProfile) null else dialog?.role,
                                 phoneNumber = profile?.phoneNumber,
                                 isChannel = isChannel,
                                 isSubscribed = isSubscribed,
+                                isMembershipKnown = details?.isSubscribed != null ||
+                                    dialog?.role != null,
                                 isUpdatingSubscription = isUpdatingSubscription,
                                 isMuted = isMuted,
-                                canBlock = dialog?.kind == DialogKind.Direct &&
-                                    details?.userId != null &&
+                                canBlock = isUserProfile &&
                                     details?.canBlock != false,
                                 isBlocked = details?.isBlocked == true,
-                                canManageContacts = dialog?.kind == DialogKind.Direct &&
+                                canManageContacts = isUserProfile &&
                                     details?.canManageContacts == true,
                                 isContact = details?.isContact == true,
                                 stretch = true,
                                 onEditContact = openContactEditor,
                                 onRemoveContact = { confirmRemoveContact = true },
                                 onMessage = {
-                                    onMessage(details?.discussionChatId ?: providerDialogId)
+                                    onMessage(
+                                        if (isUserProfile) {
+                                            providerDialogId
+                                        } else {
+                                            details?.discussionChatId ?: providerDialogId
+                                        }
+                                    )
                                 },
                                 onToggleSubscription = viewModel::toggleSubscription,
                                 onToggleMute = viewModel::toggleMute,
-                                onToggleBlock = viewModel::toggleBlock
+                                onToggleBlock = viewModel::toggleBlock,
+                                onLeave = { confirmLeaveChat = true }
                             )
                         }
 
                         ProfileScreenInfo(
                             profile = profile,
-                            fallbackStatus = dialog?.statusText
+                            fallbackStatus = if (isUserProfile) null else dialog?.statusText
                         )
 
                         actionError?.let { message ->
@@ -538,15 +628,13 @@ internal fun ProfileScreen(
         }
     }
 
-    if (showAvatarGallery) {
-        profile?.userId?.let { profileUserId ->
-            ProfileAvatarGalleryDialog(
-                userId = profileUserId,
-                session = session,
-                fallbackAvatar = avatar,
-                onDismiss = { showAvatarGallery = false }
-            )
-        }
+    if (showAvatarViewer) {
+        ProfilePhotosViewer(
+            userId = userId,
+            session = session,
+            fallbackAvatar = avatar,
+            onFinished = { showAvatarViewer = false }
+        )
     }
 
     val emojiPackId = openedEmojiPackId

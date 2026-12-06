@@ -65,6 +65,19 @@ expect fun setStartAtLoginEnabled(enabled: Boolean)
 /** Opens the system screen where this app's notification settings live. */
 expect fun openNotificationSettings()
 
+/**
+ * Whether this platform lets the user make Scrollix the default handler for
+ * Telegram links. Android has the "Open by default" screen; desktop and other
+ * platforms hand links to their own handler, so there is nothing to offer.
+ */
+expect fun supportsAppLinkHandlerSettings(): Boolean
+
+/**
+ * Opens the system screen where this app can be chosen for Telegram links.
+ * Returns false when the screen could not be opened.
+ */
+expect fun openAppLinkHandlerSettings(): Boolean
+
 /** What the settings screen can say about the background process. */
 data class BackgroundStatus(
     /** The provider sessions are being kept alive by a background process. */

@@ -20,7 +20,7 @@ import com.mrboomdev.scrollix.features.dialog.ScrollRequest
 import com.mrboomdev.scrollix.features.dialog.WallpaperImageCache
 import com.mrboomdev.scrollix.features.dialog.bots.loadBotCommands
 import com.mrboomdev.scrollix.features.dialog.search.SearchPageSize
-import com.mrboomdev.scrollix.features.dialog.search.filteredSearchResults
+import com.mrboomdev.scrollix.features.dialog.search.applySearchFilters
 import com.mrboomdev.scrollix.features.dialog.translateNewMessages
 import com.mrboomdev.scrollix.ui.components.decodeImageBitmap
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
@@ -186,17 +186,34 @@ internal fun DialogScreenViewModel.reloadInitialMessages() {
     // cached page is already on screen and the server replaces it in place.
     val savedPosition = DialogScrollPositionStore.get(accountId, providerDialogId)
 
+    // A chat with unread messages opens at the first unread one, not at the
+    // newest page. The boundary is the message after the last read incoming
+    // message, so the initial window is loaded around that id.
+    val knownDialog = dialog ?: ApiManager.dialogs.value.firstOrNull { entry ->
+        entry.account.id == accountId && entry.dialog.providerDialogId == providerDialogId
+    }?.dialog
+    val unreadBoundaryId = knownDialog
+        ?.takeIf { entry -> entry.unreadCount > 0 }
+        ?.lastReadInboxMessageId
+        ?.takeIf { id -> id > 0L }
+
     initialLoadJob = viewModelScope.launch {
         initialLoadFailed = false
 
         val result: Result<Boolean> = withTimeoutOrNull(InitialLoadTimeoutMillis) {
-            if (savedPosition != null && !savedPosition.atBottom) {
-                currentSession.loadMessagesAround(
-                    providerDialogId,
-                    savedPosition.anchorMessageId
-                )
-            } else {
-                currentSession.loadMessages(providerDialogId).map { true }
+            when {
+                savedPosition != null && !savedPosition.atBottom -> {
+                    currentSession.loadMessagesAround(
+                        providerDialogId,
+                        savedPosition.anchorMessageId
+                    )
+                }
+
+                unreadBoundaryId != null -> {
+                    currentSession.loadMessagesAround(providerDialogId, unreadBoundaryId)
+                }
+
+                else -> currentSession.loadMessages(providerDialogId).map { true }
             }
         } ?: Result.failure(IllegalStateException("Loading messages took too long"))
 
@@ -287,7 +304,7 @@ internal fun DialogScreenViewModel.recomputeDerived() {
     visibleMessages = if (searchQuery.text.isBlank()) {
         displayMessages
     } else {
-        searchResults.groupMessageAlbums()
+        searchResults.groupMessageAlbums().distinctBy { message -> message.rowId }
     }
 
     trackLocallySentMessages()
@@ -371,9 +388,23 @@ internal fun DialogScreenViewModel.captureUnreadBoundary() {
     unreadAnchorResolved = true
     if (unread <= 0) return
 
+    // The provider knows the last message this account read; the first
+    // incoming message after it is the boundary. That is exact even when the
+    // window holds only part of a thousand unread messages. Without the id the
+    // count estimates the boundary inside the loaded page.
+    val lastReadId = currentDialog.lastReadInboxMessageId
+    val exactIndex = lastReadId
+        .takeIf { id -> id > 0L }
+        ?.let { id ->
+            messages.indexOfFirst { message ->
+                message.messageId > id && !message.isOutgoing
+            }
+        }
+        ?.takeIf { index -> index >= 0 }
+
     // The unread tail starts this many messages before the newest one.
     val start = (messages.size - unread).coerceIn(0, messages.lastIndex)
-    val anchorIndex = (start until messages.size).firstOrNull { index ->
+    val anchorIndex = exactIndex ?: (start until messages.size).firstOrNull { index ->
         !messages[index].isOutgoing
     } ?: start
 
@@ -541,15 +572,9 @@ internal fun DialogScreenViewModel.runSearch(query: String) {
         if (searchQuery.text.toString().trim() != trimmed) return@launch
 
         rawSearchResults = page
-        searchResults = filteredSearchResults(
-            raw = rawSearchResults,
-            mediaFilter = searchFilter,
-            dateFilter = searchDateFilter,
-            nowMillis = currentTimeMillis()
-        )
+        applySearchFilters()
 
         isSearchPending = false
-        recomputeDerived()
     }
 }
 

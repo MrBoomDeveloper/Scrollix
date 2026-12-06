@@ -104,11 +104,10 @@ internal fun mapRedditPost(
     val author = post.string("author") ?: "[deleted]"
     val title = post.string("title") ?: return null
     val selfText = post.string("selftext").orEmpty()
-    val isNsfw = post.bool("over_18") ?: false
     val imageUrl = redditImageUrl(post)
-    val image = imageUrl
-        ?.takeUnless { isNsfw }
-        ?.let { url -> redditImage(post, url) }
+    // The post still carries its picture when it is marked adult; the feed
+    // surface decides how to reveal it instead of the mapping discarding it.
+    val image = imageUrl?.let { url -> redditImage(post, url) }
 
     return ChatMessage(
         providerId = RedditProviderId,

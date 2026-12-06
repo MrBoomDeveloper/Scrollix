@@ -1,7 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog.composer
 
 import com.mrboomdev.scrollix.data.model.BotCommandInfo
-import com.mrboomdev.scrollix.data.model.BusinessQuickReply
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.InlineBotResult
 import com.mrboomdev.scrollix.data.model.MessageReplyKeyboard
@@ -305,56 +304,6 @@ private fun InlineBotResultCard(
             }
         }
     }
-}
-
-/**
- * Picker of the account's quick replies. Picking one sends every message of
- * the shortcut, so the rows show what will actually go out.
- */
-@Composable
-internal fun QuickReplyPickerDialog(
-    replies: List<BusinessQuickReply>,
-    onDismiss: () -> Unit,
-    onPick: (BusinessQuickReply) -> Unit
-) {
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("Quick replies") },
-        text = {
-            Column(
-                modifier = Modifier.heightIn(max = 380.dp).verticalScroll(rememberScrollState())
-            ) {
-                replies.forEach { reply ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { onPick(reply) }
-                            .padding(vertical = 8.dp)
-                    ) {
-                        Text(
-                            text = reply.name,
-                            style = MaterialTheme.typography.bodyMedium
-                        )
-
-                        if (reply.preview.isNotBlank()) {
-                            Text(
-                                text = reply.preview,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary,
-                                maxLines = 2,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                    }
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Close")
-            }
-        }
-    )
 }
 
 /**

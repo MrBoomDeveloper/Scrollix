@@ -51,21 +51,47 @@ internal fun filteredSearchResults(
     nowMillis = nowMillis
 )
 
-/** Re-filters the loaded in-chat page without asking the provider again. */
+/**
+ * Re-filters the loaded in-chat page without asking the provider again: the
+ * person, the media kind and the date window all narrow the same page.
+ */
 internal fun DialogScreenViewModel.applySearchFilters() {
-    searchResults = filteredSearchResults(
-        raw = rawSearchResults,
-        mediaFilter = searchFilter,
-        dateFilter = searchDateFilter,
-        nowMillis = currentTimeMillis()
+    searchResults = filterSearchResultsBySender(
+        messages = filteredSearchResults(
+            raw = rawSearchResults,
+            mediaFilter = searchMediaFilter,
+            dateFilter = searchDateFilter,
+            nowMillis = currentTimeMillis()
+        ),
+        senderId = searchSenderId,
+        fromMe = searchFromMe
     )
 
     recomputeDerived()
 }
 
-internal fun DialogScreenViewModel.setSearchDateFilter(filter: SearchDateFilter) {
-    if (searchDateFilter == filter) return
+/** Changes the person the in-chat search shows and re-filters the page. */
+internal fun DialogScreenViewModel.applySearchSender(
+    senderId: Long?,
+    senderName: String?,
+    fromMe: Boolean
+) {
+    if (searchSenderId == senderId && searchFromMe == fromMe) return
 
-    searchDateFilter = filter
+    searchSenderId = senderId
+    searchSenderName = senderName
+    searchFromMe = fromMe
+    applySearchFilters()
+}
+
+/** Changes the media kind and the date window of the loaded page. */
+internal fun DialogScreenViewModel.applySearchContentFilters(
+    media: DialogSearchFilter,
+    date: SearchDateFilter
+) {
+    if (searchMediaFilter == media && searchDateFilter == date) return
+
+    searchMediaFilter = media
+    searchDateFilter = date
     applySearchFilters()
 }

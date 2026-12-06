@@ -1,12 +1,15 @@
 package com.mrboomdev.scrollix.ui.components.photoeditor
 
-import com.mrboomdev.scrollix.data.emoji.EmojiCatalog
+import com.mrboomdev.scrollix.data.model.MessageMedia
+import com.mrboomdev.scrollix.data.model.StickerPackKind
+import com.mrboomdev.scrollix.data.provider.StickerSession
 import com.mrboomdev.scrollix.platform.files.PickedFile
 import com.mrboomdev.scrollix.platform.media.EditableSource
 import com.mrboomdev.scrollix.platform.media.deleteEditorFile
 import com.mrboomdev.scrollix.platform.media.editorOutputPath
 import com.mrboomdev.scrollix.platform.media.loadEditableSource
 import com.mrboomdev.scrollix.platform.media.pixelImageToImageBitmap
+import com.mrboomdev.scrollix.ui.components.MediaImage
 
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -97,7 +100,9 @@ private val TextSizes = listOf(0.06f, 0.1f, 0.16f)
 internal fun PhotoEditorDialog(
     path: String,
     onDismiss: () -> Unit,
-    onApply: (PickedFile) -> Unit
+    onApply: (PickedFile) -> Unit,
+    /** The account the sticker picker reads its packs from. */
+    stickerSession: StickerSession? = null
 ) {
     val scope = rememberCoroutineScope()
 
@@ -469,12 +474,46 @@ internal fun PhotoEditorDialog(
                     onBlurRadiusChange = { blurRadius = it },
                     onAddText = { showTextDialog = true },
                     textLayers = session.document.layers.count { layer -> layer is TextLayer },
-                    onAddSticker = { glyph ->
-                        session.apply(
-                            session.document.withLayer(
-                                StickerLayer(glyph = glyph, x = 0.5f, y = 0.5f, size = 0.22f)
-                            )
-                        )
+                    stickerSession = stickerSession,
+                    onAddSticker = { sticker ->
+                        val currentSession = stickerSession
+                        val fileId = sticker.stickerFileId ?: sticker.fileId
+                        val uniqueId = sticker.stickerUniqueId
+                            ?: sticker.fileUniqueId
+                            ?: sticker.previewUniqueId
+
+                        if (currentSession == null || (fileId == null && uniqueId == null)) {
+                            error = "This sticker cannot be loaded"
+                        } else {
+                            scope.launch {
+                                error = null
+
+                                val bytes = currentSession.loadMediaBytes(
+                                    fileId = fileId,
+                                    uniqueId = uniqueId
+                                )
+
+                                if (bytes == null) {
+                                    error = "Could not load the sticker"
+                                } else {
+                                    session.apply(
+                                        session.document.withLayer(
+                                            StickerLayer(
+                                                x = 0.5f,
+                                                y = 0.5f,
+                                                size = 0.22f,
+                                                asset = StickerAsset(
+                                                    bytes = bytes,
+                                                    kind = sticker.stickerFormat.toStickerAssetKind(),
+                                                    width = sticker.width,
+                                                    height = sticker.height
+                                                )
+                                            )
+                                        )
+                                    )
+                                }
+                            }
+                        }
                     },
                     canRemoveLayer = session.document.layers.isNotEmpty(),
                     onRemoveLayer = { session.apply(session.document.removingLastLayer()) }
@@ -656,7 +695,8 @@ private fun ToolPanel(
     onBlurRadiusChange: (Float) -> Unit,
     onAddText: () -> Unit,
     textLayers: Int,
-    onAddSticker: (String) -> Unit,
+    stickerSession: StickerSession?,
+    onAddSticker: (MessageMedia) -> Unit,
     canRemoveLayer: Boolean,
     onRemoveLayer: () -> Unit
 ) {
@@ -780,7 +820,38 @@ private fun ToolPanel(
             }
 
             EditorTool.Sticker -> {
-                val emojis = remember { EmojiCatalog.first().emojis.take(120) }
+                var stickers by remember(stickerSession) {
+                    mutableStateOf<List<MessageMedia>>(emptyList())
+                }
+                var isLoadingStickers by remember(stickerSession) { mutableStateOf(false) }
+                var loadedOnce by remember(stickerSession) { mutableStateOf(false) }
+
+                // Recent stickers first; a fresh account falls back to its
+                // first installed pack so the tab is never an emoji list.
+                LaunchedEffect(tool, stickerSession) {
+                    val current = stickerSession ?: return@LaunchedEffect
+                    if (tool != EditorTool.Sticker || loadedOnce) return@LaunchedEffect
+
+                    loadedOnce = true
+                    isLoadingStickers = true
+
+                    val recent = current.loadRecentStickers(StickerPackKind.Sticker)
+                        .getOrDefault(emptyList())
+
+                    stickers = recent.ifEmpty {
+                        current.loadStickerPacks(StickerPackKind.Sticker)
+                            .getOrDefault(emptyList())
+                            .firstOrNull()
+                            ?.let { pack ->
+                                current.loadStickerSet(pack.id)
+                                    .getOrNull()
+                                    ?.stickers
+                            }
+                            .orEmpty()
+                    }
+
+                    isLoadingStickers = false
+                }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     TextButton(enabled = canRemoveLayer, onClick = onRemoveLayer) {
@@ -788,21 +859,49 @@ private fun ToolPanel(
                     }
                 }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Adaptive(minSize = 36.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(120.dp)
-                ) {
-                    items(emojis) { emoji ->
-                        Text(
-                            modifier = Modifier
-                                .size(36.dp)
-                                .clickable { onAddSticker(emoji) }
-                                .padding(6.dp),
-                            text = emoji,
-                            style = MaterialTheme.typography.titleMedium
-                        )
+                when {
+                    stickerSession == null -> Text(
+                        text = "Stickers need a signed-in account.",
+                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+
+                    isLoadingStickers -> Box(
+                        modifier = Modifier.fillMaxWidth().height(120.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(28.dp))
+                    }
+
+                    stickers.isEmpty() -> Text(
+                        text = "No stickers yet. Send one in a chat to see it here.",
+                        color = Color.White.copy(alpha = 0.6f),
+                        style = MaterialTheme.typography.labelSmall
+                    )
+
+                    else -> LazyVerticalGrid(
+                        columns = GridCells.Adaptive(minSize = 48.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(120.dp)
+                    ) {
+                        items(stickers.take(120)) { sticker ->
+                            MediaImage(
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .clickable { onAddSticker(sticker) }
+                                    .padding(4.dp),
+                                session = stickerSession,
+                                fileId = sticker.previewFileId
+                                    ?: sticker.stickerFileId
+                                    ?: sticker.fileId,
+                                uniqueId = sticker.previewUniqueId
+                                    ?: sticker.stickerUniqueId
+                                    ?: sticker.fileUniqueId,
+                                contentDescription = sticker.stickerEmoji,
+                                contentScale = ContentScale.Fit
+                            )
+                        }
                     }
                 }
             }

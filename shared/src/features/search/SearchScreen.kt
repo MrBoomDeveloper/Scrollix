@@ -64,8 +64,12 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 
@@ -391,7 +395,27 @@ private fun SearchPanel(
             )
     ) {
         val searchBarState = rememberSearchBarState()
-        val searchBarInputState = rememberTextFieldState()
+        val searchBarInputState = rememberTextFieldState(query)
+        val focusRequester = remember { FocusRequester() }
+        val keyboard = LocalSoftwareKeyboardController.current
+
+        // Opening Search, returning to it, or switching its tab means the
+        // reader wants to type; waiting one frame lets the field exist before
+        // the request instead of silently dropping it.
+        LaunchedEffect(selectedTab) {
+            withFrameNanos { }
+            runCatching { focusRequester.requestFocus() }
+            keyboard?.show()
+        }
+
+        // The field is the only writer of the query, and the query may arrive
+        // after this panel (an initial hashtag): mirror it into the field
+        // without recreating the text state and losing the cursor.
+        LaunchedEffect(query) {
+            if (searchBarInputState.text.toString() != query) {
+                searchBarInputState.setTextAndPlaceCursorAtEnd(query)
+            }
+        }
         
         SearchBar(
             modifier = Modifier
@@ -412,6 +436,7 @@ private fun SearchPanel(
                     searchBarInputState, 
                     searchBarState, 
                     onSearch = {}, 
+                    modifier = Modifier.focusRequester(focusRequester),
                     
                     leadingIcon = {
                         Icon(

@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
+
 /**
  * A feed the app can show on the Explore screen. Providers implement the ones
  * they can back; the screen renders a tab only when at least one session
@@ -69,6 +71,7 @@ enum class FeedSort(val label: String) {
  * [id] is the provider's stable post id, not a list position: the same post
  * may come back from two pages and must be de-duplicated by it.
  */
+@Stable
 data class FeedItem(
     val id: String,
     val providerId: String,

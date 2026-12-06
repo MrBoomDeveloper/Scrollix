@@ -2,7 +2,6 @@ package com.mrboomdev.scrollix.features.dialog.search
 
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
-import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 
 /** Narrowing applied to the in-chat search results. */
 internal enum class DialogSearchFilter(val label: String) {
@@ -49,10 +48,16 @@ private fun containsLink(text: String): Boolean {
     return "http://" in lower || "https://" in lower || "www." in lower
 }
 
-/** Narrows the shown results without asking the provider again. */
-internal fun DialogScreenViewModel.setSearchFilter(filter: DialogSearchFilter) {
-    if (searchFilter == filter) return
-
-    searchFilter = filter
-    applySearchFilters()
+/**
+ * Narrows the page to one person's messages. The provider page is kept whole,
+ * so switching the person never starts another search.
+ */
+internal fun filterSearchResultsBySender(
+    messages: List<ChatMessage>,
+    senderId: Long?,
+    fromMe: Boolean
+): List<ChatMessage> = when {
+    fromMe -> messages.filter { message -> message.isOutgoing }
+    senderId != null -> messages.filter { message -> message.senderId == senderId }
+    else -> messages
 }

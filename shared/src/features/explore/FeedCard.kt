@@ -29,7 +29,7 @@ internal fun FeedCard(
     modifier: Modifier = Modifier
 ) {
     FeedPost(
-        modifier = modifier.clickable(onClick = onOpen),
+        modifier = Modifier.clickable(onClick = onOpen).then(modifier),
         authorAvatar = item.communityAvatar
             ?: item.communityName?.let { name -> Avatar.fromName(name) }
             ?: item.authorAvatar
@@ -46,6 +46,7 @@ internal fun FeedCard(
             }
         },
         media = item.media,
+        isNsfw = item.isNsfw,
         onOpenMedia = { index ->
             FeedMediaViewer.show(
                 media = item.media,

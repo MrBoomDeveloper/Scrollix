@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.ui.components.photoeditor
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
@@ -50,6 +51,28 @@ class EditorDocumentTest {
 
         assertEquals(1f, layer.x, 0.0001f)
         assertEquals(1f, layer.y, 0.0001f)
+    }
+
+    @Test
+    fun `a sticker asset survives rotation, flipping and a crop`() {
+        val asset = StickerAsset(
+            bytes = byteArrayOf(1, 2, 3),
+            kind = StickerAssetKind.Tgs,
+            width = 512,
+            height = 512
+        )
+
+        val document = EditorDocument(
+            layers = listOf(StickerLayer(x = 0.4f, y = 0.6f, size = 0.2f, asset = asset))
+        )
+            .rotatedClockwise()
+            .flippedHorizontally()
+            .withCrop(CropRect(0.1f, 0.1f, 0.9f, 0.9f))
+
+        val layer = document.layers.single() as StickerLayer
+
+        assertSame(asset, layer.asset)
+        assertEquals("", layer.glyph)
     }
 
     @Test

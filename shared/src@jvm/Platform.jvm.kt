@@ -76,6 +76,10 @@ actual fun setStartAtLoginEnabled(enabled: Boolean) {
 
 actual fun openNotificationSettings() = Unit
 
+actual fun supportsAppLinkHandlerSettings(): Boolean = false
+
+actual fun openAppLinkHandlerSettings(): Boolean = false
+
 actual fun backgroundStatus(): BackgroundStatus {
     return BackgroundStatus(
         serviceRunning = true,

@@ -110,6 +110,12 @@ internal fun settingsChanges(current: AppSettings, imported: AppSettings): List<
         imported.dataSaving.videoNotes
     )
     compare("Compress photos", current.compressPhotos, imported.compressPhotos)
+    compare(
+        "Auto-play Explore media",
+        current.autoplayFeedMedia,
+        imported.autoplayFeedMedia
+    )
+    compare("Blur adult media", current.blurNsfwMedia, imported.blurNsfwMedia)
 
     return changes
 }

@@ -146,12 +146,33 @@ data class TextLayer(
     val italic: Boolean = false
 ) : EditorLayer
 
+/** How a sticker's bytes have to be decoded. */
+enum class StickerAssetKind {
+    Tgs,
+    Webm,
+    Static
+}
+
+/**
+ * A real sticker picked from the account's packs. The bytes are kept with the
+ * layer so the preview and the baked file decode the same picture; [glyph] on
+ * [StickerLayer] stays only for old documents and tests.
+ */
+data class StickerAsset(
+    val bytes: ByteArray,
+    val kind: StickerAssetKind,
+    /** Natural size reported by the provider; 0 falls back to a square. */
+    val width: Int,
+    val height: Int
+)
+
 data class StickerLayer(
-    val glyph: String,
+    val glyph: String = "",
     val x: Float,
     val y: Float,
-    /** Glyph size as a fraction of the longest image side. */
-    val size: Float
+    /** Sticker size as a fraction of the longest image side. */
+    val size: Float,
+    val asset: StickerAsset? = null
 ) : EditorLayer
 
 /**

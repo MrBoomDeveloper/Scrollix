@@ -51,6 +51,10 @@ internal fun ExploreScreen(
             TopAppBar(
                 scrollBehavior = topAppBarBehaviour,
 
+				colors = TopAppBarDefaults.topAppBarColors(
+					scrolledContainerColor = MaterialTheme.colorScheme.surface
+				),
+
                 title = {
                     ScrollixLogo()
                 },
@@ -143,10 +147,8 @@ internal fun ExploreScreen(
                     .weight(1f)
                     .fillMaxWidth(),
                 state = pagerState,
-                // The pager composes its neighbours ahead of time; with a
-                // neighbour composed, its feed would load the moment Explore
-                // opens.
-                beyondViewportPageCount = 0
+                beyondViewportPageCount = 0,
+				userScrollEnabled = false
             ) { page ->
                 val kind = if (page == 0) FeedKind.ForYou else FeedKind.Following
                 val state = if (page == 0) viewModel.forYou else viewModel.following

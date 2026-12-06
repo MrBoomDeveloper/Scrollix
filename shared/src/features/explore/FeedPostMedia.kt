@@ -15,11 +15,20 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
 import androidx.compose.material3.carousel.HorizontalMultiBrowseCarousel
 import androidx.compose.material3.carousel.rememberCarouselState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.blur
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -27,10 +36,16 @@ import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mrboomdev.scrollix.data.model.FeedMedia
 import com.mrboomdev.scrollix.data.model.FeedMediaKind
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.platform.media.createVideoPlayer
+import com.mrboomdev.scrollix.ui.components.VideoRenderSurface
 import com.mrboomdev.scrollix.ui.icons.play_arrow_icon
 
 /** How wide one card of the carousel is; the peek shows that more exists. */
 private val CarouselItemWidth = 300.dp
+
+/** Heavy enough that a still gives nothing away at a glance. */
+private val NsfwBlurRadius = 32.dp
 
 /**
  * The attachments of a feed card.
@@ -39,30 +54,91 @@ private val CarouselItemWidth = 300.dp
  * images is browsable from the feed instead of only its first picture, while a
  * single attachment keeps the shape its provider reported. A tap hands the
  * attachment to [FeedMediaViewer], which opens it fullscreen.
+ *
+ * An adult post is drawn like any other but blurred: the first tap only
+ * reveals it, and opening the viewer is the second tap. Hiding its media
+ * entirely used to make an NSFW post look empty and left every Redgifs clip
+ * unresolved.
  */
 @Composable
 internal fun FeedPostMedia(
     media: List<FeedMedia>,
     /** Opening is a tap target of the card itself, so it is optional. */
     onOpenMedia: ((index: Int) -> Unit)? = null,
+    isNsfw: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (media.isEmpty()) return
 
-    val open: ((Int) -> Unit)? = onOpenMedia?.let { callback ->
-        { index -> callback(index) }
+    val settings by AppSettingsStore.state.collectAsState()
+    val shouldBlur = isNsfw && settings.blurNsfwMedia
+    var revealed by remember(media, shouldBlur) { mutableStateOf(!shouldBlur) }
+
+    val open: ((Int) -> Unit)? = if (revealed) {
+        onOpenMedia?.let { callback -> { index -> callback(index) } }
+    } else {
+        null
     }
 
+    Box(modifier = modifier) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .blur(if (revealed) 0.dp else NsfwBlurRadius)
+        ) {
+            FeedPostMediaContent(
+                media = media,
+                onOpen = open,
+                autoplay = settings.autoplayFeedMedia,
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
+        if (!revealed) {
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .clickable(onClickLabel = "Reveal adult media") {
+                        revealed = true
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.large,
+                    color = Color.Black.copy(alpha = 0.65f)
+                ) {
+                    Text(
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp),
+                        text = "NSFW — tap to view",
+                        color = Color.White,
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FeedPostMediaContent(
+    media: List<FeedMedia>,
+    onOpen: ((Int) -> Unit)?,
+    autoplay: Boolean,
+    modifier: Modifier = Modifier
+) {
     if (media.size == 1) {
         val single = media.first()
 
         FeedMediaContent(
             media = single,
+            // A single attachment is the post's whole media block, so it is
+            // fitted instead of cropped: the card shows all of it.
+            contentScale = ContentScale.Fit,
+            autoplay = autoplay,
             modifier = modifier
-                .fillMaxWidth()
                 .aspectRatio(single.aspectRatio())
                 .clip(MaterialTheme.shapes.large)
-                .then(if (open != null) Modifier.clickable { open(0) } else Modifier)
+                .then(if (onOpen != null) Modifier.clickable { onOpen(0) } else Modifier)
         )
 
         return
@@ -79,7 +155,8 @@ internal fun FeedPostMedia(
         FeedMediaCarousel(
             media = media,
             height = height,
-            onOpen = open
+            autoplay = autoplay,
+            onOpen = onOpen
         )
     }
 }
@@ -89,6 +166,7 @@ internal fun FeedPostMedia(
 private fun FeedMediaCarousel(
     media: List<FeedMedia>,
     height: androidx.compose.ui.unit.Dp,
+    autoplay: Boolean,
     onOpen: ((Int) -> Unit)?
 ) {
     val state = rememberCarouselState { media.size }
@@ -105,6 +183,9 @@ private fun FeedMediaCarousel(
 
         FeedMediaContent(
             media = item,
+            // Only the page the carousel rests on plays; the neighbours stay
+            // stills so two players never compete for audio and bandwidth.
+            autoplay = autoplay && state.currentItem == index,
             modifier = Modifier
                 .fillMaxSize()
                 .clip(MaterialTheme.shapes.large)
@@ -113,11 +194,13 @@ private fun FeedMediaCarousel(
     }
 }
 
-/** One attachment, drawn as a still. Video playback belongs to the viewer. */
+/** One attachment, drawn as a still or played inline when allowed. */
 @Composable
 private fun FeedMediaContent(
     media: FeedMedia,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    contentScale: ContentScale = ContentScale.Crop,
+    autoplay: Boolean = false
 ) {
     val still = when (media.kind) {
         FeedMediaKind.Video -> media.thumbnailUrl ?: media.url
@@ -125,20 +208,65 @@ private fun FeedMediaContent(
         FeedMediaKind.Photo -> media.url
     }
 
+    val canPlayInline = autoplay &&
+        media.kind != FeedMediaKind.Photo &&
+        !media.streamUrl.isNullOrBlank()
+
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer),
         contentAlignment = Alignment.Center
     ) {
-        AsyncImage(
-            modifier = Modifier.fillMaxSize(),
-            model = still,
-            contentDescription = null,
-            contentScale = ContentScale.Crop
-        )
+        if (canPlayInline) {
+            FeedInlineVideo(media = media)
+        } else {
+            AsyncImage(
+                modifier = Modifier.fillMaxSize(),
+                model = still,
+                contentDescription = null,
+                contentScale = contentScale
+            )
 
-        if (media.kind != FeedMediaKind.Photo) {
-            // The badge says the card plays before it is opened, and it keeps
-            // an animated attachment identifiable from a plain photo.
+            if (media.kind != FeedMediaKind.Photo) {
+                // The badge says the card plays before it is opened, and it
+                // keeps an animated attachment identifiable from a plain photo.
+                PlayBadge()
+            }
+        }
+    }
+}
+
+/**
+ * The inline player of a feed card. It starts muted as soon as the card is on
+ * screen; opening the viewer is still what unmutes and gives full controls.
+ */
+@Composable
+private fun FeedInlineVideo(media: FeedMedia) {
+    val url = media.streamUrl ?: return
+    val player = remember(url) { createVideoPlayer() }
+    var isPlaying by remember(url) { mutableStateOf(false) }
+
+    DisposableEffect(player) {
+        onDispose { player.stop() }
+    }
+
+    LaunchedEffect(url) {
+        player.setMuted(true)
+        isPlaying = runCatching {
+            player.loadUrl(url, autoPlay = true)
+        }.getOrDefault(false)
+    }
+
+    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        if (isPlaying) {
+            VideoRenderSurface(player, Modifier.fillMaxSize())
+        } else {
+            AsyncImage(
+                modifier = Modifier.fillMaxSize(),
+                model = media.thumbnailUrl ?: media.url,
+                contentDescription = null,
+                contentScale = ContentScale.Crop
+            )
+
             PlayBadge()
         }
     }

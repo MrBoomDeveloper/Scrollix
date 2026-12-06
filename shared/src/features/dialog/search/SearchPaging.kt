@@ -1,7 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog.search
 
 import com.mrboomdev.scrollix.data.model.ChatMessage
-import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 import com.mrboomdev.scrollix.features.dialog.viewmodel.recomputeDerived
 
@@ -63,14 +62,8 @@ internal fun DialogScreenViewModel.loadMoreSearchResults() {
             if (searchQuery.text.toString().trim() != query) return@onSuccess
 
             rawSearchResults = appendSearchPage(rawSearchResults, page)
-            searchResults = filteredSearchResults(
-                raw = rawSearchResults,
-                mediaFilter = searchFilter,
-                dateFilter = searchDateFilter,
-                nowMillis = currentTimeMillis()
-            )
+            applySearchFilters()
             searchReachedEnd = page.isEmpty()
-            recomputeDerived()
         }.onFailure { failure ->
             if (searchQuery.text.toString().trim() != query) return@onFailure
 

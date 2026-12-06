@@ -123,6 +123,16 @@ data class AppSettings(
      */
     val dataSaving: DataSavingSettings = DataSavingSettings(),
     /**
+     * Play videos and GIFs of an Explore card without opening the viewer. Off
+     * stops every inline player; the card still opens the media on a tap.
+     */
+    val autoplayFeedMedia: Boolean = true,
+    /**
+     * Opt-in: blur media of an adult Explore post until it is tapped. Off by
+     * default, so such posts are drawn like any other card.
+     */
+    val blurNsfwMedia: Boolean = false,
+    /**
      * Telegram compresses photos on its servers when they are sent as photos.
      * With this off, a picked photo is sent as a document instead, which keeps
      * the original bytes; the switch is a per-install choice.
@@ -158,7 +168,12 @@ data class AppSettings(
      * The first-run screen was shown and dismissed. Existing installs never see
      * it: they already have accounts, so the screen is skipped regardless.
      */
-    val onboardingCompleted: Boolean = false
+    val onboardingCompleted: Boolean = false,
+    /**
+     * The user was already asked once whether Scrollix should handle
+     * Telegram links instead of the system browser.
+     */
+    val linkHandlerPrompted: Boolean = false
 )
 
 /** Stable settings key for a chat's keep-media flag. */

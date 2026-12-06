@@ -130,13 +130,17 @@ internal fun AccountsScreen(
                 }
             }
 
-            item(key = "outgoing-queue") {
-                OutgoingQueueCard(
-                    entries = queue,
-                    accountNames = accountNames,
-                    onRetryAll = { viewModel.retryAll() },
-                    onDiscardAll = { viewModel.requestDiscardAll() }
-                )
+            // An empty queue is not a card: it is the normal state and only
+            // took vertical space above the accounts.
+            if (queue.isNotEmpty()) {
+                item(key = "outgoing-queue") {
+                    OutgoingQueueCard(
+                        entries = queue,
+                        accountNames = accountNames,
+                        onRetryAll = { viewModel.retryAll() },
+                        onDiscardAll = { viewModel.requestDiscardAll() }
+                    )
+                }
             }
         }
     }

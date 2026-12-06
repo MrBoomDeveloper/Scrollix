@@ -2,9 +2,7 @@ package com.mrboomdev.scrollix.features.settings
 
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.BusinessHoursInterval
-import com.mrboomdev.scrollix.data.model.BusinessQuickReply
 import com.mrboomdev.scrollix.data.model.BusinessSettings
-import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.reply_icon
 import com.mrboomdev.scrollix.ui.icons.schedule_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
@@ -29,15 +27,14 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
 /**
  * Telegram Business features of the active account: the greeting and away
- * messages it sends for the business, its opening hours and its quick reply
- * shortcuts. Everything is stored on the server, so the editor reads the
- * account's full profile before showing what is currently set.
+ * messages it sends for the business and its opening hours. Everything is
+ * stored on the server, so the editor reads the account's full profile before
+ * showing what is currently set.
  */
 @Composable
 fun SettingsBusinessContent(accountId: String? = null) {
@@ -62,15 +59,7 @@ fun SettingsBusinessContent(accountId: String? = null) {
         mutableStateOf<List<BusinessHoursInterval>>(emptyList())
     }
     var timeZone by remember(selectedAccountId) { mutableStateOf("") }
-    var newReplyName by remember(selectedAccountId) { mutableStateOf("") }
-    var newReplyText by remember(selectedAccountId) { mutableStateOf("") }
-    var pendingDelete by remember(selectedAccountId) {
-        mutableStateOf<BusinessQuickReply?>(null)
-    }
     var isSaving by remember(selectedAccountId) { mutableStateOf(false) }
-
-    val quickReplies by session?.businessQuickReplies?.collectAsState()
-        ?: remember { mutableStateOf(emptyList<BusinessQuickReply>()) }
 
     fun reload() {
         val active = session ?: return
@@ -290,104 +279,8 @@ fun SettingsBusinessContent(accountId: String? = null) {
                     }
                 }
 
-                HorizontalDivider()
-
-                SettingsSectionTitle(icon = reply_icon, title = "Quick replies")
-
-                if (quickReplies.isEmpty()) {
-                    Text(
-                        text = "No quick replies yet.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-
-                quickReplies.forEach { reply ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = reply.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-
-                            if (reply.preview.isNotBlank()) {
-                                Text(
-                                    text = reply.preview,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        TextButton(
-                            enabled = !isSaving,
-                            onClick = { pendingDelete = reply }
-                        ) {
-                            Text("Remove")
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
-                    value = newReplyName,
-                    onValueChange = { newReplyName = it },
-                    label = { Text("Shortcut name") },
-                    singleLine = true,
-                    enabled = !isSaving
-                )
-
-                OutlinedTextField(
-                    modifier = Modifier.fillMaxWidth(),
-                    value = newReplyText,
-                    onValueChange = { newReplyText = it },
-                    label = { Text("Message") },
-                    minLines = 2,
-                    enabled = !isSaving
-                )
-
-                Button(
-                    enabled = newReplyName.isNotBlank() && newReplyText.isNotBlank() && !isSaving,
-                    onClick = {
-                        submit {
-                            val result = session?.createBusinessQuickReply(
-                                name = newReplyName.trim(),
-                                text = newReplyText.trim()
-                            ) ?: fail()
-
-                            if (result.isSuccess) {
-                                newReplyName = ""
-                                newReplyText = ""
-                            }
-
-                            result
-                        }
-                    }
-                ) {
-                    Text("Add quick reply")
-                }
             }
         }
-    }
-
-    pendingDelete?.let { reply ->
-        ConfirmDeleteDialog(
-            title = "Delete quick reply?",
-            message = "\"${reply.name}\" and its ${reply.messageCount} message(s) " +
-                "will be deleted from your account.",
-            onDismiss = { pendingDelete = null },
-            onConfirm = {
-                pendingDelete = null
-                submit { session?.deleteBusinessQuickReply(reply.id) ?: fail() }
-            }
-        )
     }
 }
 

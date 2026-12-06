@@ -135,6 +135,26 @@ internal sealed interface HomePage {
     data class Tab(val index: Int) : HomePage
 }
 
+/** The pager pages in chip order. `All` exists only while the chip is shown. */
+internal fun homePages(isAllShown: Boolean): List<HomePage> = buildList {
+    if (isAllShown) add(HomePage.All)
+
+    add(HomePage.Tab(TAB_DIRECT))
+    add(HomePage.Tab(TAB_GROUPS))
+    add(HomePage.Tab(TAB_CHANNELS))
+    add(HomePage.Tab(TAB_BOTS))
+}
+
+/** Page index of [tab] for the pager's `initialPage`, clamped to a real page. */
+internal fun folderPageFor(tab: Int, isAllShown: Boolean): Int {
+    return homePages(isAllShown).indexOfFirst { page ->
+        when (page) {
+            HomePage.All -> tab == TAB_ALL
+            is HomePage.Tab -> tab == page.index
+        }
+    }.coerceAtLeast(0)
+}
+
 /** Entries shown by one pager page. */
 internal fun entriesForPage(
     page: HomePage?,

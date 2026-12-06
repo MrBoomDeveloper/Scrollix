@@ -64,10 +64,6 @@ internal fun HomeScreen(
     var tabRowOrigin by remember { mutableStateOf(Offset.Zero) }
     val chipBounds = remember { mutableStateMapOf<String, Rect>() }
 
-    LaunchedEffect(settings.defaultHomeTab, isAllShown) {
-        viewModel.applyDefaultTab(settings)
-    }
-
     val selectedTab = viewModel.selectedTab
     val accountState by ApiManager.accountState.collectAsState()
     val sessionStates by ApiManager.sessionStates.collectAsState()
@@ -76,41 +72,57 @@ internal fun HomeScreen(
 
     // Every chip gets a swipeable page, so the list can be switched by
     // dragging it horizontally as well as by tapping a chip.
-    val folderPages = remember(isAllShown) {
-        buildList {
-            if (isAllShown) add(HomePage.All)
-
-            add(HomePage.Tab(TAB_DIRECT))
-            add(HomePage.Tab(TAB_GROUPS))
-            add(HomePage.Tab(TAB_CHANNELS))
-            add(HomePage.Tab(TAB_BOTS))
-        }
-    }
+    val folderPages = remember(isAllShown) { homePages(isAllShown) }
 
     val selectedFolderPage = remember(folderPages, selectedTab) {
-        folderPages.indexOfFirst { page ->
-            when (page) {
-                HomePage.All -> selectedTab == TAB_ALL
-                is HomePage.Tab -> selectedTab == page.index
-            }
-        }.coerceAtLeast(0)
+        folderPageFor(selectedTab, isAllShown)
     }
 
-    val folderPagerState = rememberPagerState(initialPage = selectedFolderPage) {
+    // The initial page comes from the tab the view model already chose. The
+    // pager therefore starts in place; the old code started at `All` and
+    // animated to the configured tab, which looked like the chat list jumping
+    // on every cold start.
+    val initialFolderPage = remember { folderPageFor(viewModel.selectedTab, isAllShown) }
+
+    val folderPagerState = rememberPagerState(initialPage = initialFolderPage) {
         folderPages.size
     }
 
+    var pagerWasSynced by remember { mutableStateOf(false) }
+
     LaunchedEffect(selectedFolderPage, folderPages.size) {
-        if (folderPagerState.currentPage != selectedFolderPage) {
-            folderPagerState.animateScrollToPage(selectedFolderPage)
+        if (folderPagerState.currentPage == selectedFolderPage) {
+            pagerWasSynced = true
+            return@LaunchedEffect
         }
+
+        // The first programmatic move is a correction, not a user gesture:
+        // snap. Later moves come from a chip tap and may animate.
+        if (pagerWasSynced) {
+            folderPagerState.animateScrollToPage(selectedFolderPage)
+        } else {
+            folderPagerState.scrollToPage(selectedFolderPage)
+        }
+
+        pagerWasSynced = true
     }
 
     LaunchedEffect(folderPagerState.settledPage, folderPages) {
+        // A finger or a programmatic animation owns the page while it moves;
+        // writing the selected tab then started a second animation from the
+        // old position. Only a settled page may become the selected tab.
+        if (folderPagerState.isScrollInProgress) return@LaunchedEffect
+
         when (val page = folderPages.getOrNull(folderPagerState.settledPage)) {
             null -> Unit
-            HomePage.All -> viewModel.selectAll()
-            is HomePage.Tab -> viewModel.selectTab(page.index)
+
+            HomePage.All -> if (selectedTab != TAB_ALL) {
+                viewModel.selectAll()
+            }
+
+            is HomePage.Tab -> if (selectedTab != page.index) {
+                viewModel.selectTab(page.index)
+            }
         }
     }
 

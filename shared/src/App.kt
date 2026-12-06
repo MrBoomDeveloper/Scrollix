@@ -167,6 +167,7 @@ fun App() {
     val motion = rememberMotionTokens()
     val settings by AppSettingsStore.state.collectAsState()
     var showBatteryDialog by remember { mutableStateOf(false) }
+    var showLinkHandlerDialog by remember { mutableStateOf(false) }
 
     LaunchedEffect(accountState.accounts) {
         if (accountState.accounts.isNotEmpty() && !settings.batteryOptimizationPrompted) {
@@ -175,6 +176,48 @@ fun App() {
             }
             AppSettingsStore.update { it.copy(batteryOptimizationPrompted = true) }
         }
+    }
+
+    // Ask once, after the first account is ready, whether Telegram links
+    // should open here. Android only offers this through the system "Open by
+    // default" screen; the preference is recorded so it never nags again.
+    LaunchedEffect(accountState.accounts, settings.linkHandlerPrompted) {
+        if (settings.linkHandlerPrompted) return@LaunchedEffect
+        if (accountState.accounts.isEmpty()) return@LaunchedEffect
+        if (!supportsAppLinkHandlerSettings()) return@LaunchedEffect
+
+        showLinkHandlerDialog = true
+        AppSettingsStore.update { it.copy(linkHandlerPrompted = true) }
+    }
+
+    if (showLinkHandlerDialog) {
+        AlertDialog(
+            onDismissRequest = { showLinkHandlerDialog = false },
+            title = { Text("Open Telegram links in Scrollix?") },
+            text = {
+                Text(
+                    "Android may open t.me links in the browser. Allow Scrollix " +
+                        "to handle them so a link opens the chat here instead. " +
+                        "If t.me is not listed in the next screen, add it with " +
+                        "\"Add link\". You can change this later in the system app settings."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showLinkHandlerDialog = false
+                        openAppLinkHandlerSettings()
+                    }
+                ) {
+                    Text("Open settings")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showLinkHandlerDialog = false }) {
+                    Text("Not now")
+                }
+            }
+        )
     }
 
     if (showBatteryDialog) {

@@ -67,4 +67,23 @@ class SearchFilterTest {
     fun `links match a preview or a text url`() {
         assertEquals(listOf(2L, 6L), ids(DialogSearchFilter.Links))
     }
+
+    @Test
+    fun `a person filter keeps only that sender's messages`() {
+        assertEquals(
+            listOf(1L, 3L, 5L, 6L, 7L, 8L, 9L),
+            filterSearchResultsBySender(messages, senderId = 2, fromMe = false)
+                .map { it.messageId }
+        )
+        assertEquals(
+            listOf(2L, 4L),
+            filterSearchResultsBySender(messages, senderId = null, fromMe = true)
+                .map { it.messageId }
+        )
+        assertEquals(
+            (1L..9L).toList(),
+            filterSearchResultsBySender(messages, senderId = null, fromMe = false)
+                .map { it.messageId }
+        )
+    }
 }

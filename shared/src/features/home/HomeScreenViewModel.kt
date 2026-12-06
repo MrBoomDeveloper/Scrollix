@@ -11,6 +11,7 @@ import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.DialogIdentity
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.storage.AppSettings
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import kotlinx.coroutines.launch
 
 private const val HOME_LOG_TAG = "home"
@@ -42,6 +43,13 @@ internal class HomeScreenViewModel : ViewModel() {
         private set
 
     private var defaultTabApplied = false
+
+    init {
+        // Applied before the screen builds its PagerState, so the first
+        // frame already sits on the configured tab instead of animating there
+        // from `All`.
+        applyDefaultTab(AppSettingsStore.state.value)
+    }
 
     /** Applies the configured start tab once, after the settings are loaded. */
     fun applyDefaultTab(settings: AppSettings) {

@@ -86,7 +86,6 @@ import com.mrboomdev.scrollix.ui.icons.draft_icon
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.location_on_icon
 import com.mrboomdev.scrollix.ui.icons.poll_icon
-import com.mrboomdev.scrollix.ui.icons.reply_icon
 import com.mrboomdev.scrollix.ui.icons.task_alt_icon
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
@@ -123,8 +122,6 @@ fun ComposerInputRow(
     onAddPoll: () -> Unit,
     /** Null hides the entry: the provider cannot compose checklists. */
     onAddChecklist: (() -> Unit)?,
-    /** Null hides the entry: the account has no saved quick replies. */
-    onQuickReply: (() -> Unit)? = null,
     /** Null hides the entry: the platform cannot produce a location. */
     onAddLocation: (() -> Unit)?,
     onEmojiAnchorChanged: (Rect) -> Unit,
@@ -303,17 +300,6 @@ fun ComposerInputRow(
                             onClick = {
                                 onAttachmentMenuChange(false)
                                 onAddLocation()
-                            }
-                        )
-                    }
-
-                    if (onQuickReply != null) {
-                        DropdownMenuItem(
-                            leadingIcon = { Icon(reply_icon, null) },
-                            text = { Text("Quick reply") },
-                            onClick = {
-                                onAttachmentMenuChange(false)
-                                onQuickReply()
                             }
                         )
                     }

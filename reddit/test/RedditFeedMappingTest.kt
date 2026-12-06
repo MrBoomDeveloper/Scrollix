@@ -93,6 +93,25 @@ class RedditFeedMappingTest {
     }
 
     @Test
+    fun aGifWithAnMp4PreviewBecomesAPlayableVideo() {
+        val post = Json.parseToJsonElement(
+            GIF_POST.replace(
+                "\"preview\": {",
+                "\"preview\": { \"reddit_video_preview\": { \"fallback_url\": \"https://v.redd.it/gif/DASH_480.mp4\" },"
+            )
+        ).jsonObject
+
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+
+        val media = item.media.single()
+        assertEquals(FeedMediaKind.Video, media.kind)
+        assertEquals("https://v.redd.it/gif/DASH_480.mp4", media.url)
+        assertNotNull(media.streamUrl)
+    }
+
+    @Test
     fun aDirectImageLinkBecomesAPhoto() {
         val post = Json.parseToJsonElement(
             GIF_POST.replace(
@@ -117,7 +136,7 @@ class RedditFeedMappingTest {
     }
 
     @Test
-    fun adultMediaStaysHiddenOnTheCard() {
+    fun adultMediaIsMappedAndMarkedForTheBlur() {
         val post = Json.parseToJsonElement(
             GALLERY_POST.replace("\"is_gallery\": true", "\"is_gallery\": true, \"over_18\": true")
         ).jsonObject
@@ -125,7 +144,26 @@ class RedditFeedMappingTest {
         val item = mapRedditFeedItem("account", post)
 
         assertNotNull(item)
-        assertTrue(item.media.isEmpty())
+        // The card blurs these until a tap; dropping them made the post look
+        // empty and left every Redgifs clip unresolved.
+        assertTrue(item.isNsfw)
+        assertEquals(2, item.media.size)
+    }
+
+    @Test
+    fun adultRedgifsPostStillCarriesItsVideo() {
+        val post = Json.parseToJsonElement(
+            REDGIFS_POST.replace("\"author\": \"bob\"", "\"author\": \"bob\", \"over_18\": true")
+        ).jsonObject
+
+        val item = mapRedditFeedItem("account", post)
+
+        assertNotNull(item)
+        assertTrue(item.isNsfw)
+
+        val media = item.media.single()
+        assertEquals(FeedMediaKind.Video, media.kind)
+        assertEquals("https://www.redgifs.com/watch/abc", media.url)
     }
 
     @Test
@@ -258,6 +296,23 @@ class RedditFeedMappingTest {
           "preview": {
             "images": [
               { "source": { "url": "https://preview.redd.it/first-frame.png" } }
+            ]
+          }
+        }
+        """
+
+        const val REDGIFS_POST = """
+        {
+          "id": "rg1",
+          "name": "t3_rg1",
+          "title": "A clip",
+          "author": "bob",
+          "subreddit": "Android",
+          "created_utc": 1796408843,
+          "url_overridden_by_dest": "https://www.redgifs.com/watch/abc",
+          "preview": {
+            "images": [
+              { "source": { "url": "https://preview.redd.it/clip.jpg" } }
             ]
           }
         }

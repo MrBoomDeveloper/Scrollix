@@ -498,5 +498,5 @@ private enum class ManageSection(
     Security("Security", "Password of the account's two-step verification", shield_icon),
     Privacy("Privacy", "Who can see your activity and write to you", visibility_icon),
     Notifications("Notifications", "Mutes and per-chat exceptions", notifications_icon),
-    Business("Business", "Greeting, away messages, hours and quick replies", reply_icon),
+    Business("Business", "Greeting, away messages and opening hours", reply_icon),
 }

@@ -129,10 +129,19 @@ internal val DialogScreenViewModel.canDeleteSelection: Boolean
 internal val DialogScreenViewModel.selectionCopyText: String
     get() = selectedMessageText(selectedMessages)
 
-/** The live location this account is still sharing, shown above the chat. */
-internal val DialogScreenViewModel.activeLiveLocation: ChatMessage?
-    get() = displayMessages.lastOrNull { message ->
-        message.isOutgoing && message.location?.isLive == true
+/**
+ * The live location this account is still sharing, shown above the chat. The
+ * expiry is relative to the message's timestamp: once it passes, the banner
+ * must disappear even though the message stays in history.
+ */
+internal fun DialogScreenViewModel.activeLiveLocation(nowMillis: Long): ChatMessage? =
+    displayMessages.lastOrNull { message ->
+        val location = message.location
+
+        message.isOutgoing &&
+            location?.isLive == true &&
+            location.expiresInSeconds > 0 &&
+            message.timestamp + location.expiresInSeconds * 1_000L > nowMillis
     }
 
 /** Preview text of the pinned banner; the message itself may be unloaded. */

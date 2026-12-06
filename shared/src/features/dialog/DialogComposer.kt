@@ -1,7 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog
 
 import com.mrboomdev.scrollix.ui.components.AnchoredPickerPopup
-import com.mrboomdev.scrollix.data.model.BusinessQuickReply
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.features.dialog.bots.applyBotCommand
@@ -128,10 +127,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -199,9 +196,6 @@ internal fun BoxScope.DialogComposer(
     sendRecording: (RecordedMedia) -> Unit
 ) = with(ui) {
     val inputFocusRequester = remember { FocusRequester() }
-    val quickReplies by session?.businessQuickReplies?.collectAsState()
-        ?: remember { mutableStateOf(emptyList<BusinessQuickReply>()) }
-    val quickReplyCount = quickReplies.size
 
     // Desktop opens the picker as soon as the pointer rests on the button and
     // folds it once the pointer leaves both the button and the panel. The
@@ -583,11 +577,6 @@ internal fun BoxScope.DialogComposer(
                     onAddPoll = { showPollDialog = true },
                     onAddChecklist = if (session?.supportsChecklistAuthoring == true) {
                         { showChecklistDialog = true }
-                    } else {
-                        null
-                    },
-                    onQuickReply = if (quickReplyCount > 0) {
-                        { showQuickReplies = true }
                     } else {
                         null
                     },

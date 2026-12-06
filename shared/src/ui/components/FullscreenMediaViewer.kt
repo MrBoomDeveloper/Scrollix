@@ -281,7 +281,12 @@ fun FullscreenMediaViewerHost() {
                     .padding(vertical = 10.dp),
                 state = stripState,
                 contentPadding = PaddingValues(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                // A strip that fits is centered instead of hugging the left
+                // edge; a longer one still scrolls from the start.
+                horizontalArrangement = Arrangement.spacedBy(
+                    8.dp,
+                    Alignment.CenterHorizontally
+                )
             ) {
                 itemsIndexed(request.entries) { index, item ->
                     MediaThumbnailTile(

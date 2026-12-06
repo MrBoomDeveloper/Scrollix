@@ -1,7 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog
 
 import com.mrboomdev.scrollix.DeepLinkHandler
-import com.mrboomdev.scrollix.data.model.BusinessQuickReply
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
 import com.mrboomdev.scrollix.data.model.MessageReplyQuote
@@ -10,9 +9,7 @@ import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.features.dialog.bots.InvoicePaymentDialog
 import com.mrboomdev.scrollix.features.dialog.bots.MainMiniAppDialog
 import com.mrboomdev.scrollix.features.dialog.bots.MiniAppDialog
-import com.mrboomdev.scrollix.features.dialog.bots.sendBusinessQuickReply
 import com.mrboomdev.scrollix.features.dialog.composer.AttachmentReviewDialog
-import com.mrboomdev.scrollix.features.dialog.composer.QuickReplyPickerDialog
 import com.mrboomdev.scrollix.features.dialog.composer.RecordedMediaDialog
 import com.mrboomdev.scrollix.features.dialog.composer.ScheduledMessagesDialog
 import com.mrboomdev.scrollix.features.dialog.composer.VideoTrimSheet
@@ -21,6 +18,9 @@ import com.mrboomdev.scrollix.features.dialog.message.MessageDetailsDialog
 import com.mrboomdev.scrollix.features.dialog.message.ReportMessageDialog
 import com.mrboomdev.scrollix.features.dialog.message.MessageTextSelectionDialog
 import com.mrboomdev.scrollix.features.dialog.message.ReactionListDialog
+import com.mrboomdev.scrollix.features.dialog.search.DialogSearchFiltersDialog
+import com.mrboomdev.scrollix.features.dialog.search.applySearchContentFilters
+import com.mrboomdev.scrollix.features.dialog.search.applySearchSender
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 import com.mrboomdev.scrollix.features.dialog.viewmodel.appendToComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposer
@@ -72,8 +72,6 @@ internal fun DialogChatOverlays(
 
     // The review rows read the same fractions the pending bubble shows.
     val uploadProgress by UploadProgressStore.progress.collectAsState()
-    val quickReplies by session?.businessQuickReplies?.collectAsState()
-        ?: remember { mutableStateOf(emptyList<BusinessQuickReply>()) }
 
     editingAttachmentIndex?.let { index ->
         val attachment = pendingAttachments.getOrNull(index)
@@ -83,6 +81,7 @@ internal fun DialogChatOverlays(
         } else {
             PhotoEditorDialog(
                 path = attachment.file.path,
+                stickerSession = session,
                 onDismiss = { editingAttachmentIndex = null },
                 onApply = { edited ->
                     replaceAttachment(index, edited)
@@ -133,6 +132,23 @@ internal fun DialogChatOverlays(
             message = messagesById[message.messageId] ?: message,
             session = session,
             onDismiss = { detailsMessage = null }
+        )
+    }
+
+    if (showSearchFilters) {
+        DialogSearchFiltersDialog(
+            providerDialogId = providerDialogId,
+            session = session,
+            selectedSenderId = searchSenderId,
+            selectedSenderName = searchSenderName,
+            selectedFromMe = searchFromMe,
+            selectedMediaFilter = searchMediaFilter,
+            selectedDateFilter = searchDateFilter,
+            onDismiss = { showSearchFilters = false },
+            onApply = { senderId, senderName, fromMe, media, date ->
+                applySearchContentFilters(media, date)
+                applySearchSender(senderId, senderName, fromMe)
+            }
         )
     }
 
@@ -370,17 +386,6 @@ internal fun DialogChatOverlays(
             providerDialogId = providerDialogId,
             message = invoiceMessage,
             onDismiss = { paymentMessage = null }
-        )
-    }
-
-    if (showQuickReplies && session != null) {
-        QuickReplyPickerDialog(
-            replies = quickReplies,
-            onDismiss = { showQuickReplies = false },
-            onPick = { reply ->
-                showQuickReplies = false
-                sendBusinessQuickReply(reply.id)
-            }
         )
     }
 

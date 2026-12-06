@@ -10,6 +10,8 @@ import com.mrboomdev.scrollix.data.storage.openFileWith
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.features.dialog.VoiceMessagePlayer
 import com.mrboomdev.scrollix.features.dialog.formatFileSize
+import com.mrboomdev.scrollix.features.dialog.media.SpoilerOverlay
+import com.mrboomdev.scrollix.features.dialog.media.mediaSpoilerBlur
 import com.mrboomdev.scrollix.features.dialog.message.fileTypeLabel
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
@@ -432,19 +434,37 @@ private fun SharedMediaTile(
     modifier: Modifier = Modifier
 ) {
     val media = message.media ?: message.allMedia.firstOrNull()
+    val isSpoiler = media?.isSpoiler == true
+    var revealed by remember(message.rowId, isSpoiler) {
+        mutableStateOf(!isSpoiler)
+    }
 
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(8.dp))
             .background(MaterialTheme.colorScheme.surfaceContainerHigh)
-            .clickable { onOpenMessage(message.messageId) }
+            .clickable {
+                // A spoiler is revealed before the message opens, exactly like
+                // the bubble in a chat.
+                if (isSpoiler && !revealed) {
+                    revealed = true
+                } else {
+                    onOpenMessage(message.messageId)
+                }
+            }
     ) {
         if (media != null) {
             SharedMediaThumbnail(
                 media = media,
                 session = session,
-                modifier = Modifier.fillMaxSize()
+                modifier = Modifier
+                    .fillMaxSize()
+                    .mediaSpoilerBlur(!revealed)
             )
+
+            if (!revealed) {
+                SpoilerOverlay(onReveal = { revealed = true })
+            }
         }
 
         mediaBadge(tab, media)?.let { badge ->

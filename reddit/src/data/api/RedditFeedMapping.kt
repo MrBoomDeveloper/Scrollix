@@ -56,9 +56,10 @@ internal fun mapRedditFeedItem(accountId: String, post: JsonObject): FeedItem? {
         communityId = subreddit,
         title = title,
         body = post.string("selftext").orEmpty(),
-        // The community is what the card leads with, so adult media stays
-        // hidden until the post is opened in its own screen.
-        media = if (isNsfw) emptyList() else redditFeedMedia(post),
+        // Adult media is mapped like any other: the card blurs it and asks for
+        // a tap before it is drawn. Dropping it here also dropped every
+        // Redgifs clip, because a clip is only resolved through its media.
+        media = redditFeedMedia(post),
         createdAt = (post.long("created_utc") ?: 0L) * 1_000L,
         likesCount = post.int("score"),
         commentsCount = post.int("num_comments"),
@@ -185,10 +186,34 @@ private fun redditDirectMedia(post: JsonObject): FeedMedia? {
 
     if (!isGif && MediaExtensions.none { extension -> path.endsWith(extension) }) return null
 
+    // A GIF post is published by Reddit as an MP4 preview, which is playable
+    // without an Android-only GIF decoder. The raw .gif stays the fallback.
+    if (isGif) {
+        redditGifVideoPreview(post)?.let { return it }
+    }
+
     return FeedMedia(
         url = url,
         kind = if (isGif) FeedMediaKind.Gif else FeedMediaKind.Photo,
         thumbnailUrl = if (isGif) redditPreviewUrl(post) else null
+    )
+}
+
+/** The MP4 rendition Reddit renders for an animated GIF post. */
+private fun redditGifVideoPreview(post: JsonObject): FeedMedia? {
+    val preview = post.obj("preview")?.obj("reddit_video_preview") ?: return null
+    val url = preview.string("fallback_url")?.let(::redditUnescapeHtml)
+        ?: return null
+
+    val base = url.substringBefore('?').substringBeforeLast('/', missingDelimiterValue = "")
+    val hls = preview.string("hls_url")?.let(::redditUnescapeHtml)
+        ?: base.takeIf { it.isNotBlank() }?.let { root -> "$root/HLSPlaylist.m3u8" }
+
+    return FeedMedia(
+        url = url,
+        kind = FeedMediaKind.Video,
+        thumbnailUrl = redditPreviewUrl(post),
+        streamUrl = (hls ?: url).takeIf { it.startsWith("http") }
     )
 }
 
