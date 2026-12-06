@@ -37,7 +37,9 @@ import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Arrangement
@@ -70,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -77,6 +80,7 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.lazy.LazyListState
@@ -428,10 +432,42 @@ internal fun ColumnScope.DialogMessageArea(
                                         previousDate == date &&
                                             previousMessage?.senderId == message.senderId
 
+                                    // A jump to this row (a pinned message, a
+                                    // reply) fades the whole row in and out
+                                    // once, so the landing is visible.
+                                    val isFlashed = flashedMessageId
+                                        ?.let { id -> id in message.allMessageIds } == true
+                                    val flash = remember(message.rowId) { Animatable(0f) }
+                                    val flashColor = MaterialTheme.colorScheme.primary
+
+                                    LaunchedEffect(isFlashed, flashToken) {
+                                        if (!isFlashed) return@LaunchedEffect
+
+                                        if (systemReduceMotion()) {
+                                            flash.snapTo(1f)
+                                            delay(700)
+                                            flash.snapTo(0f)
+                                            return@LaunchedEffect
+                                        }
+
+                                        flash.snapTo(0f)
+                                        flash.animateTo(1f, tween(durationMillis = 150))
+                                        flash.animateTo(0f, tween(durationMillis = 850))
+                                    }
+
                                     Column(
-                                        modifier = Modifier.padding(
-                                            top = if (isConnectedToPrevious) 0.dp else 6.dp
-                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .drawBehind {
+                                                val alpha = flash.value * MessageFlashAlpha
+
+                                                if (alpha > 0f) {
+                                                    drawRect(flashColor.copy(alpha = alpha))
+                                                }
+                                            }
+                                            .padding(
+                                                top = if (isConnectedToPrevious) 0.dp else 6.dp
+                                            ),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
                                         if (previousDate != date) {
@@ -806,3 +842,6 @@ internal fun ColumnScope.DialogMessageArea(
 
 /** Space between two message rows, including the date pills. */
 private val MessageRowSpacing = 2.dp
+
+/** Peak tint of a row the reader has just jumped to. */
+private const val MessageFlashAlpha = 0.18f

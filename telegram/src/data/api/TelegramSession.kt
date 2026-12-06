@@ -516,6 +516,19 @@ class TelegramSession(
     override suspend fun performAuthAction(action: AuthAction) {
         val challenge = currentChallenge ?: return
 
+        // Going back reopens the first step locally: the code TDLib is waiting
+        // for is abandoned, and the next submit sends a new number.
+        if (action == AuthAction.Back) {
+            stateMutex.withLock {
+                val phone = phoneNumberChallenge()
+
+                currentChallenge = phone
+                _authState.value = AuthState.Challenge(phone)
+            }
+
+            return
+        }
+
         val result = try {
             when (action) {
                 AuthAction.ResendCode -> client.resendAuthenticationCode(
@@ -526,6 +539,7 @@ class TelegramSession(
                     otherUserIds = longArrayOf()
                 )
                 AuthAction.Submit,
+                AuthAction.Back,
                 AuthAction.RefreshCaptcha,
                 AuthAction.ContinueAnonymously,
                 AuthAction.UseBrowser,

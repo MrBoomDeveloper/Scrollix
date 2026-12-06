@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.graphics.Color
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -52,8 +54,25 @@ actual fun CaptchaView(
                     settings.javaScriptEnabled = true
 
                     settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.setSupportMultipleWindows(false)
+
+                    // The check lives in an iframe on another host and keeps
+                    // its session in cookies; a WebView that drops those
+                    // renders the frame as an empty box.
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_ALWAYS_ALLOW
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+
+                    // The widget refuses the `wv` browser mark that WebView
+                    // appends to the default agent, so a plain Chrome one is
+                    // sent instead.
+                    settings.userAgentString = CaptchaUserAgent
+
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+
                     setBackgroundColor(Color.TRANSPARENT)
 
                     addJavascriptInterface(
@@ -102,6 +121,10 @@ actual fun CaptchaView(
 }
 
 private const val CaptchaOrigin = "https://web.max.ru/"
+
+private const val CaptchaUserAgent =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
 
 private class CaptchaBridge(
     private val tokenCallback: (String) -> Unit,

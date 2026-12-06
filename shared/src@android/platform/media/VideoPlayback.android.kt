@@ -294,7 +294,7 @@ private class StreamingDataSource(
     }
 
     override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-        if (media.size > 0L && position >= media.size) return C.RESULT_END_OF_STREAM
+        if (media.size > 0L && position >= media.size) return C.RESULT_END_OF_INPUT
 
         val wanted = if (media.size > 0L) {
             min(length.toLong(), media.size - position).toInt()
@@ -302,12 +302,12 @@ private class StreamingDataSource(
             length
         }
 
-        if (wanted <= 0) return C.RESULT_END_OF_STREAM
+        if (wanted <= 0) return C.RESULT_END_OF_INPUT
 
         val bytes = runBlocking { media.read(position, wanted.toLong()) }
             ?: throw IOException("The stream is no longer available")
 
-        if (bytes.isEmpty()) return C.RESULT_END_OF_STREAM
+        if (bytes.isEmpty()) return C.RESULT_END_OF_INPUT
 
         val copied = min(bytes.size, wanted)
         bytes.copyInto(buffer, offset, 0, copied)

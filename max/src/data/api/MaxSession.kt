@@ -274,6 +274,14 @@ class MaxSession(
         when (action) {
             AuthAction.ResendCode -> phoneNumber?.let { phone -> requestCode(phone, "RESEND") }
             AuthAction.RefreshCaptcha -> phoneNumber?.let { phone -> requestCode(phone, pendingCodeType) }
+
+            // The code step is abandoned: its token is dropped and the phone
+            // form is reopened, with the typed number still in place.
+            AuthAction.Back -> {
+                verifyToken = null
+                _authState.value = AuthState.Challenge(phoneChallenge())
+            }
+
             else -> Unit
         }
     }

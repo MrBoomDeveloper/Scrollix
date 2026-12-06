@@ -285,17 +285,30 @@ internal fun CustomEmojiMessageText(
         }
     }
 
+    // A long press on a link asks what to do with it; the same press on the
+    // words around it keeps opening the message actions.
+    var linkLayout by remember(annotated) { mutableStateOf<TextLayoutResult?>(null) }
+    var linkMenu by remember(annotated) { mutableStateOf<String?>(null) }
+    val linkModifier = linkPressModifier(
+        text = { annotated },
+        layout = { linkLayout },
+        onLink = { linkMenu = it }
+    )
+
     if (hiddenSpoilerRanges.isEmpty()) {
         Text(
-            modifier = modifier,
+            modifier = modifier.then(linkModifier),
             style = style,
             color = color,
             lineHeight = lineHeight,
             maxLines = maxLines,
             overflow = overflow,
             text = annotated,
-            inlineContent = inlineContent
+            inlineContent = inlineContent,
+            onTextLayout = { result -> linkLayout = result }
         )
+
+        LinkActionDialog(url = linkMenu, onDismiss = { linkMenu = null })
 
         return
     }
@@ -307,6 +320,7 @@ internal fun CustomEmojiMessageText(
 
     Box(modifier = modifier) {
         Text(
+            modifier = linkModifier,
             style = style,
             color = color,
             lineHeight = lineHeight,
@@ -314,7 +328,10 @@ internal fun CustomEmojiMessageText(
             overflow = overflow,
             text = annotated,
             inlineContent = inlineContent,
-            onTextLayout = { result -> spoilerLayout = result }
+            onTextLayout = { result ->
+                spoilerLayout = result
+                linkLayout = result
+            }
         )
 
         SpoilerNoiseOverText(
@@ -326,6 +343,8 @@ internal fun CustomEmojiMessageText(
             color = color.copy(alpha = 0.92f)
         )
     }
+
+    LinkActionDialog(url = linkMenu, onDismiss = { linkMenu = null })
 }
 
 /**

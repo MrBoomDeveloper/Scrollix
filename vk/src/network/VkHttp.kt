@@ -39,5 +39,17 @@ internal expect suspend fun vkHttpResponse(
     timeoutSeconds: Int = 30
 ): VkHttpResponse?
 
+/**
+ * Downloads a binary resource, such as a captcha picture.
+ *
+ * The image endpoints look at the user agent and the accepted types, and hand
+ * a browser-like request the picture while refusing anything else, so this is
+ * separate from the JSON calls above.
+ */
+internal expect suspend fun vkHttpBytes(
+    url: String,
+    timeoutSeconds: Int = 30
+): ByteArray?
+
 /** Reads a local attachment into memory for upload. Null when unreadable. */
 internal expect suspend fun vkReadFileBytes(path: String): ByteArray?

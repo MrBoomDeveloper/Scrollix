@@ -1,9 +1,11 @@
 package com.mrboomdev.scrollix.features.onboarding
 
-import com.mrboomdev.scrollix.data.api.ApiManager
-import com.mrboomdev.scrollix.data.provider.ProviderRegistry
-import com.mrboomdev.scrollix.ui.components.LoadingContent
-import com.mrboomdev.scrollix.ui.icons.ProviderLogoIcon
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.SettingsImportPreview
+import com.mrboomdev.scrollix.data.storage.readFileBytes
+import com.mrboomdev.scrollix.features.settings.PendingRestore
+import com.mrboomdev.scrollix.features.settings.RestorePreviewDialog
+import com.mrboomdev.scrollix.platform.files.rememberFilePicker
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.microphone_icon
 import com.mrboomdev.scrollix.ui.icons.notifications_icon
@@ -22,13 +24,11 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -43,24 +43,58 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
- * The non-blocking first run: it can be skipped at any point, and choosing a
- * provider is the only action that starts a sign-in. The permission list is
- * explanatory only — every permission is still requested when the feature that
- * needs it is used, never from here.
+ * The first-run screen. It offers the two ways of starting: restoring a
+ * settings backup, or signing in. Picking a messenger happens on the next
+ * screen, so the entry point itself has only one primary action. The permission
+ * list is explanatory only — every permission is still requested when the
+ * feature that needs it is used, never from here.
  */
 @Composable
 fun OnboardingScreen(
-    onSkip: () -> Unit,
-    onAccountCreated: (String) -> Unit
+    onAddAccount: () -> Unit,
+    onSkip: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    var addingProvider by remember { mutableStateOf<String?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var pendingRestore by remember { mutableStateOf<PendingRestore?>(null) }
+    var message by remember { mutableStateOf<String?>(null) }
+    var isReading by remember { mutableStateOf(false) }
 
-    val providers = remember { ProviderRegistry.all() }
+    val filePicker = rememberFilePicker(
+        onImagesPicked = {},
+        onFilesPicked = { picked ->
+            picked.firstOrNull()?.let { file ->
+                isReading = true
+                message = null
+
+                scope.launch {
+                    val text = withContext(Dispatchers.IO) {
+                        readFileBytes(file.path)?.decodeToString()
+                    }
+
+                    isReading = false
+
+                    if (text == null) {
+                        message = "Could not read ${file.name}."
+                        return@launch
+                    }
+
+                    // Nothing is written before the preview is confirmed.
+                    when (val preview = AppSettingsStore.previewImport(text)) {
+                        is SettingsImportPreview.Refused -> message = preview.reason
+                        is SettingsImportPreview.Ready -> pendingRestore = PendingRestore(
+                            fileName = file.name,
+                            preview = preview
+                        )
+                    }
+                }
+            }
+        }
+    )
 
     Column(
         modifier = Modifier
@@ -81,81 +115,40 @@ fun OnboardingScreen(
         )
 
         Text(
-            text = "One chat list for every messenger you use. Sign in now, " +
-                "or skip this screen and add accounts later from the Accounts tab.",
+            text = "One chat list for every messenger you use. Sign in with the " +
+                "messenger you use the most, or restore the settings of a previous " +
+                "install first. Accounts are never part of a backup.",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.secondary
         )
 
-        Text(
-            modifier = Modifier.padding(top = 8.dp).semantics { heading() },
-            text = "Choose a messenger",
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        providers.forEach { provider ->
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.surfaceContainer,
-                shape = RoundedCornerShape(16.dp),
-                onClick = {
-                    if (addingProvider != null) return@Surface
-
-                    addingProvider = provider.id
-                    error = null
-
-                    scope.launch {
-                        runCatching { ApiManager.addAccount(provider.id) }
-                            .onSuccess { accountId ->
-                                addingProvider = null
-                                onAccountCreated(accountId)
-                            }
-                            .onFailure { failure ->
-                                addingProvider = null
-                                error = failure.message ?: "Could not start sign-in"
-                            }
-                    }
-                }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    ProviderLogoIcon(providerId = provider.id, size = 24.dp)
-
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = provider.displayName,
-                            style = MaterialTheme.typography.titleSmall
-                        )
-
-                        Text(
-                            text = if (addingProvider == provider.id) {
-                                "Starting sign-in…"
-                            } else {
-                                "Sign in to your ${provider.displayName} account"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
-                }
-            }
+        Button(
+            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
+            onClick = onAddAccount
+        ) {
+            Text("Add an account")
         }
 
-        if (addingProvider != null) {
-            LoadingContent(
-                modifier = Modifier.fillMaxWidth(),
-                text = "Preparing sign-in…"
-            )
+        OutlinedButton(
+            modifier = Modifier.fillMaxWidth(),
+            enabled = !isReading,
+            onClick = { filePicker.pickFiles() }
+        ) {
+            Text(if (isReading) "Reading the backup…" else "Restore a backup")
         }
 
-        error?.let { message ->
+        TextButton(
+            modifier = Modifier.fillMaxWidth(),
+            onClick = onSkip
+        ) {
+            Text("Skip for now")
+        }
+
+        message?.let { text ->
             Text(
-                text = message,
-                color = MaterialTheme.colorScheme.error,
-                style = MaterialTheme.typography.bodySmall
+                text = text,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.secondary
             )
         }
 
@@ -192,31 +185,29 @@ fun OnboardingScreen(
                 "closes if you decline; cached media stays on this device."
         )
 
-        Row(
-            modifier = Modifier.fillMaxWidth().padding(top = 8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            OutlinedButton(
-                modifier = Modifier.weight(1f),
-                onClick = onSkip
-            ) {
-                Text("Skip for now")
-            }
-
-            Button(
-                modifier = Modifier.weight(1f),
-                onClick = onSkip
-            ) {
-                Text("Continue")
-            }
-        }
-
         Text(
             text = "Every permission is requested only when the feature that " +
                 "needs it is used. You can review them at any time in the " +
                 "system settings.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.secondary
+        )
+    }
+
+    pendingRestore?.let { restore ->
+        RestorePreviewDialog(
+            fileName = restore.fileName,
+            preview = restore.preview,
+            onDismiss = { pendingRestore = null },
+            onConfirm = {
+                AppSettingsStore.applyImport(restore.preview.settings)
+                pendingRestore = null
+                message = "Restored settings from ${restore.fileName}."
+
+                // The restored settings never carry accounts, so signing in
+                // stays the next step.
+                onAddAccount()
+            }
         )
     }
 }

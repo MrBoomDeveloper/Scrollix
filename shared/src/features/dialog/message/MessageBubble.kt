@@ -5,6 +5,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -12,9 +13,12 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
+import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -151,6 +155,9 @@ fun MessageBubble(
     /** Where this bubble sits in the window when its context overlay opens. */
     var bubbleBounds by remember(message.messageId) { mutableStateOf(Rect.Zero) }
 
+    /** Origin of this row, so a press beside the bubble can be placed. */
+    var rowOrigin by remember(message.messageId) { mutableStateOf(Offset.Zero) }
+
     // Mention avatars are resolved live through the session: cached message
     // avatars are bytes from the cache and would go stale.
     var mentionAvatars by remember(message.messageId) {
@@ -207,7 +214,48 @@ fun MessageBubble(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .onGloballyPositioned { coordinates ->
+                    rowOrigin = coordinates.localToWindow(Offset.Zero)
+                }
+                // A tap on the empty part of this row opens the same menu as
+                // the bubble: the bubble consumes presses on itself, so only
+                // the space beside it reaches this detector.
+                .pointerInput(message.messageId, isSelectionMode) {
+                    detectTapGestures(
+                        onTap = {
+                            if (isSelectionMode) {
+                                onToggleSelection?.invoke()
+                            } else {
+                                onOpenActionMenu?.invoke(message, bubbleBounds)
+                            }
+                        }
+                    )
+                }
+                .pointerInput(message.messageId, isSelectionMode) {
+                    awaitEachGesture {
+                        val event = awaitPointerEvent()
+                        val press = event.changes
+                            .firstOrNull { change -> change.changedToDownIgnoreConsumed() }
+                            ?: return@awaitEachGesture
+
+                        if (!event.buttons.isSecondaryPressed) return@awaitEachGesture
+
+                        // The bubble handles a secondary click without
+                        // consuming it, so the press is placed against the
+                        // bubble: what is left is the empty part of the row.
+                        if (rowOrigin + press.position in bubbleBounds) {
+                            return@awaitEachGesture
+                        }
+
+                        press.consume()
+
+                        if (!isSelectionMode) {
+                            onOpenActionMenu?.invoke(message, bubbleBounds)
+                        }
+                    }
+                },
             // The alignment of the row itself places an outgoing bubble. A
             // weighted spacer used to do it, and whenever the row was measured
             // with a loose width that spacer collapsed and an outgoing sticker

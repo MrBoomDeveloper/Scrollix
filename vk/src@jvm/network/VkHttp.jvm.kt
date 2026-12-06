@@ -62,6 +62,30 @@ internal actual suspend fun vkHttpResponse(
     }.getOrNull()
 }
 
+internal actual suspend fun vkHttpBytes(
+    url: String,
+    timeoutSeconds: Int
+): ByteArray? = withContext(Dispatchers.IO) {
+    runCatching {
+        val request = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36")
+            .header("Accept", "image/avif,image/webp,image/png,image/*,*/*;q=0.8")
+            .get()
+            .build()
+
+        client.newBuilder()
+            .readTimeout(timeoutSeconds.toLong(), TimeUnit.SECONDS)
+            .build()
+            .newCall(request)
+            .execute()
+            .use { response ->
+                if (response.code !in 200..299) return@use null
+                response.body?.bytes()
+            }
+    }.getOrNull()
+}
+
 internal actual suspend fun vkReadFileBytes(path: String): ByteArray? =
     withContext(Dispatchers.IO) {
         runCatching { File(path).readBytes() }.getOrNull()

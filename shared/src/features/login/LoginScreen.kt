@@ -5,6 +5,8 @@ import com.mrboomdev.scrollix.data.model.AuthChallenge
 import com.mrboomdev.scrollix.data.model.AuthField
 import com.mrboomdev.scrollix.data.model.AuthFieldType
 import com.mrboomdev.scrollix.data.model.AuthState
+import com.mrboomdev.scrollix.platform.PlatformBackHandler
+import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.LoadingContent
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 
@@ -16,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.padding
@@ -23,6 +26,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
@@ -41,9 +45,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -64,6 +70,10 @@ internal fun LoginScreen(
 ) {
     val authState by viewModel.authState.collectAsState()
 
+    // Every step of a sign-in stays reachable: back walks the form backwards
+    // and only the first step leaves the screen.
+    PlatformBackHandler { viewModel.handleBack(onBack) }
+
     LaunchedEffect(authState) {
         if (authState is AuthState.Ready) {
             onDone()
@@ -80,7 +90,7 @@ internal fun LoginScreen(
     ) {
         IconButton(
             modifier = Modifier.align(Alignment.Start),
-            onClick = onBack
+            onClick = { viewModel.handleBack(onBack) }
         ) {
             Icon(
                 tint = MaterialTheme.colorScheme.secondary,
@@ -180,6 +190,22 @@ private fun AuthChallengeContent(
                 maxLines = 8,
                 overflow = TextOverflow.Ellipsis,
                 text = description
+            )
+        }
+
+        // A picture captcha is drawn from the bytes the provider fetched: its
+        // link only works inside the sign-in session that asked for it.
+        challenge.captchaImage?.let { image ->
+            BytesImage(
+                bytes = image,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp)
+                    .heightIn(max = 128.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(MaterialTheme.colorScheme.surfaceContainerHigh),
+                contentScale = ContentScale.Fit,
+                contentDescription = "Captcha picture"
             )
         }
 
@@ -383,6 +409,7 @@ private fun AuthChallengeContent(
                         }
                     }
 
+                    AuthAction.Back,
                     AuthAction.Submit -> Unit
                 }
             }

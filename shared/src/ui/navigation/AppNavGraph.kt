@@ -7,6 +7,8 @@ import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.notifications.NotificationCenterScreen
 import com.mrboomdev.scrollix.features.onboarding.OnboardingScreen
 import com.mrboomdev.scrollix.features.accounts.AccountManageScreen
+import com.mrboomdev.scrollix.features.accounts.AddAccountScreen
+import com.mrboomdev.scrollix.features.onboarding.AccountWelcomeScreen
 import com.mrboomdev.scrollix.features.chat.ChatManageScreen
 import com.mrboomdev.scrollix.features.chat.CreateChatScreen
 import com.mrboomdev.scrollix.features.accounts.AccountsScreen
@@ -195,6 +197,9 @@ internal fun rememberAppEntryProvider(
                 onBack = {
                     backStack.removeLastOrNull()
                 },
+                onAddAccount = {
+                    backStack += Route.AddAccount
+                },
                 onOpenLogin = { accountId ->
                     backStack += Route.Login(accountId)
                 },
@@ -203,6 +208,20 @@ internal fun rememberAppEntryProvider(
                 },
                 onManageAccount = { accountId ->
                     backStack += Route.AccountManage(accountId)
+                }
+            )
+        }
+
+        entry<Route.AddAccount> {
+            AddAccountScreen(
+                onBack = {
+                    backStack.removeLastOrNull()
+                },
+                onAccountCreated = { accountId ->
+                    // The choice is spent once a provider is picked: back from
+                    // the sign-in returns to whatever opened this screen.
+                    backStack.removeLastOrNull()
+                    backStack += Route.Login(accountId)
                 }
             )
         }
@@ -382,20 +401,31 @@ internal fun rememberAppEntryProvider(
 
         entry<Route.Onboarding> {
             OnboardingScreen(
+                onAddAccount = {
+                    backStack += Route.AddAccount
+                },
                 onSkip = {
                     AppSettingsStore.update { settings ->
                         settings.copy(onboardingCompleted = true)
                     }
 
                     backStack.removeLastOrNull()
+                }
+            )
+        }
+
+        entry<Route.Welcome> { route ->
+            AccountWelcomeScreen(
+                accountId = route.accountId,
+                onAddAnother = {
+                    backStack += Route.AddAccount
                 },
-                onAccountCreated = { accountId ->
+                onFinish = {
                     AppSettingsStore.update { settings ->
                         settings.copy(onboardingCompleted = true)
                     }
 
-                    backStack.removeLastOrNull()
-                    backStack += Route.Login(accountId)
+                    backStack.finishOnboarding()
                 }
             )
         }
@@ -502,10 +532,28 @@ internal fun rememberAppEntryProvider(
                 },
                 onDone = {
                     backStack.remove(route)
+
+                    // A first-run sign-in ends on the welcome card instead of
+                    // dropping the reader into an empty chat list. Adding
+                    // another account replaces the earlier card.
+                    if (!AppSettingsStore.state.value.onboardingCompleted) {
+                        backStack.removeAll { entry -> entry is Route.Welcome }
+                        backStack += Route.Welcome(route.accountId)
+                    }
                 }
             )
         }
     }
+}
+
+/** Drops the first-run chain, leaving the chat list on top. */
+private fun NavBackStack<NavKey>.finishOnboarding() {
+    removeAll { route ->
+        route is Route.Welcome || route is Route.Onboarding ||
+            route is Route.AddAccount || route is Route.Login
+    }
+
+    if (isEmpty()) add(Route.Home)
 }
 
 /** Pushes a profile unless it is already the screen on top. */

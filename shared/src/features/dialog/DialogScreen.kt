@@ -39,6 +39,7 @@ import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 /**
@@ -156,7 +157,13 @@ internal fun DialogScreen(
         scope.launch {
             when (request) {
                 is ScrollRequest.Message -> {
-                    if (!messageListState.jumpToMessage(request.messageId)) {
+                    if (messageListState.jumpToMessage(request.messageId)) {
+                        // The reader has to see where the jump landed: the row
+                        // flashes once on arrival, then fades out.
+                        viewModel.flashMessage(request.messageId)
+                        delay(MessageFlashDurationMillis)
+                        viewModel.clearFlash(request.messageId)
+                    } else {
                         viewModel.error = "Couldn't load the message"
                     }
                 }
@@ -652,3 +659,5 @@ private fun DialogHeader(
         }
     }
 }
+/** How long a jumped-to row stays marked, a little past its fade-out. */
+private const val MessageFlashDurationMillis = 1400L

@@ -15,10 +15,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -178,11 +181,21 @@ fun VideoPlayer(
                 color = Color.White,
                 fontSize = 14.sp
             )
-        } else if (state.isBuffering || state.durationMs == 0L) {
-            CircularProgressIndicator(
-                modifier = Modifier.size(28.dp),
-                color = Color.White
-            )
+        } else if (state.isBuffering || (state.durationMs == 0L && state.frame == null)) {
+            // A stream knows how much of the file it already fetched, so the
+            // wait is shown as progress instead of an open-ended spinner.
+            if (state.totalBytes > 0L) {
+                StreamWaitBadge(
+                    bufferedBytes = state.bufferedBytes,
+                    totalBytes = state.totalBytes,
+                    remainingSeconds = state.remainingSeconds
+                )
+            } else {
+                CircularProgressIndicator(
+                    modifier = Modifier.size(28.dp),
+                    color = Color.White
+                )
+            }
         }
 
         if (error == null) {
@@ -282,6 +295,52 @@ fun VideoPlayer(
     }
 }
 
+/**
+ * How much of a stream is already here, and how long the rest is estimated to
+ * take. Both numbers come from the source that fetches the windows.
+ */
+@Composable
+private fun StreamWaitBadge(
+    bufferedBytes: Long,
+    totalBytes: Long,
+    remainingSeconds: Long
+) {
+    val fraction = (bufferedBytes.toFloat() / totalBytes.toFloat()).coerceIn(0f, 1f)
+    val percent = (fraction * 100f).toInt()
+
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color.Black.copy(alpha = 0.55f))
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        LinearProgressIndicator(
+            modifier = Modifier
+                .width(160.dp)
+                .height(4.dp),
+            progress = { fraction },
+            color = Color.White,
+            trackColor = Color.White.copy(alpha = 0.24f)
+        )
+
+        Text(
+            text = "$percent%",
+            color = Color.White,
+            fontSize = 13.sp
+        )
+
+        if (remainingSeconds > 0L) {
+            Text(
+                text = "~${formatStreamWait(remainingSeconds)} left",
+                color = Color.White.copy(alpha = 0.75f),
+                fontSize = 11.sp
+            )
+        }
+    }
+}
+
 @Composable
 private fun QualityLabel(
     text: String,
@@ -301,6 +360,13 @@ private fun QualityLabel(
         color = Color.White,
         fontSize = 12.sp
     )
+}
+
+/** A waiting estimate, short enough to sit under a progress bar. */
+private fun formatStreamWait(seconds: Long): String = when {
+    seconds >= 3600L -> "${seconds / 3600L}h ${(seconds % 3600L) / 60L}m"
+    seconds >= 60L -> "${seconds / 60L}m ${seconds % 60L}s"
+    else -> "${seconds}s"
 }
 
 private fun formatVideoTime(milliseconds: Long): String {

@@ -208,7 +208,7 @@ internal fun SettingsAboutContent() {
             modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            AboutFact(label = "Version", value = AppInfo.version)
+            AboutFact(label = "Version", value = AppInfo.displayVersion)
 
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainerHigh)
 

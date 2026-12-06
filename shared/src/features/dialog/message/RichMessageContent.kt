@@ -20,12 +20,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -161,6 +165,14 @@ private fun RichBlockText(
         contentColor
     }
 
+    var linkLayout by remember(annotated) { mutableStateOf<TextLayoutResult?>(null) }
+    var linkMenu by remember(annotated) { mutableStateOf<String?>(null) }
+    val linkModifier = linkPressModifier(
+        text = { annotated },
+        layout = { linkLayout },
+        onLink = { linkMenu = it }
+    )
+
     when (block.style) {
         MessageRichTextStyle.Quote -> Row(
             modifier = Modifier.height(IntrinsicSize.Min),
@@ -175,9 +187,11 @@ private fun RichBlockText(
             )
 
             Text(
+                modifier = linkModifier,
                 text = annotated,
                 style = style,
-                color = color
+                color = color,
+                onTextLayout = { result -> linkLayout = result }
             )
         }
 
@@ -185,18 +199,24 @@ private fun RichBlockText(
             modifier = Modifier
                 .clip(RoundedCornerShape(8.dp))
                 .background(Color.Black.copy(alpha = if (isOutgoing) 0.12f else 0.28f))
-                .padding(horizontal = 8.dp, vertical = 6.dp),
+                .padding(horizontal = 8.dp, vertical = 6.dp)
+                .then(linkModifier),
             text = annotated,
             style = style,
-            color = color
+            color = color,
+            onTextLayout = { result -> linkLayout = result }
         )
 
         else -> Text(
+            modifier = linkModifier,
             text = annotated,
             style = style,
-            color = color
+            color = color,
+            onTextLayout = { result -> linkLayout = result }
         )
     }
+
+    LinkActionDialog(url = linkMenu, onDismiss = { linkMenu = null })
 }
 
 private fun buildRichBlockText(

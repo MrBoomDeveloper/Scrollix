@@ -88,26 +88,7 @@ internal suspend fun TelegramSession.handleAuthorizationState(state: Authorizati
                 }
             }
 
-            is AuthorizationStateWaitPhoneNumber -> {
-                setChallenge(
-                    AuthChallenge(
-                        id = "phone",
-                        title = "Your phone number",
-                        description =                        "Enter your phone number with the country code, for example +12345678900. " +
-                        "Telegram may send the code to your Telegram app on another device " +
-                        "instead of SMS.",
-                        fields = listOf(
-                            AuthField(
-                                id = "phone",
-                                label = "Phone number",
-                                type = AuthFieldType.Phone,
-                                placeholder = "+12345678900"
-                            )
-                        ),
-                        actions = listOf(AuthAction.Submit, AuthAction.UseQrCode)
-                    )
-                )
-            }
+            is AuthorizationStateWaitPhoneNumber -> setChallenge(phoneNumberChallenge())
 
             is AuthorizationStateWaitCode -> {
                 setChallenge(
@@ -550,3 +531,26 @@ internal fun TelegramSession.userDisplayName(user: User): String {
         .joinToString(" ")
         .ifBlank { "Telegram account" }
 }
+
+/**
+ * The first step of a Telegram sign-in.
+ *
+ * It is also what going back from a code or a password returns to: the local
+ * challenge is reopened and the next submit asks the server for a new number.
+ */
+internal fun phoneNumberChallenge(): AuthChallenge = AuthChallenge(
+    id = "phone",
+    title = "Your phone number",
+    description = "Enter your phone number with the country code, for example +12345678900. " +
+        "Telegram may send the code to your Telegram app on another device " +
+        "instead of SMS.",
+    fields = listOf(
+        AuthField(
+            id = "phone",
+            label = "Phone number",
+            type = AuthFieldType.Phone,
+            placeholder = "+12345678900"
+        )
+    ),
+    actions = listOf(AuthAction.Submit, AuthAction.UseQrCode)
+)

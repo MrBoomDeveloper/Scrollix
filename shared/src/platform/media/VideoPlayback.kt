@@ -14,7 +14,18 @@ data class VideoPlaybackState(
     val isPlaying: Boolean = false,
     val isBuffering: Boolean = false,
     val frame: ImageBitmap? = null,
-    val error: String? = null
+    val error: String? = null,
+
+    /**
+     * Bytes of a stream already read from the provider, and the whole size of
+     * it. Both stay 0 when nothing is streamed, which is what tells the player
+     * to show a plain spinner instead of a percentage.
+     */
+    val bufferedBytes: Long = 0L,
+    val totalBytes: Long = 0L,
+
+    /** Estimated seconds until a stream is fully fetched, or 0 when unknown. */
+    val remainingSeconds: Long = 0L
 )
 
 /**

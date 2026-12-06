@@ -39,6 +39,7 @@ import com.mrboomdev.scrollix.ui.icons.send_icon
 @Composable
 internal fun AccountsScreen(
     onBack: () -> Unit,
+    onAddAccount: () -> Unit,
     onOpenLogin: (String) -> Unit,
     onOpenOwnProfile: (String) -> Unit = {},
     onManageAccount: (String) -> Unit = {},
@@ -51,13 +52,17 @@ internal fun AccountsScreen(
         ApiManager.connectionStates
     }.collectAsState(initial = emptyMap())
     val queue by OutboxManager.entries.collectAsState()
-    val accountNames = remember(accountState.accounts) {
-        accountState.accounts.associate { account -> account.id to account.displayName }
+    // An account is written down before its sign-in finishes, so a form that
+    // was abandoned leaves a record behind. Only signed-in accounts are listed;
+    // the pending one is the sign-in screen the reader is looking at.
+    val accounts = remember(accountState.accounts) {
+        accountState.accounts.filterNot { account -> account.isPending }
+    }
+    val accountNames = remember(accounts) {
+        accounts.associate { account -> account.id to account.displayName }
     }
     val confirmDiscard = viewModel.confirmDiscard
     val error = viewModel.error
-    val isAdding = viewModel.isAdding
-    val providerPickerOpen = viewModel.providerPickerOpen
 
     Scaffold(
         topBar = {
@@ -67,22 +72,12 @@ internal fun AccountsScreen(
                 },
                 
                 actions = {
-                    IconButton(
-                        onClick = { viewModel.openProviderPicker() },
-                        enabled = !isAdding
-                    ) {
-                        if (isAdding) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(24.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(
-                                tint = MaterialTheme.colorScheme.primary,
-                                imageVector = add_icon,
-                                contentDescription = "Add account"
-                            )
-                        }
+                    IconButton(onClick = onAddAccount) {
+                        Icon(
+                            tint = MaterialTheme.colorScheme.primary,
+                            imageVector = add_icon,
+                            contentDescription = "Add account"
+                        )
                     }
                 }
             )
@@ -108,7 +103,7 @@ internal fun AccountsScreen(
             }
 
             items(
-                items = accountState.accounts,
+                items = accounts,
                 key = { it.id }
             ) { account ->
                 AccountRow(
@@ -123,7 +118,7 @@ internal fun AccountsScreen(
                 )
             }
 
-            if (accountState.accounts.isEmpty()) {
+            if (accounts.isEmpty()) {
                 item {
                     EmptyState(
                         modifier = Modifier.fillMaxWidth(),
@@ -144,48 +139,6 @@ internal fun AccountsScreen(
                 )
             }
         }
-    }
-
-    if (providerPickerOpen) {
-        AlertDialog(
-            containerColor = MaterialTheme.colorScheme.surfaceContainer,
-            onDismissRequest = { viewModel.closeProviderPicker() },
-            title = { Text("Add account") },
-            
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ProviderRegistry.all().forEach { provider ->
-                        Surface(
-                            modifier = Modifier.fillMaxWidth(),
-                            color = Color.Transparent,
-                            onClick = {
-                                viewModel.closeProviderPicker()
-                                viewModel.addAccount(provider.id, onOpenLogin)
-                            }
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(vertical = 10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                ProviderLogoIcon(
-                                    providerId = provider.id,
-                                    size = 20.dp
-                                )
-
-                                Text(provider.displayName)
-                            }
-                        }
-                    }
-                }
-            },
-            
-            confirmButton = {
-                TextButton(onClick = { viewModel.closeProviderPicker() }) {
-                    Text("Cancel")
-                }
-            }
-        )
     }
 
     if (confirmDiscard) {

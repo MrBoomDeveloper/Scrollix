@@ -1,13 +1,22 @@
 package com.mrboomdev.scrollix.data
 
+import com.mrboomdev.scrollix.generated.BuildConfig
+
 /**
  * Facts about this build that Settings → About shows.
  *
- * [version] is bumped together with the release tag: the release scripts
- * derive the artifact version from git, so the two have to stay in step.
+ * [version] and [versionCode] come from `app.properties` at the project root,
+ * which is also what the Android package declares, so every platform names the
+ * same build the same way.
  */
 object AppInfo {
-    const val version: String = "0.1.0"
+    val version: String = BuildConfig.APP_VERSION_NAME
+    val versionCode: Int = BuildConfig.APP_VERSION_CODE
+
+    /** The version as it is shown to a person, such as `0.1.3 (4)`. */
+    val displayVersion: String
+        get() = if (versionCode > 0) "$version ($versionCode)" else version
+
     const val sourceUrl: String = "https://github.com/MrBoomDeveloper/Scrollix"
     const val dependenciesUrl: String = "$sourceUrl/blob/master/libs.versions.toml"
 

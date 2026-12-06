@@ -39,6 +39,10 @@ sealed interface Route: NavKey {
     @Serializable
     data object Accounts : Route
 
+    /** Chooses the messenger a new account belongs to. */
+    @Serializable
+    data object AddAccount : Route
+
     @Serializable
     data class AccountManage(val accountId: String) : Route
 
@@ -62,6 +66,9 @@ sealed interface Route: NavKey {
 
     @Serializable
     data class Login(val accountId: String) : Route
+
+    /** The "signed in" card that closes a first-run sign-in. */
+    data class Welcome(val accountId: String) : Route
 
     @Serializable
     data class Dialog(

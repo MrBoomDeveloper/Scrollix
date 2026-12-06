@@ -23,6 +23,7 @@ import com.mrboomdev.scrollix.data.model.AccountProfile
 import com.mrboomdev.scrollix.data.model.AccountRecord
 import com.mrboomdev.scrollix.data.model.AuthAction
 import com.mrboomdev.scrollix.data.model.AuthCaptchaValueId
+import com.mrboomdev.scrollix.data.vk.network.vkHttpBytes
 import com.mrboomdev.scrollix.data.model.AuthChallenge
 import com.mrboomdev.scrollix.data.model.AuthField
 import com.mrboomdev.scrollix.data.model.AuthFieldType
@@ -383,7 +384,9 @@ class VkSession(
                     password = password,
                     captchaSid = outcome.sid
                 )
-                _authState.value = AuthState.Challenge(captchaChallenge(required = outcome))
+                _authState.value = AuthState.Challenge(
+                    pictureCaptchaChallenge(required = outcome)
+                )
             }
 
             is VkSignInOutcome.Failed -> {
@@ -489,6 +492,12 @@ class VkSession(
                 attemptPasswordSignIn(login = pending.login, password = pending.password)
             }
 
+            // The code and the captcha steps both continue the same grant, so
+            // going back only forgets what they held and reopens the form.
+            is AuthAction.Back -> if (pending != null) {
+                resetToPassword()
+            }
+
             else -> Unit
         }
     }
@@ -581,16 +590,21 @@ class VkSession(
         error = error
     )
 
-    private fun captchaChallenge(
+    /**
+     * The picture captcha of the password grant.
+     *
+     * The picture is fetched here instead of being linked: VK serves it only to
+     * the sign-in session that asked for it, so opening the address anywhere
+     * else answers "the picture is not supported". [AuthAction.RefreshCaptcha]
+     * asks for a new one, because the code in this picture is single use.
+     */
+    private suspend fun pictureCaptchaChallenge(
         required: VkSignInOutcome.CaptchaRequired,
         error: String? = null
     ): AuthChallenge = AuthChallenge(
         id = CaptchaChallengeId,
         title = "Confirm you are not a bot",
-        description = buildString {
-            append("VK wants the code from the picture.")
-            required.imageUrl?.let { url -> append(" The picture is at $url") }
-        },
+        description = "VK wants the code from the picture.",
         fields = listOf(
             AuthField(
                 id = AuthCaptchaValueId,
@@ -598,12 +612,17 @@ class VkSession(
                 type = AuthFieldType.Text
             )
         ),
-        actions = listOfNotNull(
-            AuthAction.Submit,
-            required.imageUrl?.let { url -> AuthAction.OpenUrl(url) }
-        ),
+        actions = listOf(AuthAction.Submit, AuthAction.RefreshCaptcha),
+        captchaImage = loadCaptchaImage(required.imageUrl),
         error = error
     )
+
+    /** Downloads a captcha picture so the screen can draw it inline. */
+    private suspend fun loadCaptchaImage(url: String?): ByteArray? {
+        if (url.isNullOrBlank()) return null
+
+        return vkHttpBytes(url)
+    }
 
     private fun captchaChallenge(
         pending: PendingSignIn,

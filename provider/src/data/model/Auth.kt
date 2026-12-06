@@ -30,6 +30,14 @@ data class AuthChallenge(
      */
     val captchaUrl: String? = null,
     /**
+     * Picture of an image captcha, already fetched by the provider.
+     *
+     * A captcha picture is usually bound to the sign-in session that asked for
+     * it, so opening its link in a browser gets a refusal instead of the image.
+     * The provider downloads it and the screen renders it as it is.
+     */
+    val captchaImage: ByteArray? = null,
+    /**
      * Authorization page of a browser-based OAuth login. The screen embeds it
      * and watches for [oauthRedirectUri] instead of handing it to an external
      * browser, so the callback needs no custom scheme registration.
@@ -74,6 +82,13 @@ sealed interface AuthAction {
 
     /** Fetches a fresh [AuthChallenge.captchaUrl] after the previous one failed. */
     data object RefreshCaptcha : AuthAction
+
+    /**
+     * Reopens the step before this one, such as returning from the code to the
+     * phone number. The provider drops whatever the abandoned step held, so the
+     * earlier step is submitted cleanly.
+     */
+    data object Back : AuthAction
 
     data class OpenUrl(val url: String) : AuthAction
 

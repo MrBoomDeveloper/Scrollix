@@ -281,6 +281,29 @@ internal class DialogScreenViewModel(
 
     /** Message whose full-screen context overlay is open, and its bubble bounds. */
     var actionMenuMessage by mutableStateOf<ChatMessage?>(null)
+
+    /** The message the reader just jumped to; its row flashes once. */
+    var flashedMessageId by mutableStateOf<Long?>(null)
+        private set
+
+    /** Raised on every flash, so jumping to the same message flashes again. */
+    var flashToken by mutableStateOf(0)
+        private set
+
+    fun flashMessage(messageId: Long) {
+        flashedMessageId = messageId
+        flashToken++
+    }
+
+    /**
+     * Ends a flash. A row that was never composed while the highlight was
+     * pending must not light up when it is scrolled into view later.
+     */
+    fun clearFlash(messageId: Long) {
+        if (flashedMessageId == messageId) {
+            flashedMessageId = null
+        }
+    }
     var actionMenuAnchor by mutableStateOf<Rect?>(null)
 
     /** Message whose report flow is open. */

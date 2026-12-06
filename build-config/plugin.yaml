@@ -2,6 +2,8 @@ tasks:
   generate:
     action: !com.mrboomdev.scrollix.buildconfig.generateBuildConfig
       propertiesFile: ${project.rootDir}/local.properties
+      appPropertiesFile: ${project.rootDir}/app.properties
+      androidModuleFile: ${project.rootDir}/androidApp/module.yaml
       generatedSourceDir: ${taskOutputDir}
 
 generated:

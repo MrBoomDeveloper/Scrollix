@@ -1,6 +1,7 @@
 package com.mrboomdev.scrollix.features.login
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
@@ -48,8 +49,15 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
 
     private var cooldownJob: Job? = null
 
+    /** Challenge ids in the order they were shown, so back can undo one. */
+    private val steps = mutableStateListOf<String>()
+
     val hasSession: Boolean
         get() = session != null
+
+    /** True while the form has a step behind the current one. */
+    val canGoBack: Boolean
+        get() = steps.size > 1
 
     /**
      * Telegram blocks repeated code requests for a while, so the cooldown comes
@@ -137,6 +145,24 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         }
     }
 
+    /**
+     * Back of the screen: one step inside the form, and only from its first
+     * step out of the sign-in. Leaving from the code step used to cancel the
+     * whole account, which threw away a typed phone number.
+     */
+    fun handleBack(onExit: () -> Unit) {
+        val active = session
+
+        if (active == null || !canGoBack) {
+            onExit()
+            return
+        }
+
+        viewModelScope.launch {
+            active.performAuthAction(AuthAction.Back)
+        }
+    }
+
     fun reportCaptchaError(message: String) {
         captchaError = message
     }
@@ -152,12 +178,31 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         challenge = next
 
         if (isNewChallenge) {
+            trackStep(next)
             values = next?.fields?.associate { field -> field.id to field.value.orEmpty() }
                 ?: emptyMap()
             pendingAction = null
             captchaError = null
             startCooldown(next)
         }
+    }
+
+    /**
+     * Remembers which step is shown.
+     *
+     * A step that is already the one before the current one is the answer to
+     * [AuthAction.Back], so the history is unwound instead of growing again.
+     */
+    private fun trackStep(challenge: AuthChallenge?) {
+        val id = challenge?.id ?: return
+        if (steps.lastOrNull() == id) return
+
+        if (steps.size >= 2 && steps[steps.size - 2] == id) {
+            steps.removeAt(steps.lastIndex)
+            return
+        }
+
+        steps += id
     }
 
     private fun startCooldown(challenge: AuthChallenge?) {

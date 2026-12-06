@@ -230,7 +230,14 @@ fun App() {
         if (!initialDialogsReady) return@LaunchedEffect
         if (settings.onboardingCompleted) return@LaunchedEffect
         if (accountState.accounts.isNotEmpty()) return@LaunchedEffect
-        if (currentRoute is Route.Login || currentRoute is Route.Onboarding) {
+        // Everything the first run itself pushes counts as being in it: the
+        // greeting must not stack behind the provider list.
+        if (
+            currentRoute is Route.Login ||
+            currentRoute is Route.Onboarding ||
+            currentRoute is Route.AddAccount ||
+            currentRoute is Route.Welcome
+        ) {
             return@LaunchedEffect
         }
 
@@ -401,6 +408,17 @@ fun App() {
                 }
 
                 backStack.removeLastOrNull()
+            }
+
+            // Leaving the welcome card through Back finishes the first run,
+            // exactly like its Finish button.
+            backStack.lastOrNull() is Route.Welcome -> {
+                AppSettingsStore.update { settings ->
+                    settings.copy(onboardingCompleted = true)
+                }
+
+                backStack.clear()
+                backStack.add(Route.Home)
             }
 
             backStack.size > 1 -> backStack.removeAt(backStack.lastIndex)

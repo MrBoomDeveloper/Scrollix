@@ -256,7 +256,10 @@ internal fun ProfileScreenActions(
             )
         }
 
+        // A direct chat without a phone number has nothing to dial, so the
+        // call button is not offered for it.
         if (dialog?.kind == DialogKind.Direct &&
+            phoneNumber?.isNotBlank() == true &&
             getPlatform().name.startsWith("Android")
         ) {
             OutlinedButton(
