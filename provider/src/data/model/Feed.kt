@@ -129,7 +129,11 @@ data class FeedComment(
     val depth: Int = 0,
     val isDeleted: Boolean = false,
     /** True when the comment was written by the post's author. */
-    val isOp: Boolean = false
+    val isOp: Boolean = false,
+    /** The reader's own vote: 1 up, -1 down, 0 none. */
+    val userVote: Int = 0,
+    /** True when the reader saved (bookmarked) the comment. */
+    val isSaved: Boolean = false
 )
 
 /**

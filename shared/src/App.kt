@@ -33,7 +33,6 @@ import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
 import com.mrboomdev.scrollix.data.provider.TelegramLinkTarget
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.dialog.bots.WebAppLinkDialog
-import com.mrboomdev.scrollix.features.explore.FeedMediaViewerOverlay
 import com.mrboomdev.scrollix.features.home.adjacentDialogEntry
 import com.mrboomdev.scrollix.features.home.firstUnreadEntry
 import com.mrboomdev.scrollix.features.share.ShareTargetOverlay
@@ -787,9 +786,8 @@ fun App() {
 					}
 				}
 
-				MediaViewerOverlay()
-
-				FeedMediaViewerOverlay()
+				// One viewer for chat media, Explore media and profile avatars.
+				FullscreenMediaViewerHost()
 
 				ShareTargetOverlay()
 

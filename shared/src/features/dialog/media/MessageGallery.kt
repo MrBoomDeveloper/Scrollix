@@ -124,10 +124,18 @@ private fun GalleryTile(
     modifier: Modifier,
     onClick: () -> Unit
 ) {
-    var loaded by remember(media.previewFileId, media.minithumbnail, media.fileId, session) {
+    // A minithumbnail is a fresh byte array on every mapping of the message, and
+    // byte arrays compare by identity: keying on it reset the state whenever the
+    // window was rebuilt and made every picture flash blurred again. The content
+    // hash identifies the thumbnail without depending on the instance.
+    val thumbnailKey = media.minithumbnail?.let { bytes ->
+        bytes.size to bytes.contentHashCode()
+    }
+
+    var loaded by remember(media.previewFileId, thumbnailKey, media.fileId, session) {
         mutableStateOf(false)
     }
-    var failed by remember(media.previewFileId, media.minithumbnail, media.fileId, session) {
+    var failed by remember(media.previewFileId, thumbnailKey, media.fileId, session) {
         mutableStateOf(false)
     }
     var revealed by remember(media.fileId, media.fileUniqueId) {

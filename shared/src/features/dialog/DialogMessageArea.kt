@@ -253,6 +253,35 @@ internal fun ColumnScope.DialogMessageArea(
                     // by the pass that follows the gesture.
                     val isScrolling = listState.isScrollInProgress
 
+                    // The keyboard (and the strip of its own actions) takes
+                    // its room from the viewport, not from the scroll offset.
+                    // A reader resting on the newest message has to stay on
+                    // it; without this the last rows kept their coordinates
+                    // and disappeared under the keys until a manual flick.
+                    LaunchedEffect(listState) {
+                        var previousHeight = 0
+                        var wasAtBottom = false
+
+                        snapshotFlow { listState.layoutInfo.viewportSize.height }
+                            .distinctUntilChanged()
+                            .collect { height ->
+                                val shrank = previousHeight != 0 && height < previousHeight
+
+                                if (DialogViewportRules.shouldFollowViewportShrink(
+                                        shrank = shrank,
+                                        wasAtBottom = wasAtBottom,
+                                        scrolling = listState.isScrollInProgress
+                                    )
+                                ) {
+                                    messageListState.requestBottomPin()
+                                }
+
+                                previousHeight = height
+                                wasAtBottom = listState.layoutInfo.visibleItemsInfo
+                                    .isNotEmpty() && !listState.canScrollForward
+                            }
+                    }
+
                     SideEffect {
                         // The search list is a different list with different
                         // rows; the history's bottom says nothing about it.

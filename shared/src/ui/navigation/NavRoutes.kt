@@ -17,6 +17,13 @@ sealed interface Route: NavKey {
     @Serializable
     data class FeedComments(val accountId: String, val postId: String) : Route
 
+    /** The discussion of a channel post, shown like a feed post's comments. */
+    data class ChannelComments(
+        val accountId: String,
+        val providerDialogId: String,
+        val messageId: Long
+    ) : Route
+
     /**
      * Posts of one community, with its sort picker. [community] is the name
      * without the `r/` prefix, which is what the provider takes.

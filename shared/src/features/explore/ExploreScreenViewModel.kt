@@ -251,6 +251,11 @@ internal class ExploreScreenViewModel : ViewModel() {
         }
     }
 
+    /** Shares the post's link, or copies it on a platform without a share sheet. */
+    fun share(item: FeedItem) {
+        shareFeedPost(item, sessionOf(item)?.sharePostLink(item.id))
+    }
+
     /** Bookmarks the post, or removes it from the reader's saved list. */
     fun toggleSaved(item: FeedItem) {
         val session = sessionOf(item) ?: return

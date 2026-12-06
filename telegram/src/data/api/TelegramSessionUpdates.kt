@@ -7,6 +7,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.DialogFolder
 import com.mrboomdev.scrollix.data.model.UploadProgressStore
@@ -138,8 +139,16 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
 
         is UpdateFile -> {
             val file = update.file
-            val path = file.local.path
             val total = file.size
+
+            // A photo or a video is uploaded from a copy TDLib made itself, so
+            // its own path never matches the row in the review sheet. The file
+            // id recorded for the send points back at the picked path.
+            val trackedPath = pendingUploadMutex.withLock {
+                pendingUploadFileIds[file.id]
+            }
+
+            val path = trackedPath ?: file.local.path
 
             when {
                 // A download in flight has no local path yet. Reporting its
@@ -160,6 +169,17 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
                 // the upload is active, so the row drops the percentage here.
                 file.remote.isUploadingCompleted -> {
                     UploadProgressStore.clear(path)
+
+                    // The path TDLib made for itself never belongs to a row,
+                    // but it was reported on and has to be dropped too.
+                    if (path != file.local.path) {
+                        UploadProgressStore.clear(file.local.path)
+                    }
+
+                    if (trackedPath != null) {
+                        pendingUploadMutex.withLock { pendingUploadFileIds.remove(file.id) }
+                    }
+
                     downloadFractions.update { fractions -> fractions - file.id }
                 }
 

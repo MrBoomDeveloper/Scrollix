@@ -232,7 +232,8 @@ private fun ExploreFeed(
                 },
                 onOpenUser = { handle -> onOpenUser(item.accountId, handle) },
                 onVote = { direction -> viewModel.vote(item, direction) },
-                onBookmark = { viewModel.toggleSaved(item) }
+                onBookmark = { viewModel.toggleSaved(item) },
+                onShare = { viewModel.share(item) }
             )
 
             HorizontalDivider(

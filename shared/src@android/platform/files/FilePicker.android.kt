@@ -74,6 +74,8 @@ actual fun rememberFilePicker(
     }
 }
 
+private val UnsafeFileNameCharacters = Regex("[\\\\/:*?\"<>|\\u0000-\\u001f]")
+
 private suspend fun copyToCache(context: Context, uri: Uri): PickedFile? {
     return withContext(Dispatchers.IO) {
         runCatching {
@@ -90,15 +92,21 @@ private suspend fun copyToCache(context: Context, uri: Uri): PickedFile? {
             } ?: uri.lastPathSegment ?: "file"
 
             val mimeType = resolver.getType(uri)
-            val extension = name.substringAfterLast('.', "")
-                .takeIf { it.isNotBlank() }
-                ?.let { ".$it" }
-                .orEmpty()
 
-            val target = File(
-                context.cacheDir,
-                "scrollix-upload-${UUID.randomUUID()}$extension"
-            )
+            // TDLib takes a document's file name from the local path, so the
+            // cached copy keeps the picked name instead of a generated one;
+            // the chat used to show the random copy name. A directory per pick
+            // keeps two files with the same name apart.
+            val safeName = name
+                .replace(UnsafeFileNameCharacters, "_")
+                .take(120)
+                .trim()
+                .ifBlank { "file" }
+
+            val directory = File(context.cacheDir, "uploads/${UUID.randomUUID()}")
+            directory.mkdirs()
+
+            val target = File(directory, safeName)
 
             val input = resolver.openInputStream(uri) ?: return@runCatching null
             input.use { source ->

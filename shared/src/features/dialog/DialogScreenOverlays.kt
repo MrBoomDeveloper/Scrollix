@@ -63,6 +63,8 @@ internal fun DialogChatOverlays(
     isMobileLayout: Boolean,
     mediaRecorder: MediaRecordingController,
     filePicker: FilePicker,
+    /** Channel discussions open on the comments screen instead of a modal. */
+    onOpenComments: (messageId: Long) -> Unit = {},
     onSend: () -> Unit
 ) = with(ui) {
     var forwardTopicQueue by remember { mutableStateOf<List<Dialog>>(emptyList()) }
@@ -441,8 +443,20 @@ internal fun DialogChatOverlays(
     }
 
     threadRoot?.let { root ->
-        session?.let { currentSession ->
-            MessageThreadDialog(
+        val currentSession = session
+
+        when {
+            currentSession == null -> Unit
+
+            // A channel post's discussion is a screen, not a modal: it reuses
+            // the post comments layout and offers reactions there.
+            dialog?.kind == com.mrboomdev.scrollix.data.model.DialogKind.Channel ->
+                LaunchedEffect(root.messageId) {
+                threadRoot = null
+                onOpenComments(root.messageId)
+            }
+
+            else -> MessageThreadDialog(
                 rootMessage = root,
                 session = currentSession,
                 onDismiss = { threadRoot = null }

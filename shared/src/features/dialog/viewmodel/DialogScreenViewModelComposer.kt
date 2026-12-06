@@ -515,10 +515,15 @@ internal fun DialogScreenViewModel.startRecording(recorder: MediaRecordingContro
         if (!recordingActive) {
             isRecording = false
             DialogRecordingState.setRecording(false)
+
+            // The recorder only reports success, so a refused permission and a
+            // camera the device could not open look the same from here. Both
+            // have to be said out loud: the recording bar used to vanish
+            // without a word.
             recordingError = if (recordingKind == MediaRecordingKind.VideoNote) {
-                "Microphone or camera permission is required"
+                "Could not start the video message. Check the microphone and camera access."
             } else {
-                "Microphone permission is required"
+                "Could not start recording. Check the microphone access."
             }
             return@launch
         }
@@ -551,6 +556,11 @@ internal fun DialogScreenViewModel.stopRecording() {
     recordingElapsedMs = 0L
     recordingWaveform = emptyList()
     DialogRecordingState.setRecording(false)
+}
+
+/** Clears a recorder error the reader has already seen. */
+internal fun DialogScreenViewModel.dismissRecordingError() {
+    recordingError = null
 }
 
 internal fun DialogScreenViewModel.cancelRecording() {

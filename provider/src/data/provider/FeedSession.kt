@@ -82,6 +82,30 @@ interface FeedSession {
         com.mrboomdev.scrollix.data.model.FeedCommentPage()
     )
 
+    /** Casts the reader's vote on one comment of [postId]. */
+    suspend fun voteComment(
+        postId: String,
+        commentId: String,
+        vote: FeedVote
+    ): Result<Unit> = Result.failure(
+        SessionException(SessionErrorCode.Unsupported, "Voting on comments is not supported")
+    )
+
+    /** Saves or unsaves one comment of [postId] in the reader's own list. */
+    suspend fun setCommentSaved(
+        postId: String,
+        commentId: String,
+        saved: Boolean
+    ): Result<Unit> = Result.failure(
+        SessionException(SessionErrorCode.Unsupported, "Saving comments is not supported")
+    )
+
+    /**
+     * The public link of a post, used by the Share action. Null when the
+     * provider addresses posts only inside the app.
+     */
+    fun sharePostLink(postId: String): String? = null
+
     /** Casts the reader's vote on a post of this feed. */
     suspend fun votePost(postId: String, vote: FeedVote): Result<Unit> = Result.failure(
         SessionException(SessionErrorCode.Unsupported, "Voting is not supported")

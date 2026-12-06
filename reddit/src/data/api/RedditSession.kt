@@ -813,6 +813,9 @@ class RedditSession(
         Result.failure(exception.asSessionException())
     }
 
+    override fun sharePostLink(postId: String): String =
+        "https://www.reddit.com/comments/${postId.removePrefix("t3_")}"
+
     override suspend fun votePost(postId: String, vote: FeedVote): Result<Unit> =
         feedPostAction(
             path = "api/vote",
@@ -827,6 +830,27 @@ class RedditSession(
             path = if (saved) "api/save" else "api/unsave",
             form = mapOf("id" to redditFullname(postId))
         )
+
+    override suspend fun voteComment(
+        postId: String,
+        commentId: String,
+        vote: FeedVote
+    ): Result<Unit> = feedPostAction(
+        path = "api/vote",
+        form = mapOf(
+            "id" to redditCommentFullname(commentId),
+            "dir" to vote.direction.toString()
+        )
+    )
+
+    override suspend fun setCommentSaved(
+        postId: String,
+        commentId: String,
+        saved: Boolean
+    ): Result<Unit> = feedPostAction(
+        path = if (saved) "api/save" else "api/unsave",
+        form = mapOf("id" to redditCommentFullname(commentId))
+    )
 
     /** Voting and saving are tied to a reader, not to the anonymous token. */
     private suspend fun feedPostAction(

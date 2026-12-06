@@ -7,6 +7,8 @@ import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.fetchUrlBytes
 import com.mrboomdev.scrollix.ui.components.BytesImage
+import com.mrboomdev.scrollix.ui.components.FullscreenMediaEntry
+import com.mrboomdev.scrollix.ui.components.FullscreenMediaViewer
 import com.mrboomdev.scrollix.ui.components.MediaImage
 import com.mrboomdev.scrollix.ui.icons.close_icon
 
@@ -136,6 +138,38 @@ fun ProfileAvatarGalleryDialog(
         }
     }
 
+    // The photo opens in the app's one fullscreen viewer, where it can be
+    // zoomed and paged through the rest of the gallery.
+    fun openViewer() {
+        val entries = if (photos.isNotEmpty()) {
+            photos.map { photo -> photo.profilePhotoEntry(session) }
+        } else {
+            fallbackBytes?.let { bytes ->
+                listOf(
+                    FullscreenMediaEntry(
+                        content = { modifier, _ ->
+                            BytesImage(
+                                bytes = bytes,
+                                contentDescription = "Profile photo",
+                                modifier = modifier,
+                                contentScale = ContentScale.Fit
+                            )
+                        },
+                        saveBytes = { bytes },
+                        saveName = "profile-photo.jpg"
+                    )
+                )
+            }.orEmpty()
+        }
+
+        if (entries.isNotEmpty()) {
+            FullscreenMediaViewer.show(
+                entries = entries,
+                index = selectedIndex.coerceIn(0, entries.lastIndex)
+            )
+        }
+    }
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
@@ -170,7 +204,11 @@ fun ProfileAvatarGalleryDialog(
                         .weight(1f)
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(16.dp))
-                        .background(MaterialTheme.colorScheme.surfaceContainer),
+                        .background(MaterialTheme.colorScheme.surfaceContainer)
+                        .clickable(
+                            onClickLabel = "Open photo",
+                            onClick = ::openViewer
+                        ),
                     contentAlignment = Alignment.Center
                 ) {
                     val photo = photos.getOrNull(selectedIndex)
@@ -262,6 +300,53 @@ fun ProfileAvatarGalleryDialog(
             }
         }
     }
+}
+
+/** One profile photo as a page of the shared fullscreen viewer. */
+private fun MessageMedia.profilePhotoEntry(
+    session: AccountSession?
+): FullscreenMediaEntry {
+    val uniqueId = fileUniqueId ?: previewUniqueId
+
+    return FullscreenMediaEntry(
+        content = { modifier, _ ->
+            MediaImage(
+                session = session,
+                fileId = fileId,
+                uniqueId = uniqueId,
+                contentDescription = null,
+                modifier = modifier,
+                contentScale = ContentScale.Fit
+            )
+        },
+        thumbnail = { modifier ->
+            Box(modifier) {
+                minithumbnail?.let { bytes ->
+                    BytesImage(
+                        bytes = bytes,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                if (previewFileId != null || previewUniqueId != null) {
+                    MediaImage(
+                        session = session,
+                        fileId = previewFileId ?: fileId,
+                        uniqueId = previewUniqueId ?: uniqueId,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+        },
+        saveBytes = fileId?.let { id ->
+            suspend { session?.loadMediaBytes(fileId = id, uniqueId = uniqueId) }
+        },
+        saveName = "profile-photo.jpg"
+    )
 }
 
 private suspend fun saveProfilePhoto(fileName: String, bytes: ByteArray): String {

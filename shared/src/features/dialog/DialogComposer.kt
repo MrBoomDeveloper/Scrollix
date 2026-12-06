@@ -26,6 +26,7 @@ import com.mrboomdev.scrollix.features.dialog.viewmodel.beginRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposerFormatting
+import com.mrboomdev.scrollix.features.dialog.viewmodel.dismissRecordingError
 import com.mrboomdev.scrollix.features.dialog.viewmodel.insertIntoComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.redoComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.stopRecording
@@ -40,7 +41,6 @@ import com.mrboomdev.scrollix.platform.files.readClipboardImages
 import com.mrboomdev.scrollix.platform.media.MediaRecordingController
 import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
 import com.mrboomdev.scrollix.platform.media.RecordedMedia
-import com.mrboomdev.scrollix.platform.media.VideoNotePreview
 import com.mrboomdev.scrollix.ui.components.EmojiPicker
 import com.mrboomdev.scrollix.ui.components.rememberPickerHeight
 import com.mrboomdev.scrollix.ui.icons.send_icon
@@ -537,6 +537,29 @@ internal fun BoxScope.DialogComposer(
                     )
                 }
 
+                // A recorder that refused to start says so instead of
+                // vanishing: the bar used to disappear without a word.
+                recordingError?.let { message ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            modifier = Modifier.weight(1f),
+                            text = message,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+
+                        TextButton(onClick = { dismissRecordingError() }) {
+                            Text("Dismiss")
+                        }
+                    }
+                }
+
                 ComposerInputRow(
                     input = input,
                     inputSelection = inputSelection,
@@ -549,6 +572,7 @@ internal fun BoxScope.DialogComposer(
                     showAttachmentMenu = showAttachmentMenu,
                     showEmojiPicker = showEmojiPicker,
                     videoMessageMode = videoMessageMode,
+                    supportsVideoMessages = mediaRecorder.supportsVideo,
                     isRecording = isRecording,
                     emojiButtonInteraction = emojiButtonInteraction,
                     onAttachmentMenuChange = { expanded ->
@@ -628,8 +652,10 @@ internal fun BoxScope.DialogComposer(
                 }
                 }
 
+                // A circle video message takes over the whole screen while it
+                // is recorded; only a voice note keeps this slim bar.
                 AnimatedVisibility(
-                    visible = isRecording,
+                    visible = isRecording && recordingKind == MediaRecordingKind.Voice,
                     enter = fadeIn() + expandVertically(),
                     exit = fadeOut() + shrinkVertically()
                 ) {
@@ -641,17 +667,6 @@ internal fun BoxScope.DialogComposer(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         val seconds = recordingElapsedMs / 1000L
-
-                        if (recordingKind == MediaRecordingKind.VideoNote) {
-                            // Live circle preview of what the note captures.
-                            VideoNotePreview(
-                                controller = mediaRecorder,
-                                modifier = Modifier
-                                    .size(96.dp)
-                                    .clip(CircleShape)
-                                    .background(Color.Black)
-                            )
-                        }
 
                         Text(
                             text = "${seconds / 60}:${(seconds % 60).toString().padStart(2, '0')}",

@@ -1,51 +1,27 @@
 package com.mrboomdev.scrollix.ui.components
 
 import com.mrboomdev.scrollix.data.model.MessageMedia
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.provider.MediaSession
-import com.mrboomdev.scrollix.platform.PlatformBackHandler
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 
-data class MediaViewerRequest(
-    val media: MessageMedia,
-    val session: MediaSession?,
-    val isVideo: Boolean,
-    /** Caption of the message the media belongs to; empty when it has none. */
-    val caption: String = ""
-)
-
-data class MediaGalleryRequest(
-    val media: List<MessageMedia>,
-    val initialIndex: Int,
-    val session: MediaSession?,
-    /** Caption of the album's message, shown over every attachment. */
-    val caption: String = ""
-)
-
+/**
+ * The chat's way into the fullscreen viewer: a message photo, one video, or a
+ * whole album. Everything it shows is rendered by
+ * [com.mrboomdev.scrollix.ui.components.FullscreenMediaViewer], so a chat photo
+ * pages and zooms exactly like a feed picture or a profile avatar.
+ */
 object MediaViewer {
-    private val _request = MutableStateFlow<MediaViewerRequest?>(null)
-    val request: StateFlow<MediaViewerRequest?> = _request.asStateFlow()
-
-    private val _gallery = MutableStateFlow<MediaGalleryRequest?>(null)
-    val gallery: StateFlow<MediaGalleryRequest?> = _gallery.asStateFlow()
-
     fun showImage(
         media: MessageMedia,
         session: MediaSession?,
         caption: String = ""
     ) {
-        _gallery.value = null
-        _request.value = MediaViewerRequest(
-            media = media,
-            session = session,
-            isVideo = false,
-            caption = caption
-        )
+        show(listOf(media), 0, session, caption)
     }
 
     fun showVideo(
@@ -53,13 +29,7 @@ object MediaViewer {
         session: MediaSession?,
         caption: String = ""
     ) {
-        _gallery.value = null
-        _request.value = MediaViewerRequest(
-            media = media,
-            session = session,
-            isVideo = true,
-            caption = caption
-        )
+        show(listOf(media), 0, session, caption)
     }
 
     fun showGallery(
@@ -68,64 +38,91 @@ object MediaViewer {
         session: MediaSession?,
         caption: String = ""
     ) {
-        if (media.isEmpty()) return
-
-        _request.value = null
-        _gallery.value = MediaGalleryRequest(
-            media = media,
-            initialIndex = initialIndex.coerceIn(0, media.lastIndex),
-            session = session,
-            caption = caption
-        )
+        show(media, initialIndex, session, caption)
     }
 
-    fun close() {
-        _request.value = null
-        _gallery.value = null
-    }
+    fun close() = FullscreenMediaViewer.close()
 
     val isShowing: Boolean
-        get() = _request.value != null || _gallery.value != null
-}
+        get() = FullscreenMediaViewer.isShowing
 
-@Composable
-fun MediaViewerOverlay() {
-    val galleryRequest by MediaViewer.gallery.collectAsState()
-    val request by MediaViewer.request.collectAsState()
-    val currentGallery = galleryRequest
-    val current = request
-
-    // The viewer is an overlay, not a route: back closes it and must not pop
-    // the chat behind it.
-    PlatformBackHandler(enabled = MediaViewer.isShowing, onBack = MediaViewer::close)
-
-    if (currentGallery != null) {
-        FullscreenGalleryViewer(
-            media = currentGallery.media,
-            initialIndex = currentGallery.initialIndex,
-            session = currentGallery.session,
-            caption = currentGallery.caption,
-            onClose = MediaViewer::close
-        )
-
-        return
-    }
-
-    val currentRequest = current ?: return
-
-    if (currentRequest.isVideo) {
-        FullscreenVideoViewer(
-            media = currentRequest.media,
-            session = currentRequest.session,
-            caption = currentRequest.caption,
-            onClose = MediaViewer::close
-        )
-    } else {
-        FullscreenImageViewer(
-            media = currentRequest.media,
-            session = currentRequest.session,
-            caption = currentRequest.caption,
-            onClose = MediaViewer::close
+    private fun show(
+        media: List<MessageMedia>,
+        index: Int,
+        session: MediaSession?,
+        caption: String
+    ) {
+        FullscreenMediaViewer.show(
+            entries = media.map { item -> item.fullscreenEntry(session, caption) },
+            index = index
         )
     }
 }
+
+private fun MessageMedia.fullscreenEntry(
+    session: MediaSession?,
+    caption: String
+): FullscreenMediaEntry {
+    val imageFileId = fileId ?: previewFileId
+    val imageUniqueId = fileUniqueId ?: previewUniqueId
+
+    return FullscreenMediaEntry(
+        isVideo = isVideoMedia,
+        caption = caption,
+        content = { modifier, active ->
+            if (isVideoMedia) {
+                VideoPlayer(
+                    media = this,
+                    session = session,
+                    modifier = modifier,
+                    isActive = active
+                )
+            } else {
+                MediaImage(
+                    session = session,
+                    fileId = imageFileId,
+                    uniqueId = imageUniqueId,
+                    contentDescription = null,
+                    modifier = modifier,
+                    contentScale = ContentScale.Fit
+                )
+            }
+        },
+        thumbnail = { modifier ->
+            Box(modifier) {
+                // The mini preview stays underneath, so a tile that has not
+                // loaded yet still shows what it holds.
+                minithumbnail?.let { bytes ->
+                    BytesImage(
+                        bytes = bytes,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+
+                if (previewFileId != null || previewUniqueId != null) {
+                    MediaImage(
+                        session = session,
+                        fileId = previewFileId ?: fileId,
+                        uniqueId = previewUniqueId ?: imageUniqueId,
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize(),
+                        contentScale = ContentScale.Crop
+                    )
+                }
+            }
+        },
+        saveBytes = imageFileId?.let { file ->
+            suspend {
+                session?.loadMediaBytes(fileId = file, uniqueId = imageUniqueId)
+            }
+        },
+        saveName = savedMediaFileName(this)
+    )
+}
+
+private val MessageMedia.isVideoMedia: Boolean
+    get() = kind == MessageMediaKind.Video ||
+        kind == MessageMediaKind.Animation ||
+        kind == MessageMediaKind.VideoNote

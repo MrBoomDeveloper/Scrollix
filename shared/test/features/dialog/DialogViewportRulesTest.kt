@@ -139,6 +139,45 @@ class DialogViewportRulesTest {
     }
 
     @Test
+    fun `a shrinking viewport keeps a reader at the newest message`() {
+        assertTrue(
+            DialogViewportRules.shouldFollowViewportShrink(
+                shrank = true,
+                wasAtBottom = true,
+                scrolling = false
+            )
+        )
+
+        // A growing viewport needs no correction: the rows below simply come
+        // back into sight.
+        assertFalse(
+            DialogViewportRules.shouldFollowViewportShrink(
+                shrank = false,
+                wasAtBottom = true,
+                scrolling = false
+            )
+        )
+
+        // Someone reading older history keeps the rows under the finger, and
+        // the keyboard opening must not drag them away.
+        assertFalse(
+            DialogViewportRules.shouldFollowViewportShrink(
+                shrank = true,
+                wasAtBottom = false,
+                scrolling = false
+            )
+        )
+
+        assertFalse(
+            DialogViewportRules.shouldFollowViewportShrink(
+                shrank = true,
+                wasAtBottom = true,
+                scrolling = true
+            )
+        )
+    }
+
+    @Test
     fun `a requested landing ignores the resting state but still needs rows`() {
         assertTrue(
             DialogViewportRules.shouldPinNewest(

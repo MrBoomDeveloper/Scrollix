@@ -338,7 +338,13 @@ internal fun collectRedditListingComments(
             createdAt = (data.long("created_utc") ?: 0L) * 1_000L,
             depth = (data.int("depth") ?: 0).coerceIn(0, 8),
             isDeleted = deleted || (data.bool("removed") ?: false),
-            isOp = data.bool("is_submitter") ?: false
+            isOp = data.bool("is_submitter") ?: false,
+            userVote = when (data.bool("likes")) {
+                true -> 1
+                false -> -1
+                null -> 0
+            },
+            isSaved = data.bool("saved") ?: false
         )
 
         collectRedditListingComments(

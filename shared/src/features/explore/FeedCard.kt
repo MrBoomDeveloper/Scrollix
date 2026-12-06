@@ -25,6 +25,7 @@ internal fun FeedCard(
     onOpenUser: (String) -> Unit,
     onVote: (Int) -> Unit,
     onBookmark: () -> Unit,
+    onShare: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     FeedPost(
@@ -70,6 +71,6 @@ internal fun FeedCard(
         onDislike = { onVote(-1) },
         onComments = onOpen,
         onBookmark = onBookmark,
-        onShare = null
+        onShare = onShare
     )
 }

@@ -97,6 +97,22 @@ internal object DialogViewportRules {
         scrolling: Boolean
     ): Boolean = requested && hasRows && hasNewestRow && !scrolling
 
+    /**
+     * The keyboard (and the strip of its own actions) takes its height from the
+     * viewport. A reader resting on the newest message must stay on it: the
+     * list keeps its scroll offset while the viewport shrinks, so the last rows
+     * slide under the keys and only a manual flick brings them back.
+     *
+     * [wasAtBottom] is the state of the frame *before* the change, because by
+     * the time the input method has grown the list already reports that it can
+     * scroll forward.
+     */
+    fun shouldFollowViewportShrink(
+        shrank: Boolean,
+        wasAtBottom: Boolean,
+        scrolling: Boolean
+    ): Boolean = shrank && wasAtBottom && !scrolling
+
     /** The gap fill starts within one screen of the boundary. */
     fun shouldPrefetchGap(lastVisibleIndex: Int, gapIndex: Int): Boolean =
         gapIndex >= 0 && lastVisibleIndex >= gapIndex - GapPrefetchRows

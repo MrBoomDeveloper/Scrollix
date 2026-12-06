@@ -2,7 +2,9 @@ package com.mrboomdev.scrollix.platform
 
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Surface
@@ -22,8 +24,13 @@ import androidx.compose.ui.platform.LocalTextToolbar
 import androidx.compose.ui.platform.TextToolbar
 import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
+import androidx.compose.ui.window.PopupProperties
 import kotlin.math.roundToInt
 
 /**
@@ -97,14 +104,31 @@ private fun SelectionMenuPopup(
     onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
-    val gap = with(density) { 48.dp.toPx() }
-    val anchorWidth = with(density) { 240.dp.toPx() }
+    val gap = with(density) { 8.dp.toPx() }
+
+    // The keyboard covers the bottom of the window, and the menu must stay out
+    // of it: a selection near the composer used to leave the menu behind the
+    // keys, where its actions were unreachable.
+    val imeBottom = WindowInsets.ime
+        .getBottom(density)
+        .takeIf { it > 0 }
+        ?: 0
+
+    val positionProvider = remember(menu.rect, gap, imeBottom) {
+        SelectionMenuPosition(
+            selection = menu.rect,
+            gap = gap.roundToInt(),
+            imeBottom = imeBottom
+        )
+    }
 
     Popup(
-        offset = IntOffset(
-            // Center the menu over the selection, keeping it on screen.
-            x = (menu.rect.center.x - anchorWidth / 2f).roundToInt().coerceAtLeast(0),
-            y = (menu.rect.top - gap).roundToInt().coerceAtLeast(0)
+        popupPositionProvider = positionProvider,
+        properties = PopupProperties(
+            focusable = false,
+            // The menu is placed by the selection, which can hang over the
+            // edge of the window; clipping it there would cut its buttons.
+            clippingEnabled = false
         ),
         onDismissRequest = onDismiss
     ) {
@@ -120,6 +144,42 @@ private fun SelectionMenuPopup(
                 )
             }
         }
+    }
+}
+
+/**
+ * Places the menu right over the selection: above it when there is room,
+ * below it otherwise, and never inside the keyboard or off screen.
+ */
+private class SelectionMenuPosition(
+    private val selection: Rect,
+    private val gap: Int,
+    private val imeBottom: Int
+) : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val visibleBottom = (windowSize.height - imeBottom).coerceAtLeast(0)
+
+        val x = (selection.center.x - popupContentSize.width / 2f)
+            .roundToInt()
+            .coerceIn(0, (windowSize.width - popupContentSize.width).coerceAtLeast(0))
+
+        val above = (selection.top - gap - popupContentSize.height).roundToInt()
+        val below = (selection.bottom + gap).roundToInt()
+
+        val y = if (above >= 0) above else below
+
+        return IntOffset(
+            x = x,
+            y = y.coerceIn(
+                minimumValue = 0,
+                maximumValue = (visibleBottom - popupContentSize.height).coerceAtLeast(0)
+            )
+        )
     }
 }
 

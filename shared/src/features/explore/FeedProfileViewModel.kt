@@ -113,6 +113,10 @@ internal class FeedProfileViewModel(
         }
     }
 
+    fun share(item: FeedItem) {
+        shareFeedPost(item, session?.sharePostLink(item.id))
+    }
+
     fun toggleSaved(item: FeedItem) {
         val current = session ?: return
         val nextSaved = !item.isSaved

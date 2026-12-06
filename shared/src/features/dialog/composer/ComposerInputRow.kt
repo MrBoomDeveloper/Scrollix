@@ -113,6 +113,8 @@ fun ComposerInputRow(
     showAttachmentMenu: Boolean,
     showEmojiPicker: Boolean,
     videoMessageMode: Boolean,
+    /** Whether this platform can record a circle video message at all. */
+    supportsVideoMessages: Boolean = true,
     isRecording: Boolean,
     emojiButtonInteraction: MutableInteractionSource,
     onAttachmentMenuChange: (Boolean) -> Unit,
@@ -499,7 +501,10 @@ fun ComposerInputRow(
                                         recordInteraction.emit(PressInteraction.Release(press))
                                     }
 
-                                    if (!isRecording) {
+                                    // A platform without video notes keeps
+                                    // the button on voice instead of switching
+                                    // to a mode that cannot record.
+                                    if (!isRecording && supportsVideoMessages) {
                                         onToggleVideoMessageMode()
                                     }
 
@@ -507,7 +512,7 @@ fun ComposerInputRow(
                                 }
 
                                 onBeginRecording(
-                                    if (videoMessageMode) {
+                                    if (videoMessageMode && supportsVideoMessages) {
                                         MediaRecordingKind.VideoNote
                                     } else {
                                         MediaRecordingKind.Voice
@@ -531,15 +536,17 @@ fun ComposerInputRow(
                 ) {
                     Icon(
                         tint = MaterialTheme.colorScheme.secondary,
-                        imageVector = if (videoMessageMode) {
+                        imageVector = if (videoMessageMode && supportsVideoMessages) {
                             videocam_icon
                         } else {
                             microphone_icon
                         },
-                        contentDescription = if (videoMessageMode) {
-                            "Tap to switch to voice messages, hold to record a video message"
-                        } else {
-                            "Tap to switch to video messages, hold to record a voice message"
+                        contentDescription = when {
+                            !supportsVideoMessages -> "Hold to record a voice message"
+                            videoMessageMode ->
+                                "Tap to switch to voice messages, hold to record a video message"
+                            else ->
+                                "Tap to switch to video messages, hold to record a voice message"
                         }
                     )
                 }

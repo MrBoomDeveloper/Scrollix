@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.features.chat.ChatManageScreen
 import com.mrboomdev.scrollix.features.chat.CreateChatScreen
 import com.mrboomdev.scrollix.features.accounts.AccountsScreen
 import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
+import com.mrboomdev.scrollix.features.dialog.ChannelCommentsScreen
 import com.mrboomdev.scrollix.features.dialog.DialogScreen
 import com.mrboomdev.scrollix.features.drafts.DraftsScreen
 import com.mrboomdev.scrollix.features.explore.ExploreScreen
@@ -176,6 +177,22 @@ internal fun rememberAppEntryProvider(
             )
         }
 
+        entry<Route.ChannelComments> { route ->
+            ChannelCommentsScreen(
+                accountId = route.accountId,
+                providerDialogId = route.providerDialogId,
+                messageId = route.messageId,
+                onBack = { backStack.removeLastOrNull() },
+                onOpenProfile = { userId ->
+                    backStack += Route.Profile(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId,
+                        userId = userId
+                    )
+                }
+            )
+        }
+
         entry<Route.FeedComments> { route ->
             FeedCommentsScreen(
                 accountId = route.accountId,
@@ -271,6 +288,13 @@ internal fun rememberAppEntryProvider(
                     )
                 },
                 onOpenHashtag = { hashtag -> backStack += Route.Search(hashtag) },
+                onOpenComments = { messageId ->
+                    backStack += Route.ChannelComments(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId,
+                        messageId = messageId
+                    )
+                },
                 onManageChat = {
                     backStack += Route.ChatManage(
                         accountId = route.accountId,

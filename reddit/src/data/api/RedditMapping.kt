@@ -44,6 +44,10 @@ internal fun redditLongToId36(id: Long): String =
 internal fun redditFullname(postId: String): String =
     if (postId.startsWith("t3_")) postId else "t3_$postId"
 
+/** Comment ids arrive as `t1_...` from listings and bare 36-char ids from GraphQL. */
+internal fun redditCommentFullname(commentId: String): String =
+    if (commentId.startsWith("t1_")) commentId else "t1_$commentId"
+
 /** Subreddit's channel dialog. Subreddits are this provider's channels. */
 internal fun mapRedditSubreddit(accountId: String, data: JsonObject): Dialog? {
     val name = data.string("display_name")

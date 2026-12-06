@@ -222,8 +222,24 @@ class TelegramSession(
      * waiting for that update.
      */
     internal val pendingSendWaiters = mutableMapOf<Long, CompletableDeferred<Result<Unit>>>()
+
+    /**
+     * Sends that finished before anyone started waiting. TDLib delivers a
+     * small album quickly enough that the outcome update can land between
+     * `sendMessage` and the waiter registration; the outcome has to survive
+     * that, or a delivered album is reported as failed.
+     */
+    internal val completedSendResults = mutableMapOf<Long, Result<Unit>>()
+
     /** Local paths of a file send, so Pause can delete its pending messages. */
     internal val pendingUploadMessages = mutableMapOf<String, MutableSet<PendingUploadMessage>>()
+
+    /**
+     * File ids of an upload mapped back to the picked path. A photo or a video
+     * is uploaded from a copy TDLib made itself, so its `UpdateFile` carries a
+     * path the review sheet has never seen.
+     */
+    internal val pendingUploadFileIds = mutableMapOf<Int, String>()
     internal val pendingUploadMutex = Mutex()
     internal val folderChatsMutex = Mutex()
     internal val loadedFolderChats = mutableSetOf<Int>()

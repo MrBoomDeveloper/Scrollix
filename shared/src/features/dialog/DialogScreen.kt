@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
+import com.mrboomdev.scrollix.features.dialog.composer.VideoNoteRecordingOverlay
 import com.mrboomdev.scrollix.features.dialog.message.MessageActionOverlayHost
 import com.mrboomdev.scrollix.features.dialog.search.DialogSearchBar
 import com.mrboomdev.scrollix.features.dialog.viewmodel.*
@@ -57,6 +58,8 @@ internal fun DialogScreen(
     onOpenHashtag: (String) -> Unit = {},
     /** Opens another chat of this account, e.g. the source of a forward. */
     onOpenDialog: (String) -> Unit = {},
+    /** Opens a channel post's discussion on the comments screen. */
+    onOpenComments: (messageId: Long) -> Unit = {},
     /** Opens the management screen of a group or channel. */
     onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
@@ -182,10 +185,19 @@ internal fun DialogScreen(
     }
 
     with(viewModel) {
+        // A circle video message owns the whole screen while it is recorded,
+        // exactly like the message menu does.
+        val isVideoNoteRecording =
+            isRecording && recordingKind == MediaRecordingKind.VideoNote
+
         // The chat falls out of focus while the overlay is open. The overlay is
         // a sibling of this column, so the selected bubble stays sharp.
         val actionBlur by animateDpAsState(
-            targetValue = if (actionMenuMessage != null) 24.dp else 0.dp,
+            targetValue = if (actionMenuMessage != null || isVideoNoteRecording) {
+                24.dp
+            } else {
+                0.dp
+            },
             animationSpec = tween(220),
             label = "messageActionBlur"
         )
@@ -385,6 +397,21 @@ internal fun DialogScreen(
             }
         }
 
+            if (isVideoNoteRecording) {
+                VideoNoteRecordingOverlay(
+                    controller = mediaRecorder,
+                    elapsedMs = recordingElapsedMs,
+                    waveform = recordingWaveform,
+                    isActive = recordingActive,
+                    isSending = isSendingRecording,
+                    onCancel = { cancelRecording() },
+                    onSend = {
+                        stopRecording()
+                        recordedMedia?.let { recorded -> sendRecordedMedia(recorded) }
+                    }
+                )
+            }
+
             MessageActionOverlayHost(
                 ui = viewModel,
                 message = actionMenuMessage,
@@ -401,6 +428,7 @@ internal fun DialogScreen(
             isMobileLayout = isMobileLayout,
             mediaRecorder = mediaRecorder,
             filePicker = filePicker,
+            onOpenComments = onOpenComments,
             onSend = { viewModel.sendMessage(keyboardController) }
         )
     }

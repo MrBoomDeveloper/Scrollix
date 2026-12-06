@@ -38,7 +38,13 @@ import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.LoadingContent
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
+import com.mrboomdev.scrollix.ui.icons.bookmark_icon
+import com.mrboomdev.scrollix.ui.icons.bookmark_icon_filled
 import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
+import com.mrboomdev.scrollix.ui.icons.dislike_icon
+import com.mrboomdev.scrollix.ui.icons.dislike_icon_filled
+import com.mrboomdev.scrollix.ui.icons.like_icon
+import com.mrboomdev.scrollix.ui.icons.like_icon_filled
 
 /** How far one reply level indents a comment. */
 private val CommentIndent = 14.dp
@@ -117,7 +123,10 @@ internal fun FeedCommentsScreen(
                     PostHeader(
                         post = thread.post,
                         onOpenCommunity = onOpenCommunity,
-                        onOpenUser = onOpenUser
+                        onOpenUser = onOpenUser,
+                        onVote = viewModel::votePost,
+                        onBookmark = viewModel::togglePostSaved,
+                        onShare = viewModel::sharePost
                     )
                 }
 
@@ -145,7 +154,9 @@ internal fun FeedCommentsScreen(
                     CommentRow(
                         comment = comment,
                         accountId = accountId,
-                        onOpenUser = onOpenUser
+                        onOpenUser = onOpenUser,
+                        onVote = viewModel::voteComment,
+                        onBookmark = viewModel::toggleCommentSaved
                     )
                 }
 
@@ -211,7 +222,10 @@ private fun MoreCommentsRow(
 private fun PostHeader(
     post: FeedItem,
     onOpenCommunity: (String, String) -> Unit,
-    onOpenUser: (String, String) -> Unit
+    onOpenUser: (String, String) -> Unit,
+    onVote: (Int) -> Unit,
+    onBookmark: () -> Unit,
+    onShare: () -> Unit
 ) {
     FeedPost(
         modifier = Modifier
@@ -245,17 +259,20 @@ private fun PostHeader(
         dislikesCount = null,
         votesCount = post.likesCount,
         commentsCount = post.commentsCount,
+        isUpvoted = post.userVote > 0,
+        isDownvoted = post.userVote < 0,
+        isSaved = post.isSaved,
         onOpenCommunity = post.communityId?.let { community ->
             { onOpenCommunity(post.accountId, community) }
         },
         onOpenAuthor = post.authorHandle?.let { handle ->
             { onOpenUser(post.accountId, handle) }
         },
-        onLike = null,
-        onDislike = null,
+        onLike = { onVote(1) },
+        onDislike = { onVote(-1) },
         onComments = null,
-        onBookmark = null,
-        onShare = null
+        onBookmark = onBookmark,
+        onShare = onShare
     )
 }
 
@@ -263,7 +280,9 @@ private fun PostHeader(
 private fun CommentRow(
     comment: FeedComment,
     accountId: String,
-    onOpenUser: (accountId: String, username: String) -> Unit
+    onOpenUser: (accountId: String, username: String) -> Unit,
+    onVote: (commentId: String, direction: Int) -> Unit,
+    onBookmark: (commentId: String) -> Unit
 ) {
     val handle = comment.authorName
         .removePrefix("u/")
@@ -354,6 +373,92 @@ private fun CommentRow(
                 },
                 text = comment.body.ifBlank { "[deleted]" }
             )
+
+            if (!comment.isDeleted) {
+                CommentActions(
+                    comment = comment,
+                    onVote = { direction -> onVote(comment.id, direction) },
+                    onBookmark = { onBookmark(comment.id) }
+                )
+            }
         }
+    }
+}
+
+/** The vote and bookmark row under one comment, matching a post card. */
+@Composable
+private fun CommentActions(
+    comment: FeedComment,
+    onVote: (Int) -> Unit,
+    onBookmark: () -> Unit
+) {
+    Row(
+        modifier = Modifier.padding(top = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        CommentActionButton(
+            icon = if (comment.userVote > 0) like_icon_filled else like_icon,
+            isActive = comment.userVote > 0,
+            description = if (comment.userVote > 0) "Remove upvote" else "Upvote comment",
+            onClick = { onVote(1) }
+        )
+
+        comment.score?.let { score ->
+            Text(
+                modifier = Modifier.padding(horizontal = 2.dp),
+                style = MaterialTheme.typography.labelMedium,
+                color = if (comment.userVote != 0) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.secondary
+                },
+                text = score.toString()
+            )
+        }
+
+        CommentActionButton(
+            icon = if (comment.userVote < 0) dislike_icon_filled else dislike_icon,
+            isActive = comment.userVote < 0,
+            description = if (comment.userVote < 0) "Remove downvote" else "Downvote comment",
+            onClick = { onVote(-1) }
+        )
+
+        Spacer(Modifier.width(4.dp))
+
+        CommentActionButton(
+            icon = if (comment.isSaved) bookmark_icon_filled else bookmark_icon,
+            isActive = comment.isSaved,
+            description = if (comment.isSaved) {
+                "Remove comment from saved"
+            } else {
+                "Save comment"
+            },
+            onClick = onBookmark
+        )
+    }
+}
+
+@Composable
+private fun CommentActionButton(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    isActive: Boolean,
+    description: String,
+    onClick: () -> Unit
+) {
+    IconButton(
+        modifier = Modifier.size(28.dp),
+        onClick = onClick
+    ) {
+        Icon(
+            modifier = Modifier.size(16.dp),
+            tint = if (isActive) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.secondary
+            },
+            imageVector = icon,
+            contentDescription = description
+        )
     }
 }
