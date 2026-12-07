@@ -12,16 +12,18 @@ import com.mrboomdev.scrollix.data.vk.network.string
 import com.mrboomdev.scrollix.data.vk.network.vkHttpResponse
 
 /**
- * Client credentials of the official VK for Android application.
+ * Public client id of a VK application that still allows the implicit OAuth
+ * flow (the Kate Mobile client).
  *
- * VK only issues user access tokens to a registered application, and every
- * client that supports phone sign-in has to present its own. These are the
- * public credentials the Android application ships with (the same ones the
- * vk-api and vk_api libraries document), and they are used for the password
- * grant only. A token pasted by the user is used as is.
+ * VK refuses web authorization for applications configured for direct auth
+ * (the official Android app id): the page answers `incorrect app. Unavailable
+ * for apps with direct auth.` instead of showing a login form. Scrollix only
+ * signs in through VK's own page, so it has to present a client id that page
+ * accepts. The client secret below belongs to the abandoned password grant and
+ * is kept only so a stored token from an older build still maps to its app.
  */
-internal const val VkAndroidClientId = "2274003"
-internal const val VkAndroidClientSecret = "hHbZxrka2uZ6jB1inYsH"
+internal const val VkAndroidClientId = "2685278"
+internal const val VkAndroidClientSecret = "lhFh0bFDK8J1Xf0A0H8S"
 
 /** Implicit-flow page used by the embedded browser. */
 internal const val VkOAuthRedirectUri = "https://oauth.vk.com/blank.html"

@@ -750,9 +750,53 @@ class MaxSession(
 
         if (attachments.isEmpty()) return Result.success(Unit)
 
-        // MAX has no album message: each attachment is uploaded and sent as
-        // its own message. The caption belongs to the first one, and a
-        // reply is attached to that same first message.
+        // A photo album goes out as one message with several PHOTO attaches.
+        // Sending each picture separately turned an album into a burst of
+        // bubbles. Anything that is not a plain photo keeps the per-item path
+        // below, because mixed attachments are not accepted as one message.
+        if (attachments.size > 1) {
+            val album = attachments.map { attachment ->
+                val bytes = withContext(Dispatchers.IO) {
+                    com.mrboomdev.scrollix.data.storage.readFileBytes(attachment.path)
+                } ?: return Result.failure(
+                    maxFailure("Could not read ${attachment.path}", SessionErrorCode.NotFound)
+                )
+
+                val fileName = attachment.path
+                    .substringAfterLast('/')
+                    .substringAfterLast('\\')
+                    .ifBlank { "attachment" }
+
+                Triple(bytes, fileName, sniffImage(bytes).takeIf { attachment.asPhoto })
+            }
+
+            if (album.all { item -> item.third != null }) {
+                val shapes = album.mapNotNull { (bytes, fileName, image) ->
+                    val upload = uploadPhoto(
+                        bytes = bytes,
+                        fileName = fileName,
+                        contentType = image!!.contentType
+                    ) ?: return@mapNotNull null
+
+                    photoAttachCandidates(upload).firstOrNull()
+                }
+
+                if (shapes.size == album.size) {
+                    val albumResult = sendAttachments(
+                        chatId = chatId,
+                        text = caption,
+                        attaches = buildJsonArray { shapes.forEach(::add) },
+                        replyToMessageId = replyToMessageId
+                    )
+
+                    if (albumResult.isSuccess) return Result.success(Unit)
+                }
+            }
+        }
+
+        // Non-album sends keep one message per attachment. The caption
+        // belongs to the first one, and a reply is attached to that same
+        // first message.
         var pendingText = caption
         var pendingReply = replyToMessageId
 

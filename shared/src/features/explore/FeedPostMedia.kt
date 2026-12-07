@@ -208,9 +208,11 @@ private fun FeedMediaContent(
         FeedMediaKind.Photo -> media.url
     }
 
+    // Muted autoplay also covers a video whose post carries only the direct
+    // file: the player falls back to that URL when the stream is rejected.
     val canPlayInline = autoplay &&
         media.kind != FeedMediaKind.Photo &&
-        !media.streamUrl.isNullOrBlank()
+        !(media.streamUrl ?: media.url).isNullOrBlank()
 
     Box(
         modifier = modifier.background(MaterialTheme.colorScheme.surfaceContainer),

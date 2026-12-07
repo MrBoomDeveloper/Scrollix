@@ -246,6 +246,10 @@ internal class DialogScreenViewModel(
     var unreadAnchorResolved by mutableStateOf(false)
     /** Hides the unread jump after it was used once on this screen. */
     var unreadJumpDismissed by mutableStateOf(false)
+    /** True once the newest row was on screen, so unread is really cleared. */
+    internal var unreadCleared = false
+    /** Debounce of the read marker while the list scrolls. */
+    internal var readMarkerJob: Job? = null
 
     /** Translated text per message id; lives only while this screen is open. */
     var translations by mutableStateOf<Map<Long, String>>(emptyMap())

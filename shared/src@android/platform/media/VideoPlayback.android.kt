@@ -154,6 +154,11 @@ internal class AndroidVideoPlayer : VideoPlayback {
     ): Boolean = withContext(Dispatchers.Main) {
         val current = ensurePlayer()
 
+        // The caller mutes the player before the source exists (an autoplaying
+        // feed card), so the volume of the player created here has to follow
+        // the stored flag; otherwise a muted autoplay started with sound.
+        current.volume = if (muted) 0f else 1f
+
         readySignal?.complete(false)
         val signal = CompletableDeferred<Boolean>()
         readySignal = signal

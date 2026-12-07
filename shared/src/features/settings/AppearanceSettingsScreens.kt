@@ -26,11 +26,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.resources.Res
+import com.mrboomdev.scrollix.resources.avatar
 import com.mrboomdev.scrollix.resources.sticker
-import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import org.jetbrains.compose.resources.painterResource
 import kotlin.math.roundToInt
 
@@ -67,20 +67,19 @@ internal fun AvatarShapeSettingsScreen() {
                 horizontalArrangement = Arrangement.spacedBy(18.dp, Alignment.CenterHorizontally),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AvatarImage(
-                    modifier = Modifier.size(96.dp),
-                    avatar = Avatar.fromName("Mika")
-                )
-
-                AvatarImage(
-                    modifier = Modifier.size(64.dp),
-                    avatar = Avatar.fromName("Alex")
-                )
-
-                AvatarImage(
-                    modifier = Modifier.size(48.dp),
-                    avatar = Avatar.fromName("Sam")
-                )
+                // The sample picture lives in the app resources, so the
+                // preview shows the real crop of a photo instead of three
+                // sets of initials that hide how the corners look.
+                listOf(96.dp, 64.dp, 48.dp).forEach { size ->
+                    Image(
+                        painter = painterResource(Res.drawable.avatar),
+                        contentDescription = null,
+                        modifier = Modifier
+                            .size(size)
+                            .clip(avatarShape()),
+                        contentScale = ContentScale.Crop
+                    )
+                }
             }
         }
 

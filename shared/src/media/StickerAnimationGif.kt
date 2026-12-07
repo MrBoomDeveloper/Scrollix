@@ -84,6 +84,32 @@ private suspend fun webmFrames(
     return StickerFrames(frames, delay.coerceAtLeast(2))
 }
 
+/**
+ * Rasterizes a plain Lottie JSON (MAX publishes those as a URL) into an
+ * animated GIF. Used when a sticker has no static image and its only source
+ * is the Lottie document itself.
+ */
+suspend fun renderLottieJsonGif(
+    json: String,
+    width: Int,
+    height: Int
+): ByteArray? = withContext(Dispatchers.Default) {
+    if (json.isBlank()) return@withContext null
+
+    val (frameWidth, frameHeight) = gifFrameSize(width, height)
+    val rendered = renderLottieFrames(json, frameWidth, frameHeight, MaxGifFrames)
+        ?: return@withContext null
+
+    if (rendered.frames.isEmpty()) return@withContext null
+
+    GifEncoder.encode(
+        frames = rendered.frames.map(ImageBitmap::toArgbPixels),
+        width = frameWidth,
+        height = frameHeight,
+        delayCentis = rendered.delayCentis.coerceIn(2, 100)
+    )
+}
+
 /** Keeps the sticker's aspect ratio while bounding the GIF size. */
 private fun gifFrameSize(width: Int, height: Int): Pair<Int, Int> {
     val safeWidth = width.coerceAtLeast(0)

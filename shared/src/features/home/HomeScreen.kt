@@ -381,15 +381,23 @@ internal fun HomeScreen(
                 }).distinct()
 
                 AppSettingsStore.update { current ->
-                    val existing = current.customMergedChats
-                        .firstOrNull { group -> baseKey in group.members }
-                        ?.members
-                        .orEmpty()
+                    // Every group the picked chats already belonged to is
+                    // folded into the new one. Keeping only the base group
+                    // dropped a third chat that lived in another group and
+                    // made it impossible to get back.
+                    val affected = current.customMergedChats.filter { group ->
+                        group.members.any { it in members }
+                    }
+                    val inherited = affected.flatMap { group -> group.members }
 
                     current.copy(
                         customMergedChats = current.customMergedChats
-                            .filterNot { group -> group.members.any { it in members } }
-                            .plus(MergedChatGroup(members = (existing + members).distinct())),
+                            .filterNot { group -> group in affected }
+                            .plus(
+                                MergedChatGroup(
+                                    members = (inherited + members).distinct()
+                                )
+                            ),
                         separatedMergedChats = current.separatedMergedChats - members.toSet()
                     )
                 }

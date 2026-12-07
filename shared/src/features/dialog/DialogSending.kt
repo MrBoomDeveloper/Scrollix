@@ -30,7 +30,8 @@ internal fun DialogScreenViewModel.applyMessageReaction(
         reaction.isChosen && if (option.customEmojiId != null) {
             reaction.customEmojiId == option.customEmojiId
         } else {
-            reaction.customEmojiId == null && reaction.emoji == option.emoji
+            reaction.customEmojiId == null &&
+                MessageReactionOption(reaction.emoji).key == option.key
         }
     }
 
@@ -39,14 +40,14 @@ internal fun DialogScreenViewModel.applyMessageReaction(
             currentSession.removeMessageReaction(
                 providerDialogId = providerDialogId,
                 messageId = message.messageId,
-                emoji = option.emoji,
+                emoji = option.sendableEmoji,
                 customEmojiId = option.customEmojiId
             )
         } else {
             val result = currentSession.addMessageReaction(
                 providerDialogId = providerDialogId,
                 messageId = message.messageId,
-                emoji = option.emoji,
+                emoji = option.sendableEmoji,
                 customEmojiId = option.customEmojiId
             )
 

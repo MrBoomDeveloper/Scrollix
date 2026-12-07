@@ -23,6 +23,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrboomdev.scrollix.data.model.ChatTopic
+import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
@@ -206,15 +207,30 @@ internal fun DialogScreen(
         var activeForumTopic by remember(providerDialogId) {
             mutableStateOf<ChatTopic?>(null)
         }
+        // A channel with direct messages is a monoforum: its conversations
+        // live in topics, but TDLib reports it as a plain channel and not as
+        // a "forum" chat. Probing the topic list once tells the screen which
+        // kind it opened, so the rail and its button are not tied to isForum.
+        var topicsSupported by remember(providerDialogId) {
+            mutableStateOf(dialog?.isForum == true)
+        }
         val forumTopicKey = "$accountId:$providerDialogId"
 
-        LaunchedEffect(dialog?.isForum, session) {
+        LaunchedEffect(dialog?.isForum, dialog?.kind, session) {
             val currentSession = session ?: return@LaunchedEffect
-            if (dialog?.isForum != true) return@LaunchedEffect
+            val isForum = dialog?.isForum == true
+            val canBeMonoforum = dialog?.kind == DialogKind.Channel
+
+            if (!isForum && !canBeMonoforum) return@LaunchedEffect
 
             isForumLoading = true
             currentSession.loadTopics(providerDialogId)
                 .onSuccess { topics ->
+                    // A channel without direct messages answers with an empty
+                    // list; the probe must not grow a Topics button there.
+                    if (!isForum && topics.isEmpty()) return@onSuccess
+
+                    topicsSupported = true
                     forumTopics = topics
 
                     val stored = AppSettingsStore.state.value
@@ -227,7 +243,7 @@ internal fun DialogScreen(
                     } ?: topics.firstOrNull()
                 }
                 .onFailure { failure ->
-                    viewModel.reportError(failure)
+                    if (isForum) viewModel.reportError(failure)
                 }
 
             isForumLoading = false
@@ -269,7 +285,7 @@ internal fun DialogScreen(
                 )
                 .imePadding()
         ) {
-            if (dialog?.isForum == true) {
+            if (topicsSupported) {
                 ForumTopicRail(
                     topics = forumTopics,
                     activeTopicId = activeForumTopic?.id,
@@ -306,6 +322,7 @@ internal fun DialogScreen(
                     onOpenProfile = onOpenProfile,
                     onManageChat = onManageChat,
                     onBack = onBack,
+                    topicsSupported = topicsSupported,
                     ui = viewModel
                 )
 
@@ -446,6 +463,7 @@ internal fun DialogScreen(
                     DialogMessageArea(
                         ui = viewModel,
                         providerDialogId = providerDialogId,
+                        showTopicRail = topicsSupported,
                         onOpenUserProfile = onOpenUserProfile,
                         onOpenHashtag = onOpenHashtag,
                         onOpenDialog = onOpenDialog,
@@ -550,6 +568,7 @@ private fun DialogHeader(
     onOpenProfile: () -> Unit,
     onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
+    topicsSupported: Boolean = false,
     ui: DialogScreenViewModel
 ) = with(ui) {
     Row(
@@ -645,9 +664,10 @@ private fun DialogHeader(
             )
         }
 
-        // Forums keep every conversation in a topic of its own, so the chat
-        // header opens the topic list instead of mixing them.
-        if (dialog?.isForum == true) {
+        // Forums and channel direct messages keep every conversation in a
+        // topic of its own, so the chat header opens the topic list instead
+        // of mixing them.
+        if (topicsSupported) {
             IconButton(onClick = { showTopics = true }) {
                 Icon(
                     tint = MaterialTheme.colorScheme.secondary,

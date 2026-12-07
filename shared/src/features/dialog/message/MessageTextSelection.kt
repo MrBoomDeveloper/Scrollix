@@ -13,6 +13,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
@@ -22,7 +24,9 @@ import androidx.compose.ui.unit.dp
  * text where a long-press selects single words and phrases.
  *
  * [onReply] receives the selected passage and its UTF-16 offset in the message,
- * which is what the provider needs to quote the same words for everyone.
+ * which is what the provider needs to quote the same words for everyone. The
+ * quote is an ordinary reply carrying that passage - exactly what Telegram
+ * stores as an `inputTextQuote`.
  */
 @Composable
 internal fun MessageTextSelectionDialog(
@@ -34,6 +38,7 @@ internal fun MessageTextSelectionDialog(
     // which only draws the handles.
     val state = rememberTextFieldState(initialText = text)
     val selection = state.selection
+    val clipboard = LocalClipboardManager.current
     val selectedText = if (selection.collapsed) {
         ""
     } else {
@@ -71,6 +76,16 @@ internal fun MessageTextSelectionDialog(
         },
         confirmButton = {
             Row {
+                TextButton(
+                    enabled = selectedText.isNotBlank(),
+                    onClick = {
+                        clipboard.setText(AnnotatedString(selectedText))
+                        onDismiss()
+                    }
+                ) {
+                    Text("Copy")
+                }
+
                 if (onReply != null) {
                     TextButton(
                         enabled = selectedText.isNotBlank(),
@@ -79,13 +94,14 @@ internal fun MessageTextSelectionDialog(
                             onDismiss()
                         }
                     ) {
-                        Text("Reply with quote")
+                        Text("Quote")
                     }
                 }
-
-                TextButton(onClick = onDismiss) {
-                    Text("Close")
-                }
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close")
             }
         }
     )

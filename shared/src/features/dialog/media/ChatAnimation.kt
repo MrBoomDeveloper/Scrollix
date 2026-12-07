@@ -10,7 +10,9 @@ import com.mrboomdev.scrollix.features.home.WebmFrames
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
 import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
+import com.mrboomdev.scrollix.ui.components.decodeImageBitmap
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -34,6 +36,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
@@ -51,6 +54,10 @@ fun ChatAnimationPreview(
         mutableStateOf<WebmAnimation?>(null)
     }
     var isLoading by remember(media.fileId, session) { mutableStateOf(true) }
+    // MAX and some providers ship a real GIF instead of a WebM. The WebM
+    // decoder cannot open it, so its first frame is decoded as a still: the
+    // animation no longer renders as an empty box.
+    var stillFrame by remember(media.fileId, session) { mutableStateOf<ImageBitmap?>(null) }
     // Data saver → GIFs and animated stickers are not loaded until the user
     // allows them again. The still preview stays visible instead.
     val settings by AppSettingsStore.state.collectAsState()
@@ -82,6 +89,10 @@ fun ChatAnimationPreview(
                     widthPx = widthPx,
                     heightPx = heightPx
                 )
+
+                if (animation == null) {
+                    stillFrame = decodeImageBitmap(bytes)
+                }
             }
         }
 
@@ -136,11 +147,20 @@ fun ChatAnimationPreview(
             onSuccess = { posterLoaded = true }
         )
 
+        val still = stillFrame
+
         if (!revealed) {
             SpoilerOverlay(onReveal = { revealed = true })
         } else if (isReady) {
             WebmFrames(
                 animation = webm,
+                modifier = Modifier.fillMaxSize(),
+                contentScale = ContentScale.Crop
+            )
+        } else if (still != null) {
+            Image(
+                bitmap = still,
+                contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )

@@ -26,6 +26,13 @@ internal fun groupDialogs(
     val used = mutableSetOf<String>()
     val rows = mutableListOf<List<AccountDialogEntry>>()
 
+    // A chat the user merged by hand must not be pulled into an automatic
+    // duplicate row before its own group is reached: that is how the third
+    // member of a merge used to disappear.
+    val customMembers = customGroups
+        .flatMap { group -> group.members }
+        .toSet()
+
     for (entry in entries) {
         val key = entry.mergedKey()
         if (key in used) continue
@@ -62,7 +69,15 @@ internal fun groupDialogs(
                 candidateKey != key &&
                     candidateKey !in separated &&
                     candidateKey !in used &&
-                    candidate.dialog.identity == entry.dialog.identity
+                    candidateKey !in customMembers &&
+                    (
+                        candidate.dialog.identity == entry.dialog.identity ||
+                            // Saved Messages exist once per account and always
+                            // talk to the same person - the account itself -
+                            // so they belong in one row when merging is on.
+                            (entry.dialog.isSavedMessages &&
+                                candidate.dialog.isSavedMessages)
+                        )
             }
         } else {
             emptyList()

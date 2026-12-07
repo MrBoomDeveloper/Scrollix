@@ -107,8 +107,17 @@ data class MessageReactionOption(
     val emoji: String,
     val customEmojiId: Long? = null
 ) {
+    /**
+     * The emoji as providers key it. Telegram stores "❤" while the system
+     * keyboard writes "❤️" with a variation selector; sending the selector
+     * made the reaction invalid, so the heart from the pinned bar silently
+     * failed while the same heart from the server list worked.
+     */
+    val sendableEmoji: String
+        get() = emoji.filterNot { character -> character == '\uFE0F' }
+
     val key: String
-        get() = customEmojiId?.let { "custom:$it" } ?: "emoji:$emoji"
+        get() = customEmojiId?.let { "custom:$it" } ?: "emoji:$sendableEmoji"
 }
 
 /** One account that reacted with a given reaction. */

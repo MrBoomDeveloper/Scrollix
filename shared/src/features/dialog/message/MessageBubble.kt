@@ -1,11 +1,14 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
@@ -26,6 +29,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -720,8 +724,22 @@ fun MessageBubble(
                                 isTranslationHidden = isTranslationHidden
                             )
 
+                            // A message taller than half the window scrolls
+                            // inside its own bubble: the chat keeps its own
+                            // scroll, and a long post is read without leaving
+                            // the message. Text is no longer selectable here -
+                            // the context menu opens the selectable copy.
+                            val textScroll = remember(message.messageId) { ScrollState(0) }
+                            val textMaxHeight = with(density) {
+                                (LocalWindowInfo.current.containerSize.height / 2f).toDp()
+                            }.coerceAtLeast(160.dp)
+
                             if (message.richBlocks.isNotEmpty() && shownTranslation == null) {
-                                BubbleSelectionContainer(message.isOutgoing) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(max = textMaxHeight)
+                                        .verticalScroll(textScroll)
+                                ) {
                                     RichMessageContent(
                                         modifier = Modifier.padding(bottom = 2.dp),
                                         blocks = message.richBlocks,
@@ -734,7 +752,11 @@ fun MessageBubble(
                                     )
                                 }
                             } else if (shownTranslation != null || message.text.isNotBlank()) {
-                                BubbleSelectionContainer(message.isOutgoing) {
+                                Box(
+                                    modifier = Modifier
+                                        .heightIn(max = textMaxHeight)
+                                        .verticalScroll(textScroll)
+                                ) {
                                     CustomEmojiMessageText(
                                         modifier = Modifier.padding(bottom = 2.dp),
                                         lineHeight = 20.sp,

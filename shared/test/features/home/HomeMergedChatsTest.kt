@@ -10,7 +10,11 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 
 class HomeMergedChatsTest {
-    private fun entry(accountId: String, dialogId: String): AccountDialogEntry {
+    private fun entry(
+        accountId: String,
+        dialogId: String,
+        isSavedMessages: Boolean = false
+    ): AccountDialogEntry {
         val account = AccountRecord(
             id = accountId,
             providerId = "telegram",
@@ -28,9 +32,10 @@ class HomeMergedChatsTest {
                 providerDialogId = dialogId,
                 identity = DialogIdentity("telegram", dialogId),
                 kind = DialogKind.Direct,
-                title = dialogId,
+                title = if (isSavedMessages) "Saved Messages" else dialogId,
                 preview = "",
-                timestamp = 0
+                timestamp = 0,
+                isSavedMessages = isSavedMessages
             )
         )
     }
@@ -76,5 +81,57 @@ class HomeMergedChatsTest {
 
         assertEquals(listOf("a", "b"), rows.first().map { it.account.id })
         assertEquals(listOf("2"), rows[1].map { it.dialog.providerDialogId })
+    }
+
+    @Test
+    fun `saved messages of every account share one row when merging is on`() {
+        val chats = listOf(
+            entry("a", "saved", isSavedMessages = true),
+            entry("b", "saved", isSavedMessages = true),
+            entry("a", "1")
+        )
+        val rows = groupDialogs(
+            entries = chats,
+            mergeDuplicates = true,
+            customGroups = emptyList(),
+            separated = emptySet()
+        )
+
+        assertEquals(2, rows.size)
+        assertEquals(listOf("a", "b"), rows.first().map { it.account.id })
+    }
+
+    @Test
+    fun `saved messages stay apart when merging is off`() {
+        val chats = listOf(
+            entry("a", "saved", isSavedMessages = true),
+            entry("b", "saved", isSavedMessages = true)
+        )
+        val rows = groupDialogs(
+            entries = chats,
+            mergeDuplicates = false,
+            customGroups = emptyList(),
+            separated = emptySet()
+        )
+
+        assertEquals(2, rows.size)
+    }
+
+    @Test
+    fun `a chat in a custom group is not stolen by auto merging`() {
+        val chats = listOf(entry("a", "1"), entry("b", "1"), entry("a", "2"))
+        val rows = groupDialogs(
+            entries = chats,
+            // Both copies of chat 1 have the same identity, and chat a:2 was
+            // merged with b:1 by hand. The auto merge must not take b:1 away
+            // and leave a:2 behind.
+            mergeDuplicates = true,
+            customGroups = listOf(MergedChatGroup(members = listOf("b:1", "a:2"))),
+            separated = emptySet()
+        )
+
+        assertEquals(2, rows.size)
+        assertEquals(listOf("a:1"), rows[0].map { it.mergedKey() })
+        assertEquals(listOf("b:1", "a:2"), rows[1].map { it.mergedKey() })
     }
 }

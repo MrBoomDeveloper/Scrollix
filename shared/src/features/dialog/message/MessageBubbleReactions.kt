@@ -198,7 +198,8 @@ internal fun ReactionPickerRow(
             reaction.isChosen && if (option.customEmojiId != null) {
                 reaction.customEmojiId == option.customEmojiId
             } else {
-                reaction.customEmojiId == null && reaction.emoji == option.emoji
+                reaction.customEmojiId == null &&
+                    MessageReactionOption(reaction.emoji).key == option.key
             }
         }
     }

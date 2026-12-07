@@ -522,32 +522,38 @@ class VkSession(
                 java.net.URLDecoder.decode(part.substring(separator + 1), "UTF-8")
         }.toMap()
 
+        // VK reports a denied authorization in the same fragment. Without this
+        // branch the page closed and the screen simply stayed as it was.
+        params["error"]?.let { error ->
+            _authState.value = AuthState.Challenge(
+                passwordChallenge(
+                    error = params["error_description"]?.replace('+', ' ')
+                        ?: "VK refused the sign-in: $error"
+                )
+            )
+            return true
+        }
+
         val token = params["access_token"]?.takeIf { it.isNotBlank() } ?: return false
         submitToken(token)
         return true
     }
 
+    /**
+     * VK signs in only through its own page. The password form was removed:
+     * VK refuses the password grant for third-party clients, so the fields
+     * could only ever produce "incorrect app". The embedded browser keeps the
+     * password on VK's side and returns an access token in the redirect.
+     */
     private fun passwordChallenge(error: String? = null): AuthChallenge = AuthChallenge(
         id = PasswordChallengeId,
         title = "Sign in to VK",
-        description = "Enter the phone number or email and the password of the VK account. " +
-            "If VK refuses password sign-in for the account, sign in with an access token instead.",
+        description = "Sign in on VK's own page. Scrollix never sees your " +
+            "phone number or password.",
         oauthUrl = VkOAuthUrl,
         oauthRedirectUri = VkOAuthRedirectUri,
-        fields = listOf(
-            AuthField(
-                id = "login",
-                label = "Phone or email",
-                type = AuthFieldType.Text,
-                placeholder = "+7 900 000-00-00"
-            ),
-            AuthField(
-                id = "password",
-                label = "Password",
-                type = AuthFieldType.Password
-            )
-        ),
-        actions = listOf(AuthAction.Submit),
+        fields = emptyList(),
+        actions = emptyList(),
         error = error
     )
 

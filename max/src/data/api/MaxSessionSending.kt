@@ -287,6 +287,58 @@ internal suspend fun MaxSession.sendPhotoBytes(
  * is tried in turn (an accepted send stops the loop), because a rejected
  * shape makes the whole message fail and nothing shows up in the chat.
  */
+/**
+ * The attach shapes an uploaded photo may take. A photo album needs the same
+ * shape for every member, so the list is built once and reused by the single
+ * send below and by [sendPhotoAlbum].
+ */
+internal fun MaxSession.photoAttachCandidates(
+    upload: MaxPhotoUpload,
+    isGif: Boolean = false
+): List<JsonObject> = buildList {
+    upload.token?.let { token ->
+        add(
+            buildJsonObject {
+                put("_type", "PHOTO")
+                put("photoToken", token)
+                if (isGif) put("isGif", true)
+            }
+        )
+
+        add(
+            buildJsonObject {
+                put("_type", "PHOTO")
+                if (isGif) put("isGif", true)
+                put(
+                    "photo",
+                    buildJsonObject {
+                        if (isGif) put("isGif", true)
+                        put(
+                            "photos",
+                            buildJsonObject {
+                                put(
+                                    "0",
+                                    buildJsonObject { put("token", token) }
+                                )
+                            }
+                        )
+                    }
+                )
+            }
+        )
+    }
+
+    upload.photoId?.let { photoId ->
+        add(
+            buildJsonObject {
+                put("_type", "PHOTO")
+                put("photoId", photoId)
+                if (isGif) put("isGif", true)
+            }
+        )
+    }
+}
+
 internal suspend fun MaxSession.sendPhotoAttach(
     chatId: Long,
     upload: MaxPhotoUpload,
@@ -294,49 +346,7 @@ internal suspend fun MaxSession.sendPhotoAttach(
     text: String = "",
     replyToMessageId: Long? = null
 ): Result<Unit> {
-    val attempts = buildList {
-        upload.token?.let { token ->
-            add(
-                buildJsonObject {
-                    put("_type", "PHOTO")
-                    put("photoToken", token)
-                    if (isGif) put("isGif", true)
-                }
-            )
-
-            add(
-                buildJsonObject {
-                    put("_type", "PHOTO")
-                    if (isGif) put("isGif", true)
-                    put(
-                        "photo",
-                        buildJsonObject {
-                            if (isGif) put("isGif", true)
-                            put(
-                                "photos",
-                                buildJsonObject {
-                                    put(
-                                        "0",
-                                        buildJsonObject { put("token", token) }
-                                    )
-                                }
-                            )
-                        }
-                    )
-                }
-            )
-        }
-
-        upload.photoId?.let { photoId ->
-            add(
-                buildJsonObject {
-                    put("_type", "PHOTO")
-                    put("photoId", photoId)
-                    if (isGif) put("isGif", true)
-                }
-            )
-        }
-    }
+    val attempts = photoAttachCandidates(upload, isGif)
 
     if (attempts.isEmpty()) {
         return Result.failure(maxFailure("MAX did not return a photo token"))

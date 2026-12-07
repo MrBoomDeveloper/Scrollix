@@ -1,6 +1,9 @@
 package com.mrboomdev.scrollix.data.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.first
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
@@ -22,7 +25,9 @@ import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.MessageStickerFormat
 import com.mrboomdev.scrollix.data.model.StickerSetInfo
+import com.mrboomdev.scrollix.media.renderLottieJsonGif
 import com.mrboomdev.scrollix.media.renderStickerAnimationGif
+import com.mrboomdev.scrollix.fetchUrlBytes
 
 internal suspend fun MaxSession.loadMaxStickerSets(force: Boolean = false): Map<Long, StickerSetInfo> {
     if (!force && maxStickerPacks.isNotEmpty()) return maxStickerPacks
@@ -33,43 +38,56 @@ internal suspend fun MaxSession.loadMaxStickerSets(force: Boolean = false): Map<
 
         // MAX uses both singular and plural asset type names depending on
         // the deployment; request both so a pack list is never empty just
-        // because of the label.
-        listOf("STICKER", "STICKERS").forEach { assetType ->
-            requestOnLiveConnection(
-                opcode = 27,
-                payload = buildJsonObject {
-                    put("type", assetType)
-                    put("sync", 0)
+        // because of the label. The two answers are independent, so they are
+        // requested together instead of one full round-trip after another.
+        coroutineScope {
+            listOf("STICKER", "STICKERS").map { assetType ->
+                async {
+                    requestOnLiveConnection(
+                        opcode = 27,
+                        payload = buildJsonObject {
+                            put("type", assetType)
+                            put("sync", 0)
+                        }
+                    )
                 }
-            )?.let { root -> collectStickerSets(root, media, titles) }
+            }.awaitAll().forEach { root ->
+                root?.let { answer -> collectStickerSets(answer, media, titles) }
+            }
         }
 
-        // The catalogue is published across several sections; walk each
-        // one until it stops returning new pages.
-        listOf(
-            "NEW_STICKER_SETS",
-            "STICKER_SETS",
-            "MY_STICKER_SETS",
-            "FAVORITE_STICKER_SETS"
-        ).forEach { section ->
-            var from = 0
+        // The catalogue is published across several sections. They do not
+        // depend on each other either, so every section is walked in its own
+        // coroutine: the tab opens after the slowest section, not the sum of
+        // all of them.
+        coroutineScope {
+            listOf(
+                "NEW_STICKER_SETS",
+                "STICKER_SETS",
+                "MY_STICKER_SETS",
+                "FAVORITE_STICKER_SETS"
+            ).map { section ->
+                async {
+                    var from = 0
 
-            repeat(4) {
-                val page = requestOnLiveConnection(
-                    opcode = 26,
-                    payload = buildJsonObject {
-                        put("sectionId", section)
-                        put("from", from)
-                        put("count", 100)
+                    repeat(4) {
+                        val page = requestOnLiveConnection(
+                            opcode = 26,
+                            payload = buildJsonObject {
+                                put("sectionId", section)
+                                put("from", from)
+                                put("count", 100)
+                            }
+                        )
+
+                        page?.let { root -> collectStickerSets(root, media, titles) }
+
+                        val marker = page?.long("marker") ?: 0
+                        if (marker <= 0 || marker.toInt() == from) return@repeat
+                        from = marker.toInt()
                     }
-                )
-
-                page?.let { root -> collectStickerSets(root, media, titles) }
-
-                val marker = page?.long("marker") ?: 0
-                if (marker <= 0 || marker.toInt() == from) return@repeat
-                from = marker.toInt()
-            }
+                }
+            }.awaitAll()
         }
 
         maxStickerPacks.clear()
@@ -147,17 +165,45 @@ internal fun MaxSession.collectStickerSets(
 
 internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long): MessageMedia? {
     val stickerId = objectValue.long("id") ?: return null
-    val url = listOf("url", "iconUrl", "imageUrl", "baseUrl")
-        .firstNotNullOfOrNull { key ->
-            objectValue.string(key)?.takeIf { it.startsWith("http") }
-        }
+    // Packs mix still images, Lottie animations and video stickers. Reading
+    // only the still-image keys made every video sticker disappear from its
+    // pack, which is why a collection looked like it had a single entry.
+    val url = listOf(
+        "url",
+        "iconUrl",
+        "imageUrl",
+        "baseUrl",
+        "webpUrl",
+        "videoUrl",
+        "mp4Url",
+        "animationUrl",
+        "stickerUrl"
+    ).firstNotNullOfOrNull { key ->
+        objectValue.string(key)?.takeIf { it.startsWith("http") }
+    }
         ?: objectValue.obj("photo")?.string("url")?.takeIf { it.startsWith("http") }
         ?: objectValue.obj("sticker")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("video")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("video")?.string("mp4Url")?.takeIf { it.startsWith("http") }
     val lottieUrl = objectValue.string("lottiePlayUrl")
         ?: objectValue.string("lottieUrl")
         ?: objectValue.obj("sticker")?.string("lottieUrl")
+        ?: objectValue.obj("lottie")?.string("url")
 
     if (url == null && lottieUrl == null) return null
+
+    val mimeType = objectValue.string("mimeType")
+        ?: objectValue.obj("video")?.string("mimeType")
+        ?: objectValue.obj("sticker")?.string("mimeType")
+    val stickerFormat = when {
+        mimeType == "application/x-tgsticker" || url?.endsWith(".tgs") == true ->
+            MessageStickerFormat.Tgs
+
+        mimeType == "video/webm" || url?.endsWith(".webm") == true ->
+            MessageStickerFormat.Webm
+
+        else -> MessageStickerFormat.Webp
+    }
 
     val fileId = url?.let(::mediaIdForUrl)
     val emoji = (objectValue.array("tags")?.firstOrNull() as? JsonPrimitive)?.content
@@ -170,7 +216,8 @@ internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long):
         fileUniqueId = url,
         stickerFileId = fileId,
         stickerUniqueId = url,
-        stickerFormat = MessageStickerFormat.Webp,
+        mimeType = mimeType,
+        stickerFormat = stickerFormat,
         // Packs may nest the set id inside the sticker entry.
         stickerSetId = objectValue.long("setId") ?: setId,
         stickerId = stickerId,
@@ -218,17 +265,47 @@ internal suspend fun MaxSession.sendStickerImpl(providerDialogId: String, sticke
         if (native.isSuccess) return native.map { }
     }
 
-    val bytes = loadMediaBytes(
-        fileId = sticker.stickerFileId ?: sticker.fileId,
-        uniqueId = sticker.stickerUniqueId ?: sticker.fileUniqueId
-    ) ?: return Result.failure(maxFailure("Could not load the sticker", SessionErrorCode.NotFound))
+    val fileId = sticker.stickerFileId ?: sticker.fileId
+    val bytes = if (fileId != null) {
+        loadMediaBytes(
+            fileId = fileId,
+            uniqueId = sticker.stickerUniqueId ?: sticker.fileUniqueId
+        )
+    } else {
+        null
+    }
 
-    return sendStickerBytes(
+    if (bytes != null) {
+        return sendStickerBytes(
+            providerDialogId = providerDialogId,
+            bytes = bytes,
+            format = sticker.stickerFormat,
+            width = sticker.width,
+            height = sticker.height
+        )
+    }
+
+    // Some packs publish only a Lottie document and no still image. Sending
+    // it as a copy of the first frame keeps the sticker usable instead of
+    // failing with "Could not load the sticker".
+    val lottieUrl = sticker.lottieUrl
+        ?: return Result.failure(maxFailure("Could not load the sticker", SessionErrorCode.NotFound))
+    val json = fetchUrlBytes(lottieUrl)?.decodeToString()
+        ?: return Result.failure(maxFailure("Could not load the sticker", SessionErrorCode.NotFound))
+    val gif = renderLottieJsonGif(json, sticker.width, sticker.height)
+        ?: return Result.failure(
+            UnsupportedOperationException("This sticker could not be converted for MAX")
+        )
+
+    // The rasterizer already produced an animated GIF, which MAX accepts
+    // through its animation pipeline.
+    return sendAnimationBytesImpl(
         providerDialogId = providerDialogId,
-        bytes = bytes,
-        format = sticker.stickerFormat,
+        bytes = gif,
+        mimeType = "image/gif",
         width = sticker.width,
-        height = sticker.height
+        height = sticker.height,
+        durationSeconds = 0
     )
 }
 

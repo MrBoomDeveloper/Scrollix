@@ -132,7 +132,15 @@ internal data class MaxMessage(
     val views: Int,
     val forwardedFromName: String?,
     val replyTo: MessageReply?,
-    val isService: Boolean
+    val isService: Boolean,
+    /** Source picture of a forwarded message, when MAX publishes one. */
+    val forwardedFromAvatarUrl: String? = null,
+    /**
+     * Album this message belongs to. MAX normally puts every item of an album
+     * into one message's `attaches`, but some deployments split it into
+     * sibling messages that share this id.
+     */
+    val albumId: Long? = null
 )
 
 /** An image payload MAX accepts as a photo, with its upload metadata. */

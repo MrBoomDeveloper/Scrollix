@@ -99,7 +99,28 @@ internal fun MaxSession.emitDialogs() {
         .filter { chat -> chat.status != "REMOVED" }
         .sortedByDescending { chat -> chat.lastMessage?.time ?: chat.lastEventTime }
 
-    _dialogs.value = sortedChats.map { chat -> toDialog(chat, typingState[chat.id]) }
+    // A chat list restored from the cache already knows names and avatars.
+    // The first network pass may still be missing a contact, so a placeholder
+    // ("MAX chat 42", initials) must not replace the cached real values: that
+    // is what made the list look nameless on every launch.
+    val previous = _dialogs.value.associateBy { dialog -> dialog.providerDialogId }
+
+    _dialogs.value = sortedChats.map { chat ->
+        val fresh = toDialog(chat, typingState[chat.id])
+        val cached = previous[fresh.providerDialogId] ?: return@map fresh
+        val placeholderTitle = fresh.title.startsWith("MAX chat ")
+        val cachedTitle = cached.title.takeIf { title ->
+            title.isNotBlank() && !title.startsWith("MAX chat ")
+        }
+
+        fresh.copy(
+            title = if (placeholderTitle) cachedTitle ?: fresh.title else fresh.title,
+            avatar = fresh.avatar
+                ?.takeIf { avatar -> avatar.image != null || !avatar.url.isNullOrBlank() }
+                ?: cached.avatar,
+            preview = fresh.preview.ifBlank { cached.preview }
+        )
+    }
 
     // The full list (avatar, title, last message, time, unread count) is
     // persisted after a short pause so bursts of updates write once.
@@ -218,10 +239,25 @@ internal fun MaxSession.parseUser(objectValue: JsonObject): MaxUser? = parseMaxU
 
 internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): MaxMessage {
     val rawLink = objectValue.obj("link")
-    val link = rawLink?.takeIf { it.string("type") == "FORWARD" }
+    // The bot API writes `forward`/`reply` in lower case while the internal
+    // protocol uses `FORWARD`/`REPLY`. Comparing exactly made every forward
+    // from a bot-style response lose its header and look like a plain message.
+    val link = rawLink?.takeIf { value -> value.string("type").equals("FORWARD", true) }
     val forwards = link?.string("chatName")
+        ?: link?.obj("message")?.obj("sender")?.let { sender ->
+            sender.string("name")
+                ?: listOfNotNull(sender.string("firstName"), sender.string("lastName"))
+                    .joinToString(" ")
+                    .takeIf { it.isNotBlank() }
+        }
+        ?: link?.obj("sender")?.string("name")
+    val forwardedAvatarUrl = link?.string("chatIconUrl")
+        ?.takeIf { it.startsWith("http") }
+        ?: link?.string("iconUrl")?.takeIf { it.startsWith("http") }
     // Replies are a link of type REPLY carrying the original message id.
-    val reply = rawLink?.takeIf { it.string("type") == "REPLY" }?.let { value ->
+    val reply = rawLink?.takeIf { value ->
+        value.string("type").equals("REPLY", true)
+    }?.let { value ->
         // The MAX SDK writes the reply target as `messageId`; older
         // builds used `mid`, so both are accepted.
         val replyId = value.long("messageId")
@@ -256,7 +292,11 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
         reactions = mapReactions(objectValue.obj("reactionInfo")),
         views = objectValue.obj("stats")?.int("views") ?: 0,
         forwardedFromName = forwards,
+        forwardedFromAvatarUrl = forwardedAvatarUrl,
         replyTo = reply,
+        albumId = objectValue.long("albumId")
+            ?: objectValue.long("groupedId")
+            ?: objectValue.long("groupId"),
         isService = isWelcome || attaches.any { it.type.equals("CONTROL", true) }
     )
 }
@@ -398,6 +438,9 @@ internal fun MaxSession.toChatMessage(chatId: Long, message: MaxMessage): ChatMe
             ?: chat?.let { avatarFor(chatTitle ?: "MAX chat", it.pictureUrl) },
         senderId = message.senderId ?: 0,
         forwardedFromName = message.forwardedFromName,
+        forwardedFromAvatar = message.forwardedFromName?.let { name ->
+            avatarFor(name, message.forwardedFromAvatarUrl)
+        },
         replyTo = message.replyTo,
         text = message.text,
         timestamp = message.time,
@@ -416,7 +459,8 @@ internal fun MaxSession.toChatMessage(chatId: Long, message: MaxMessage): ChatMe
         mediaItems = message.attaches.mapNotNull { attach ->
             toMedia(attach, chatId, message.id)
         },
-        mediaAlbumId = message.id.takeIf { message.attaches.size > 1 },
+        mediaAlbumId = message.albumId
+            ?: message.id.takeIf { message.attaches.size > 1 },
         poll = message.attaches.firstNotNullOfOrNull { attach -> attach.toPollInfo() },
         location = message.attaches.firstNotNullOfOrNull { attach -> attach.toLocationInfo() },
         reactions = message.reactions,

@@ -26,6 +26,8 @@ internal fun BoxScope.MessageListOverlays(
     isLoadingMore: Boolean,
     showNewMessages: Boolean,
     showUnreadJump: Boolean,
+    /** Unread rows still below the viewport; shown on the jump chip. */
+    unreadCount: Int,
     isAtBottom: Boolean,
     /** False while the list is still covered by its skeleton. */
     isListReady: Boolean,
@@ -101,7 +103,13 @@ internal fun BoxScope.MessageListOverlays(
             .padding(bottom = bottomInset + 12.dp)
     ) {
         Button(onClick = onScrollToUnread) {
-            Text("Unread messages")
+            Text(
+                if (unreadCount > 0) {
+                    "Unread messages ($unreadCount)"
+                } else {
+                    "Unread messages"
+                }
+            )
         }
     }
 }

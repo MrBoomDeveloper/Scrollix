@@ -440,6 +440,11 @@ internal fun DialogScreenViewModel.resolvePinnedMessage() {
 internal fun DialogScreenViewModel.markNewestRead() {
     if (messages.isEmpty()) return
 
+    // A chat opened at its unread boundary has not seen the newer rows yet.
+    // Marking the newest message read here cleared the whole counter in one
+    // step before the reader had scrolled through the unread tail.
+    if (!unreadCleared && (unreadAtOpen ?: 0) > 0) return
+
     // A chat seeded from the cache opens before TDLib has its parameters,
     // and the read request then failed with "Initialization parameters are
     // needed". It is sent once the session reports a connection instead.
@@ -458,6 +463,39 @@ internal fun DialogScreenViewModel.markNewestRead() {
                 .takeLast(50)
                 .map { message -> message.messageId }
                 .toLongArray()
+        )
+    }
+}
+
+/**
+ * Marks the conversation read up to the row the reader actually reached.
+ * Called while scrolling, so the unread counter falls as the unread rows are
+ * seen instead of jumping to zero the moment the chat opens.
+ */
+internal fun DialogScreenViewModel.markSeenThrough(messageId: Long) {
+    if (messageId <= 0) return
+
+    val newest = messages.lastOrNull()?.messageId
+    if (messageId >= (newest ?: return)) {
+        // The newest row is on screen: the unread tail is gone and later
+        // history updates may mark it read normally again.
+        unreadCleared = true
+    }
+
+    if (lastMarkedReadId?.let { marked -> messageId <= marked } == true) return
+
+    val currentSession = session ?: return
+    lastMarkedReadId = messageId
+
+    // A scroll crosses many rows in a moment; only the last one has to
+    // reach the server in that burst.
+    readMarkerJob?.cancel()
+    readMarkerJob = viewModelScope.launch {
+        delay(300)
+
+        currentSession.markMessagesRead(
+            providerDialogId = providerDialogId,
+            messageIds = longArrayOf(messageId)
         )
     }
 }

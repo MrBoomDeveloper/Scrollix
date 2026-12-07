@@ -26,6 +26,7 @@ import com.mrboomdev.scrollix.features.dialog.message.ReplyMediaThumbnail
 import com.mrboomdev.scrollix.features.dialog.message.messageDate
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 import com.mrboomdev.scrollix.features.dialog.viewmodel.loadGapPages
+import com.mrboomdev.scrollix.features.dialog.viewmodel.markSeenThrough
 import com.mrboomdev.scrollix.features.dialog.viewmodel.messageLink
 import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
 import com.mrboomdev.scrollix.features.dialog.viewmodel.startEditing
@@ -116,6 +117,8 @@ internal fun ColumnScope.DialogMessageArea(
     isMobileLayout: Boolean,
     doubleTapReaction: MessageReactionOption?,
     visibleMessages: List<ChatMessage>,
+    /** Forums and channel direct messages show their topics in a rail. */
+    showTopicRail: Boolean = false,
     onRequestDelete: (LongArray) -> Unit,
     onPinMessage: (ChatMessage, Boolean) -> Unit,
     onApplyReaction: (ChatMessage, MessageReactionOption) -> Unit,
@@ -131,6 +134,25 @@ internal fun ColumnScope.DialogMessageArea(
     }
 
     val clipboard = LocalClipboardManager.current
+
+    // Reading progress follows the scroll: the last row on screen is the
+    // furthest message the reader has actually seen. Search results are not
+    // history, so they never advance the read position.
+    val lastVisibleMessageId by remember(listState, visibleMessages) {
+        derivedStateOf {
+            val last = listState.layoutInfo.visibleItemsInfo.lastOrNull()
+                ?: return@derivedStateOf null
+
+            visibleMessages.getOrNull(last.index)?.messageId
+        }
+    }
+
+    LaunchedEffect(lastVisibleMessageId, searchQuery.text.isBlank()) {
+        val messageId = lastVisibleMessageId ?: return@LaunchedEffect
+        if (searchQuery.text.isNotBlank()) return@LaunchedEffect
+
+        markSeenThrough(messageId)
+    }
 
     // Search results and the history share the bubbles; the query is only
     // marked while the search list is on screen.
@@ -945,6 +967,38 @@ internal fun ColumnScope.DialogMessageArea(
                         !messageListState.hasNewMessages &&
                         !isUnreadAnchorVisible
 
+                    // The chip counts what is still below the top edge: while
+                    // the reader scrolls down through the unread tail the
+                    // number shrinks instead of staying at the count the chat
+                    // was opened with.
+                    val unreadRemaining by remember(
+                        listState,
+                        visibleMessages,
+                        unreadRowId,
+                        unreadAtOpen
+                    ) {
+                        derivedStateOf {
+                            val opened = unreadAtOpen ?: 0
+                            val anchorIndex = unreadRowId?.let { anchor ->
+                                visibleMessages.indexOfFirst { message ->
+                                    message.rowId == anchor
+                                }
+                            } ?: -1
+
+                            if (anchorIndex < 0) {
+                                return@derivedStateOf opened
+                            }
+
+                            val firstIndex = listState.firstVisibleItemIndex
+                            if (firstIndex <= anchorIndex) {
+                                opened
+                            } else {
+                                (visibleMessages.size - firstIndex)
+                                    .coerceIn(0, opened)
+                            }
+                        }
+                    }
+
                     if (messageListState.isJumpingToFirst) {
                         FirstMessageJumpOverlay(
                             onCancel = { messageListState.cancelFirstMessageJump() }
@@ -957,6 +1011,7 @@ internal fun ColumnScope.DialogMessageArea(
                         isLoadingMore = history.isLoadingOlder,
                         showNewMessages = messageListState.hasNewMessages,
                         showUnreadJump = showUnreadJump,
+                        unreadCount = unreadRemaining,
                         isAtBottom = messageListState.isAtBottom,
                         isListReady = messageListState.isReady && isListRevealed,
                         bottomInset = composerInset,
@@ -974,7 +1029,7 @@ internal fun ColumnScope.DialogMessageArea(
                     // where several open threads sit side by side. A plain
                     // channel keeps its comments under each post instead, so
                     // a column of reply badges there only steals width.
-                    if (searchQuery.text.isBlank() && dialog?.isForum == true) {
+                    if (searchQuery.text.isBlank() && showTopicRail) {
                         MessageThreadRail(
                             modifier = Modifier
                                 .align(Alignment.CenterEnd)

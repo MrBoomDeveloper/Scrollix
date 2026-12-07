@@ -31,6 +31,7 @@ import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.check_icon
 import com.mrboomdev.scrollix.ui.icons.close_icon
 import com.mrboomdev.scrollix.ui.icons.merge_icon
+import com.mrboomdev.scrollix.ui.icons.ProviderLogoIcon
 import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 import kotlinx.collections.immutable.ImmutableList
@@ -286,6 +287,14 @@ private fun MergedEntryRow(
                         style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
+                    )
+
+                    // The peer lives on the chat's own provider, so the small
+                    // brand mark says where this copy of the conversation is
+                    // without repeating the account badge.
+                    ProviderLogoIcon(
+                        providerId = dialog.providerId,
+                        size = 13.dp
                     )
                 }
 

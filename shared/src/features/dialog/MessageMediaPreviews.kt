@@ -35,6 +35,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.dp
 
 /** Corner radius of photos, videos and GIFs, matching Telegram's bubble. */
@@ -48,10 +50,13 @@ internal val MediaCornerRadius = 16.dp
 internal val MediaBubbleMaxSize = 320.dp
 
 /**
- * Sizes a media bubble from its aspect ratio: the longest edge stops at
- * [MediaBubbleMaxSize], and the shorter one follows the ratio. The bubble then
- * shrinks to the picture instead of filling the chat, so an outgoing photo sits
- * against the right edge and no media spills past the window on a wide screen.
+ * Sizes a media bubble from its aspect ratio.
+ *
+ * The picture always takes the width the bubble offers, like a Telegram photo:
+ * a tall shot fills the bubble and is cropped instead of shrinking into a
+ * narrow strip that left empty wallpaper on both sides. Its height is capped
+ * at half of the application window, so a very tall picture can never push the
+ * chat off the screen; whatever does not fit is cropped by the tile itself.
  */
 @Composable
 internal fun MediaBubbleBox(
@@ -60,15 +65,20 @@ internal fun MediaBubbleBox(
     contentAlignment: Alignment = Alignment.Center,
     content: @Composable BoxScope.() -> Unit
 ) {
+    val density = LocalDensity.current
+    val windowHeight = with(density) {
+        LocalWindowInfo.current.containerSize.height.toDp()
+    }
+    val maxHeight = (windowHeight / 2).coerceAtLeast(120.dp)
+
     BoxWithConstraints {
-        val width = maxWidth
-            .coerceAtMost(MediaBubbleMaxSize)
-            .coerceAtMost(MediaBubbleMaxSize * aspectRatio)
+        val width = maxWidth.coerceAtMost(MediaBubbleMaxSize)
+        val height = (width / aspectRatio).coerceAtMost(maxHeight)
 
         Box(
             modifier = modifier
                 .width(width)
-                .height(width / aspectRatio),
+                .height(height),
             contentAlignment = contentAlignment,
             content = content
         )

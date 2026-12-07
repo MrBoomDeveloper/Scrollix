@@ -220,7 +220,8 @@ private fun MessageActionOverlay(
             reaction.isChosen && if (option.customEmojiId != null) {
                 reaction.customEmojiId == option.customEmojiId
             } else {
-                reaction.customEmojiId == null && reaction.emoji == option.emoji
+                reaction.customEmojiId == null &&
+                    MessageReactionOption(reaction.emoji).key == option.key
             }
         }
     }
@@ -300,6 +301,15 @@ private fun MessageActionOverlay(
                     OverlayAction("Copy", content_copy_icon) {
                         clipboard.setText(AnnotatedString(message.text))
                         onDismiss()
+                    }
+                )
+
+                // Characters are selected in a dialog, not by dragging the
+                // live bubble: the chat stays scrollable and a long press
+                // still opens this menu.
+                add(
+                    OverlayAction("Select text", select_check_box_icon) {
+                        dismissThen { ui.selectTextMessage = message }
                     }
                 )
             }
