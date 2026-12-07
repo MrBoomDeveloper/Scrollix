@@ -43,7 +43,34 @@ fun messageDate(timestampMillis: Long): LocalDate {
 }
 
 @Composable
-fun MessageDatePill(date: LocalDate) {
+fun MessageDatePill(date: LocalDate, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier
+            .padding(vertical = 4.dp)
+            .fillMaxWidth()
+            .wrapContentWidth(Alignment.CenterHorizontally),
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh
+    ) {
+        MessageDateLabel(date)
+    }
+}
+
+/** The date of the first visible row, pinned over the scrolling history. */
+@Composable
+fun StickyMessageDatePill(date: LocalDate, modifier: Modifier = Modifier) {
+    Surface(
+        modifier = modifier,
+        shape = RoundedCornerShape(32.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shadowElevation = 2.dp
+    ) {
+        MessageDateLabel(date)
+    }
+}
+
+@Composable
+private fun MessageDateLabel(date: LocalDate) {
     val today = remember(date) { messageDate(currentTimeMillis()) }
 
     val label = remember(date, today) {
@@ -54,20 +81,11 @@ fun MessageDatePill(date: LocalDate) {
             else -> "${monthNames[date.month.ordinal]} ${date.day}, ${date.year}"
         }
     }
-    
-    Surface(
-        modifier = Modifier
-            .padding(vertical = 4.dp)
-            .fillMaxWidth()
-            .wrapContentWidth(Alignment.CenterHorizontally),
-        shape = RoundedCornerShape(32.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh
-    ) {
-        Text(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.secondary,
-            text = label
-        )
-    }
+
+    Text(
+        modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.secondary,
+        text = label
+    )
 }

@@ -43,6 +43,11 @@ fun main() = runBlocking {
         exitProcess(0)
     }
 
+    if (System.getenv("SCROLLIX_COMMENTS_PROBE") != null) {
+        runCommentsProbe(project)
+        exitProcess(0)
+    }
+
     val sessionDirectory = File(project, ".test_session")
     if (!sessionDirectory.isDirectory) {
         println("FAIL session: ${sessionDirectory.absolutePath} is missing")

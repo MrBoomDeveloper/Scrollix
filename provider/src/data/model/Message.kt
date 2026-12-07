@@ -230,6 +230,19 @@ data class ChatTopic(
     val isMuted: Boolean = false
 )
 
+/** A user mentioned by a service message, kept clickable in the chat. */
+@Serializable
+data class MessageServiceUser(
+    val id: Long,
+    val name: String
+)
+
+/** Extra content of a service message beyond its plain label. */
+@Serializable
+data class MessageServiceInfo(
+    val users: List<MessageServiceUser> = emptyList()
+)
+
 /** A provider message thread, with the chat that actually holds the replies. */
 data class ChatMessageThread(
     val chatId: String,
@@ -432,6 +445,8 @@ data class ChatMessage(
      * Their text is informational, so it cannot be copied or edited.
      */
     val isService: Boolean = false,
+    /** Clickable people named by a service message. Not cached. */
+    val serviceInfo: MessageServiceInfo? = null,
     val media: MessageMedia? = null,
     /** Non-zero when this message is one item of a media album. */
     val mediaAlbumId: Long? = null,

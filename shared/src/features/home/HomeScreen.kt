@@ -22,11 +22,14 @@ import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.MergedChatGroup
+import com.mrboomdev.scrollix.data.storage.mergedChatKey
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.AppMenuItem
 import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
 import com.mrboomdev.scrollix.ui.components.ScrollixLogo
 import com.mrboomdev.scrollix.ui.components.appMenuItems
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.components.dialog.ReorderDialog
 import com.mrboomdev.scrollix.ui.components.dialog.ReorderItem
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
@@ -57,6 +60,8 @@ internal fun HomeScreen(
     val isAllShown = settings.showAllChatsTab
     val isSingleRowFilters = settings.singleRowFilters
     val isMergeDuplicateDialogs = settings.mergeDuplicateDialogs
+    var mergeBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
+    var separateBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
 
     // Chip geometry backs "scroll the selected tab into view".
     val tabRowScroll = rememberScrollState()
@@ -181,9 +186,9 @@ internal fun HomeScreen(
 
                     Spacer(Modifier.weight(1f))
 
-                    // The navigation rail in App already owns the main menu once
-                    // it is visible; a second button here would duplicate it.
-                    if (layoutInfo.size < AdaptiveLayoutSize.EXPANDED) Box {
+                    // Home owns the app menu at every window size. The rail
+                    // only navigates between tabs now.
+                    Box {
                         var expand by remember { mutableStateOf(false) }
 
                         IconButton(
@@ -347,9 +352,78 @@ internal fun HomeScreen(
                 onOpenAccountsScreen = onOpenAccountsScreen,
                 onOpenDialog = onOpenDialog,
                 onReorderPinned = viewModel::openPinnedOrder,
+                customMergedChats = settings.customMergedChats,
+                separatedMergedChats = settings.separatedMergedChats,
+                onMergeChat = { entry -> mergeBase = entry },
+                onSeparateChat = { entry -> separateBase = entry },
+                scrollToTopSignal = com.mrboomdev.scrollix.ui.navigation.TabReselect.home,
                 modifier = Modifier.fillMaxSize()
             )
         }
+    }
+
+    mergeBase?.let { base ->
+        val page = folderPages.getOrNull(folderPagerState.currentPage)
+        val candidates = remember(entries, page) {
+            entriesForPage(page, entries)
+        }
+
+        MergeChatsDialog(
+            entries = candidates,
+            base = base,
+            onDismiss = { mergeBase = null },
+            onConfirm = { picked ->
+                mergeBase = null
+
+                val baseKey = mergedChatKey(base.account.id, base.dialog.providerDialogId)
+                val members = (listOf(baseKey) + picked.map { entry ->
+                    mergedChatKey(entry.account.id, entry.dialog.providerDialogId)
+                }).distinct()
+
+                AppSettingsStore.update { current ->
+                    val existing = current.customMergedChats
+                        .firstOrNull { group -> baseKey in group.members }
+                        ?.members
+                        .orEmpty()
+
+                    current.copy(
+                        customMergedChats = current.customMergedChats
+                            .filterNot { group -> group.members.any { it in members } }
+                            .plus(MergedChatGroup(members = (existing + members).distinct())),
+                        separatedMergedChats = current.separatedMergedChats - members.toSet()
+                    )
+                }
+            }
+        )
+    }
+
+    separateBase?.let { entry ->
+        val key = mergedChatKey(entry.account.id, entry.dialog.providerDialogId)
+
+        ConfirmDeleteDialog(
+            title = "Remove ${entry.dialog.title} from the merge?",
+            message = "The chat will always be shown as a separate conversation in the list.",
+            confirmLabel = "Remove",
+            onConfirm = {
+                separateBase = null
+
+                AppSettingsStore.update { current ->
+                    current.copy(
+                        customMergedChats = current.customMergedChats
+                            .mapNotNull { group ->
+                                if (key !in group.members) return@mapNotNull group
+
+                                val remaining = group.members - key
+                                remaining.takeIf { it.size >= 2 }?.let { members ->
+                                    MergedChatGroup(members = members)
+                                }
+                            },
+                        separatedMergedChats = current.separatedMergedChats + key
+                    )
+                }
+            },
+            onDismiss = { separateBase = null }
+        )
     }
 
     if (viewModel.showPinnedOrderDialog) {

@@ -56,6 +56,36 @@ val DefaultReactionBar: List<ReactionPreference> = ReactionCatalogEmojis
     .take(8)
     .map { emoji -> ReactionPreference(emoji = emoji) }
 
+/** One locally merged group of chats, independent of the auto-merge switch. */
+/** Which camera a circle video message starts with. */
+@Serializable
+enum class CircleVideoCamera(
+    val label: String,
+    val description: String
+) {
+    Ask(
+        "Ask before recording",
+        "Choose the front or back camera each time a circle starts."
+    ),
+    Back(
+        "Back camera",
+        "Start every circle with the rear camera."
+    ),
+    Front(
+        "Front camera",
+        "Start every circle with the selfie camera."
+    )
+}
+
+@Serializable
+data class MergedChatGroup(
+    val members: List<String> = emptyList()
+)
+
+/** Stable key of one account's copy of a chat in the local merge settings. */
+fun mergedChatKey(accountId: String, providerDialogId: String): String =
+    "$accountId:$providerDialogId"
+
 @Serializable
 data class AppSettings(
     /**
@@ -105,6 +135,28 @@ data class AppSettings(
      * account copies, so it is an explicit choice.
      */
     val mergeDuplicateDialogs: Boolean = false,
+    /**
+     * Chats the user merged by hand. Unlike [mergeDuplicateDialogs], these
+     * groups are explicit and survive the auto-merge switch.
+     */
+    val customMergedChats: List<MergedChatGroup> = emptyList(),
+    /** Copies the user removed from a merge, so they stay separate forever. */
+    val separatedMergedChats: Set<String> = emptySet(),
+    /** Last topic opened in each forum, keyed by account and chat. */
+    val forumTopicSelection: Map<String, Long> = emptyMap(),
+    /** Camera a circle video message starts with on this device. */
+    val circleVideoCamera: CircleVideoCamera = CircleVideoCamera.Ask,
+    /**
+     * Corner rounding of every avatar as a percentage of its smaller side:
+     * 0 is a square and 50 is a circle. Relative, so one choice fits the
+     * 40 dp rows and the 96 dp profile picture alike.
+     */
+    val avatarCornerPercent: Int = 17,
+    /**
+     * Size of stickers and animated GIFs in chats, as a multiplier of their
+     * default size. The artwork keeps its own aspect ratio.
+     */
+    val stickerScale: Float = 1f,
     val showRecentStickersAndEmojis: Boolean = true,
     val showSystemEmojis: Boolean = true,
     val disabledEmojis: Set<String> = emptySet(),

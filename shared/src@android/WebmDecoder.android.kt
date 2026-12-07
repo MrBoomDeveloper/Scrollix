@@ -6,6 +6,7 @@ import com.mrboomdev.scrollix.data.media.animationFrameSize
 import com.mrboomdev.scrollix.data.storage.AndroidAppContext
 
 import android.graphics.Bitmap
+import android.graphics.Movie
 import android.media.MediaMetadataRetriever
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
@@ -30,6 +31,10 @@ internal actual suspend fun decodeWebmAnimation(
 
     return withContext(Dispatchers.IO) {
         decodeWebmAnimationBlocking(
+            bytes = bytes,
+            widthPx = width,
+            heightPx = height
+        ) ?: decodeGifAnimation(
             bytes = bytes,
             widthPx = width,
             heightPx = height
@@ -109,6 +114,60 @@ private suspend fun decodeWebmAnimationBlocking(
             runCatching { WebMAlphaPlayerNative.nativeDestroy(playerId) }
         }
     }
+}
+
+/**
+ * Decodes a GIF with Android's frame-aware [Movie] decoder. The WebM path
+ * rejects GIF bytes, and MediaMetadataRetriever often reports no duration for
+ * them, which left a GIF as a single still frame.
+ */
+@Suppress("DEPRECATION")
+private fun decodeGifAnimation(
+    bytes: ByteArray,
+    widthPx: Int,
+    heightPx: Int
+): WebmAnimation? {
+    if (bytes.size < 6 || bytes[0] != 'G'.code.toByte()) return null
+
+    val movie = runCatching {
+        Movie.decodeByteArray(bytes, 0, bytes.size)
+    }.getOrNull() ?: return null
+
+    val duration = movie.duration().takeIf { it > 0 } ?: return null
+    val frameRate = DefaultFrameRate
+    val frameCount = (duration * frameRate / 1000f)
+        .toInt()
+        .coerceIn(2, MaxAnimationFrames)
+    val frames = ArrayList<ImageBitmap>(frameCount)
+
+    for (index in 0 until frameCount) {
+        val time = index * duration / frameCount
+        movie.setTime(time)
+
+        val bitmap = Bitmap.createBitmap(widthPx, heightPx, Bitmap.Config.ARGB_8888)
+        val canvas = android.graphics.Canvas(bitmap)
+        val scale = minOf(
+            widthPx.toFloat() / movie.width().coerceAtLeast(1),
+            heightPx.toFloat() / movie.height().coerceAtLeast(1)
+        )
+        val left = (widthPx - movie.width() * scale) / 2f
+        val top = (heightPx - movie.height() * scale) / 2f
+
+        canvas.save()
+        canvas.translate(left, top)
+        canvas.scale(scale, scale)
+        movie.draw(canvas, 0f, 0f)
+        canvas.restore()
+
+        frames += bitmap.asImageBitmap()
+    }
+
+    return WebmAnimation(
+        frames = frames,
+        frameRate = frameRate,
+        width = widthPx,
+        height = heightPx
+    )
 }
 
 private fun decodeWithMediaMetadataRetriever(

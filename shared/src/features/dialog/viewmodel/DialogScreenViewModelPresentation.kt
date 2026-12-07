@@ -144,15 +144,17 @@ internal fun DialogScreenViewModel.activeLiveLocation(nowMillis: Long): ChatMess
             message.timestamp + location.expiresInSeconds * 1_000L > nowMillis
     }
 
+/** The loaded pinned message, when its window has already arrived. */
+internal val DialogScreenViewModel.pinnedMessage: ChatMessage?
+    get() {
+        val pinnedId = dialog?.pinnedMessageId ?: return null
+
+        return messages.firstOrNull { it.messageId == pinnedId }
+            ?: loadedPinnedMessage?.takeIf { it.messageId == pinnedId }
+    }
+
 /** Preview text of the pinned banner; the message itself may be unloaded. */
 internal val DialogScreenViewModel.pinnedPreview: String
-    get() {
-        val pinnedId = dialog?.pinnedMessageId ?: return "Pinned message"
-
-        val pinnedMessage = messages.firstOrNull { it.messageId == pinnedId }
-            ?: loadedPinnedMessage?.takeIf { it.messageId == pinnedId }
-
-        return pinnedMessage?.text?.takeIf { it.isNotBlank() }
-            ?: pinnedMessage?.media?.fileName
-            ?: "Pinned message"
-    }
+    get() = pinnedMessage?.text?.takeIf { it.isNotBlank() }
+        ?: pinnedMessage?.media?.fileName
+        ?: "Pinned message"

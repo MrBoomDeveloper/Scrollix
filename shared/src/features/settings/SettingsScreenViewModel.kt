@@ -15,7 +15,10 @@ internal enum class SettingsSubScreen(val title: String) {
     DoubleTapReaction("Double-tap reaction"),
     SystemEmoji("System emoji"),
     StickerPacks("Sticker packs"),
-    EmojiPacks("Emoji packs")
+    EmojiPacks("Emoji packs"),
+    CircleCamera("Circle video message camera"),
+    AvatarShape("Avatar shape"),
+    StickerSize("Sticker size")
 }
 
 /**

@@ -144,6 +144,8 @@ internal data class SettingsEntry(
 internal val SettingsEntries: List<SettingsEntry> = listOf(
     // Chat list
     SettingsEntry(SettingsCategory.ChatList, "Chat wallpaper", listOf("wallpaper", "background", "chat background")),
+    SettingsEntry(SettingsCategory.ChatList, "Avatar shape", listOf("avatar", "photo", "corner", "rounding", "circle", "square")),
+    SettingsEntry(SettingsCategory.ChatList, "Sticker size", listOf("sticker", "gif", "animation", "scale", "size")),
     SettingsEntry(SettingsCategory.ChatList, "Show the \"All\" tab", listOf("tabs", "chips")),
     SettingsEntry(SettingsCategory.ChatList, "Single row filters", listOf("tabs", "folders", "chips")),
     SettingsEntry(SettingsCategory.ChatList, "Merge duplicate chats", listOf("duplicates", "accounts")),
@@ -159,6 +161,11 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry(SettingsCategory.ChatList, "Default home tab", listOf("tabs", "start")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder sticker packs", listOf("stickers", "order")),
     SettingsEntry(SettingsCategory.ChatList, "Reorder emoji packs", listOf("emoji", "order")),
+    SettingsEntry(
+        SettingsCategory.ChatList,
+        "Circle video message camera",
+        listOf("video note", "circle", "camera", "front", "back", "selfie")
+    ),
 
     // Backup
     SettingsEntry(SettingsCategory.Backup, "Export settings", listOf("backup", "save", "file")),

@@ -144,11 +144,16 @@ private fun redditVideoMedia(post: JsonObject): FeedMedia? {
     val hls = video.string("hls_url")?.let(::redditUnescapeHtml)
         ?: base.takeIf { it.isNotBlank() }?.let { root -> "$root/HLSPlaylist.m3u8" }
 
+    // GIF posts hosted on v.redd.it are also represented as a video. Their
+    // fallback MP4 is a short silent loop; the HLS manifest is the rendition
+    // that commonly fails, so use the progressive file for those posts.
+    val isGif = post.bool("is_gif") == true
+
     return FeedMedia(
         url = url,
         kind = FeedMediaKind.Video,
         thumbnailUrl = redditPreviewUrl(post),
-        streamUrl = hls?.takeIf { it.startsWith("http") },
+        streamUrl = (if (isGif) url else hls)?.takeIf { it.startsWith("http") },
         width = video.int("width") ?: 0,
         height = video.int("height") ?: 0
     )
@@ -205,15 +210,16 @@ private fun redditGifVideoPreview(post: JsonObject): FeedMedia? {
     val url = preview.string("fallback_url")?.let(::redditUnescapeHtml)
         ?: return null
 
-    val base = url.substringBefore('?').substringBeforeLast('/', missingDelimiterValue = "")
-    val hls = preview.string("hls_url")?.let(::redditUnescapeHtml)
-        ?: base.takeIf { it.isNotBlank() }?.let { root -> "$root/HLSPlaylist.m3u8" }
-
+    // A GIF has no audio to lose, and Reddit's HLS rendition is the part that
+    // most often fails on a phone (or is rejected by the CDN); the progressive
+    // MP4 from `fallback_url` plays everywhere and is enough for a silent
+    // clip. Keep HLS only as metadata for the fullscreen player, not as the
+    // required inline source.
     return FeedMedia(
         url = url,
         kind = FeedMediaKind.Video,
         thumbnailUrl = redditPreviewUrl(post),
-        streamUrl = (hls ?: url).takeIf { it.startsWith("http") }
+        streamUrl = url.takeIf { it.startsWith("http") }
     )
 }
 

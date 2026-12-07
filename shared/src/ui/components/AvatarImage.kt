@@ -14,17 +14,29 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+
+/** The one avatar outline of the app, chosen as a percentage of the size. */
+@Composable
+internal fun avatarShape(): Shape {
+    val settings by AppSettingsStore.state.collectAsState()
+    val percent = settings.avatarCornerPercent.coerceIn(0, 50)
+
+    return remember(percent) { RoundedCornerShape(percent) }
+}
 
 @Composable
 fun AvatarImage(
 	modifier: Modifier,
     avatar: Avatar?
 ) {
+    val shape = avatarShape()
     val bytes = avatar?.image
     val url = avatar?.url
     var loaded by remember(bytes) { mutableStateOf(false) }
@@ -54,7 +66,7 @@ fun AvatarImage(
     Box(
         modifier = modifier
 			.defaultMinSize(48.dp, 48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(shape)
             .background(avatarColor(avatar?.colorSeed ?: 0)),
         contentAlignment = Alignment.Center
     ) {

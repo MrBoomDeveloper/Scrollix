@@ -5,6 +5,7 @@ import com.mrboomdev.scrollix.data.model.DialogFolderEmojiFormat
 import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageStickerFormat
 import com.mrboomdev.scrollix.data.provider.MediaSession
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.home.FolderEmojiImage
 import com.mrboomdev.scrollix.features.home.WebmSticker
 import com.mrboomdev.scrollix.fetchUrlBytes
@@ -23,6 +24,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +52,8 @@ internal fun ChatSticker(
     session: MediaSession?,
     onClick: (() -> Unit)? = null
 ) {
+    val settings by AppSettingsStore.state.collectAsState()
+    val scale = settings.stickerScale.coerceIn(0.5f, 1.5f)
     val fileId = media.stickerFileId
     var data by remember(fileId, session) { mutableStateOf<ByteArray?>(null) }
     var isLoading by remember(fileId, session) { mutableStateOf(fileId != null) }
@@ -101,7 +105,8 @@ internal fun ChatSticker(
     }
     // Keep the box at the sticker's own aspect ratio: capping the width
     // without shrinking the height would squish landscape WebM stickers.
-    val preferredWidth = (StickerSize * aspectRatio).coerceAtMost(StickerMaxSize)
+    val preferredWidth = (StickerSize * scale * aspectRatio)
+        .coerceAtMost(StickerMaxSize * scale)
 
     val emoji = remember(
         fileId,

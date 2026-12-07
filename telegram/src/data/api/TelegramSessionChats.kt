@@ -685,6 +685,22 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
             ?: entry.photo?.minithumbnail?.data
             ?: user?.profilePhoto?.minithumbnail?.data
         val lastMessage = entry.lastMessage
+        val lastSenderUser = if (lastMessage?.isOutgoing == true) {
+            null
+        } else {
+            (lastMessage?.senderId as? MessageSenderUser)?.let { sender ->
+                users[sender.userId]
+            }
+        }
+        val lastSenderName = if (lastMessage?.isOutgoing == true) {
+            null
+        } else {
+            when (val sender = lastMessage?.senderId) {
+                is MessageSenderUser -> lastSenderUser?.let(::userDisplayName)
+                is MessageSenderChat -> _chats.value[sender.chatId]?.title
+                else -> null
+            }
+        }
         val isChannelChat = (entry.type as? ChatTypeSupergroup)?.isChannel == true
 
         if (isChannelChat) {
@@ -726,6 +742,8 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
             lastMessageMedia = lastMessage?.let { message ->
                 mapMedia(message.content)
             },
+            lastMessageSenderName = lastSenderName,
+            lastMessageSenderAvatar = lastSenderUser?.let(::userAvatar),
             lastMessageIsOutgoing = lastMessage?.isOutgoing == true,
             lastMessageIsRead = lastMessage != null &&
                 lastMessage.isOutgoing &&

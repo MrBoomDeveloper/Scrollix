@@ -4,6 +4,11 @@ import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
 import android.hardware.Camera
+import android.hardware.Camera.CameraInfo
+import android.media.MediaCodec
+import android.media.MediaExtractor
+import android.media.MediaFormat
+import android.media.MediaMuxer
 import android.media.MediaRecorder
 import android.os.Build
 import android.view.Surface
@@ -16,9 +21,12 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.viewinterop.AndroidView
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.CircleVideoCamera
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import java.io.File
+import java.nio.ByteBuffer
 
 @Composable
 actual fun rememberMediaRecorder(): MediaRecordingController {
@@ -79,6 +87,11 @@ private class AndroidMediaRecordingController(
     private var startedAt = 0L
     private var kind = MediaRecordingKind.Voice
     private var previewSurface: Surface? = null
+    private var recordingFacing = CameraFacing.Front
+    private var requestedFacing: CameraFacing? = null
+    private var videoWidth = 480
+    private var videoHeight = 480
+    private val finishedSegments = mutableListOf<File>()
 
     /**
      * The camera MediaRecorder records from. It has to be opened and handed to
@@ -87,6 +100,12 @@ private class AndroidMediaRecordingController(
      * moment it opened.
      */
     private var camera: Camera? = null
+
+    override val canSwitchCamera: Boolean = true
+
+    override fun setNextCamera(facing: CameraFacing) {
+        requestedFacing = facing
+    }
 
     override fun attachPreviewSurface(surface: Any?) {
         previewSurface = surface as? Surface
@@ -107,83 +126,159 @@ private class AndroidMediaRecordingController(
                 context.cacheDir
             )
 
-            val mediaRecorder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                MediaRecorder(context)
-            } else {
-                @Suppress("DEPRECATION")
-                MediaRecorder()
-            }
-
-            mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+            finishedSegments.clear()
+            this.kind = kind
 
             if (kind == MediaRecordingKind.VideoNote) {
-                val opened = openCamera()
+                val saved = requestedFacing
+                    ?: AppSettingsStore.state.value.circleVideoCamera.toFacing()
+                    ?: CameraFacing.Front
+
+                requestedFacing = null
+                recordingFacing = saved
+
+                val opened = openCamera(recordingFacing)
                     ?: throw IllegalStateException("No camera is available")
 
                 camera = opened
-                mediaRecorder.setCamera(opened)
-                mediaRecorder.setVideoSource(MediaRecorder.VideoSource.CAMERA)
+                val size = squareVideoSize(opened)
+                videoWidth = size.first
+                videoHeight = size.second
+
+                recorder = createVideoRecorder(output, opened)
+                file = output
+            } else {
+                recorder = createAudioRecorder(output)
+                file = output
             }
 
-            mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
-            mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
-            mediaRecorder.setAudioSamplingRate(44_100)
-            mediaRecorder.setAudioEncodingBitRate(64_000)
-
-            if (kind == MediaRecordingKind.VideoNote) {
-                val size = squareVideoSize(camera)
-
-                mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
-                mediaRecorder.setVideoSize(size.first, size.second)
-                mediaRecorder.setVideoFrameRate(30)
-                mediaRecorder.setVideoEncodingBitRate(1_500_000)
-                mediaRecorder.setMaxDuration(MaxVideoNoteDurationMs.toInt())
-
-                // The clip is played inside a circle, so it has to be stored
-                // upright regardless of how the phone was held.
-                mediaRecorder.setOrientationHint(cameraOrientationHint())
-
-                // The preview surface has to be known before prepare(), which
-                // is why the recorder is started only after the circle preview
-                // is composed.
-                previewSurface?.let { surface ->
-                    runCatching { mediaRecorder.setPreviewDisplay(surface) }
-                }
-            }
-
-            mediaRecorder.setOutputFile(output.absolutePath)
-            mediaRecorder.prepare()
-            mediaRecorder.start()
-
-            recorder = mediaRecorder
-            file = output
-            this.kind = kind
             startedAt = System.currentTimeMillis()
             true
         }.onFailure {
             // A failed start has to leave neither the recorder nor the camera
             // open, or the next attempt finds the camera busy.
+            releaseRecorder()
             releaseCamera()
         }.getOrDefault(false)
     }
 
-    /** Front camera when the device has one, like every video message. */
-    private fun openCamera(): Camera? {
+    private fun createAudioRecorder(output: File): MediaRecorder {
+        val mediaRecorder = newRecorder()
+        mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+        mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        mediaRecorder.setAudioSamplingRate(44_100)
+        mediaRecorder.setAudioEncodingBitRate(64_000)
+        mediaRecorder.setOutputFile(output.absolutePath)
+        mediaRecorder.prepare()
+        mediaRecorder.start()
+        return mediaRecorder
+    }
+
+    private fun createVideoRecorder(output: File, opened: Camera): MediaRecorder {
+        camera = opened
+        val mediaRecorder = newRecorder()
+        mediaRecorder.setAudioSource(MediaRecorder.AudioSource.MIC)
+        mediaRecorder.setCamera(opened)
+        mediaRecorder.setVideoSource(MediaRecorder.VideoSource.CAMERA)
+        mediaRecorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4)
+        mediaRecorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC)
+        mediaRecorder.setAudioSamplingRate(44_100)
+        mediaRecorder.setAudioEncodingBitRate(64_000)
+        mediaRecorder.setVideoEncoder(MediaRecorder.VideoEncoder.H264)
+        mediaRecorder.setVideoSize(videoWidth, videoHeight)
+        mediaRecorder.setVideoFrameRate(30)
+        mediaRecorder.setVideoEncodingBitRate(1_500_000)
+        mediaRecorder.setMaxDuration(MaxVideoNoteDurationMs.toInt())
+
+        // The clip is played inside a circle, so it has to be stored upright
+        // regardless of how the phone was held.
+        mediaRecorder.setOrientationHint(if (recordingFacing == CameraFacing.Front) 270 else 90)
+
+        // The preview surface has to be known before prepare(), which is why
+        // the recorder is started only after the circle preview is composed.
+        previewSurface?.let { surface ->
+            runCatching { mediaRecorder.setPreviewDisplay(surface) }
+        }
+
+        mediaRecorder.setOutputFile(output.absolutePath)
+        mediaRecorder.prepare()
+        mediaRecorder.start()
+        return mediaRecorder
+    }
+
+    private fun newRecorder(): MediaRecorder {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            MediaRecorder(context)
+        } else {
+            @Suppress("DEPRECATION")
+            MediaRecorder()
+        }
+    }
+
+    override fun switchCamera(): Boolean {
+        if (kind != MediaRecordingKind.VideoNote || recorder == null) return false
+
+        val previousFacing = recordingFacing
+        endVideoSegment()
+        recordingFacing = previousFacing.opposite
+
+        return runCatching {
+            val output = File.createTempFile("video-note-", ".mp4", context.cacheDir)
+            val opened = openCamera(recordingFacing)
+                ?: return false
+
+            camera = opened
+            recorder = createVideoRecorder(output, opened)
+            file = output
+            true
+        }.onFailure {
+            recordingFacing = previousFacing
+            releaseCamera()
+        }.getOrDefault(false)
+    }
+
+    private fun endVideoSegment() {
+        val current = recorder ?: return
+        recorder = null
+
+        runCatching { current.stop() }
+        runCatching { current.release() }
+        file?.takeIf { it.exists() && it.length() > 0L }?.let(finishedSegments::add)
+        file = null
+        releaseCamera()
+    }
+
+    private fun releaseRecorder() {
+        val current = recorder ?: return
+        recorder = null
+        runCatching { current.reset() }
+        runCatching { current.release() }
+    }
+
+    /** Camera with [facing] when the device has one, otherwise any camera. */
+    private fun openCamera(facing: CameraFacing): Camera? {
         val info = Camera.CameraInfo()
-        var front = -1
+        var wanted = -1
+        var fallback = -1
 
         for (id in 0 until Camera.getNumberOfCameras()) {
             Camera.getCameraInfo(id, info)
 
-            if (info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) {
-                front = id
+            if (fallback < 0) fallback = id
+            if (info.facing == facing.toAndroidFacing()) {
+                wanted = id
                 break
             }
         }
 
-        val id = if (front >= 0) front else 0
+        val id = if (wanted >= 0) wanted else fallback
+        if (id < 0) return null
+
         return runCatching { Camera.open(id) }.getOrNull()
     }
+
+
 
     /**
      * The largest square the camera records, so the circle is not letterboxed.
@@ -205,27 +300,6 @@ private class AndroidMediaRecordingController(
         return 640 to 480
     }
 
-    private fun cameraOrientationHint(): Int {
-        val info = Camera.CameraInfo()
-
-        val id = runCatching {
-            var front = -1
-
-            for (index in 0 until Camera.getNumberOfCameras()) {
-                Camera.getCameraInfo(index, info)
-                if (info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) {
-                    front = index
-                    break
-                }
-            }
-
-            if (front >= 0) front else 0
-        }.getOrDefault(0)
-
-        Camera.getCameraInfo(id, info)
-        return if (info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) 270 else 90
-    }
-
     private fun releaseCamera() {
         val current = camera
         camera = null
@@ -243,45 +317,149 @@ private class AndroidMediaRecordingController(
     }
 
     override fun stop(): RecordedMedia? {
-        val current = recorder ?: return null
-        val output = file
+        if (recorder == null) return null
+
         val duration = System.currentTimeMillis() - startedAt
+        endVideoSegment()
 
-        recorder = null
-        file = null
+        val parts = finishedSegments.toList()
+        finishedSegments.clear()
 
-        val recording = runCatching {
-            current.stop()
-            current.release()
+        val output = when {
+            parts.isEmpty() -> null
+            parts.size == 1 -> parts.first()
+            else -> mergeSegments(parts) ?: parts.first()
+        }
 
+        try {
             if (output == null || !output.exists()) return null
 
-            RecordedMedia(
+            return RecordedMedia(
                 kind = kind,
                 path = output.absolutePath,
                 bytes = output.readBytes(),
                 durationMs = duration.coerceAtLeast(1L)
             )
-        }.getOrNull()
+        } finally {
+            parts.filter { part -> part != output }.forEach(File::delete)
+            releaseCamera()
+        }
+    }
 
-        // The camera is released only after the recorder stopped using it.
-        releaseCamera()
-        return recording
+    /**
+     * Joins the segments produced by a mid-recording camera switch. Both files
+     * use the same encoder settings, so their samples are copied into one
+     * container instead of being re-encoded.
+     */
+    private fun mergeSegments(parts: List<File>): File? {
+        val output = File.createTempFile("video-note-joined-", ".mp4", context.cacheDir)
+        var muxer: MediaMuxer? = null
+
+        return runCatching {
+            val joined = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
+            muxer = joined
+
+            var outputVideoTrack = -1
+            var outputAudioTrack = -1
+            var started = false
+            var offsetUs = 0L
+
+            parts.forEachIndexed { index, part ->
+                val extractor = MediaExtractor()
+
+                try {
+                    extractor.setDataSource(part.absolutePath)
+                    var sourceVideoTrack = -1
+                    var sourceAudioTrack = -1
+
+                    for (track in 0 until extractor.trackCount) {
+                        val mime = extractor.getTrackFormat(track).getString(MediaFormat.KEY_MIME)
+                            .orEmpty()
+
+                        when {
+                            mime.startsWith("video/") && sourceVideoTrack < 0 -> sourceVideoTrack = track
+                            mime.startsWith("audio/") && sourceAudioTrack < 0 -> sourceAudioTrack = track
+                        }
+                    }
+
+                    if (index == 0) {
+                        if (sourceVideoTrack >= 0) {
+                            outputVideoTrack = joined.addTrack(
+                                extractor.getTrackFormat(sourceVideoTrack)
+                            )
+                        }
+
+                        if (sourceAudioTrack >= 0) {
+                            outputAudioTrack = joined.addTrack(
+                                extractor.getTrackFormat(sourceAudioTrack)
+                            )
+                        }
+
+                        joined.start()
+                        started = true
+                    }
+
+                    var partEndUs = 0L
+                    val buffer = ByteBuffer.allocateDirect(1 shl 20)
+                    val info = MediaCodec.BufferInfo()
+
+                    listOf(
+                        sourceVideoTrack to outputVideoTrack,
+                        sourceAudioTrack to outputAudioTrack
+                    ).forEach { (source, target) ->
+                        if (source < 0 || target < 0) return@forEach
+
+                        extractor.selectTrack(source)
+                        extractor.seekTo(0, MediaExtractor.SEEK_TO_CLOSEST_SYNC)
+
+                        while (true) {
+                            val size = extractor.readSampleData(buffer, 0)
+                            if (size < 0) break
+
+                            val time = extractor.sampleTime
+                            partEndUs = maxOf(partEndUs, time)
+
+                            info.set(
+                                0,
+                                size,
+                                time + offsetUs,
+                                extractor.sampleFlags
+                            )
+
+                            joined.writeSampleData(target, buffer, info)
+                            extractor.advance()
+                        }
+
+                        extractor.unselectTrack(source)
+                    }
+
+                    offsetUs += partEndUs + 33_333L
+                } finally {
+                    extractor.release()
+                }
+            }
+
+            if (started) joined.stop()
+            joined.release()
+            muxer = null
+
+            output.takeIf { it.length() > 0L }
+        }.getOrNull().also { result ->
+            if (result == null) {
+                runCatching { muxer?.release() }
+                output.delete()
+            }
+        }
     }
 
     override fun cancel() {
-        val current = recorder
-        recorder = null
-
-        current?.let { mediaRecorder ->
-            runCatching { mediaRecorder.stop() }
-            runCatching { mediaRecorder.release() }
-        }
-
+        releaseRecorder()
         releaseCamera()
 
         file?.delete()
         file = null
+        finishedSegments.forEach(File::delete)
+        finishedSegments.clear()
     }
 
     override fun release(recording: RecordedMedia) {
@@ -304,3 +482,14 @@ private class AndroidMediaRecordingController(
 }
 
 private const val MaxVideoNoteDurationMs = 60_000L
+
+private fun CircleVideoCamera.toFacing(): CameraFacing? = when (this) {
+    CircleVideoCamera.Ask -> null
+    CircleVideoCamera.Back -> CameraFacing.Back
+    CircleVideoCamera.Front -> CameraFacing.Front
+}
+
+private fun CameraFacing.toAndroidFacing(): Int = when (this) {
+    CameraFacing.Back -> CameraInfo.CAMERA_FACING_BACK
+    CameraFacing.Front -> CameraInfo.CAMERA_FACING_FRONT
+}

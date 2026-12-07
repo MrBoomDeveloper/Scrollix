@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.dialog
 import com.mrboomdev.scrollix.ui.components.AnchoredPickerPopup
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.storage.CircleVideoCamera
 import com.mrboomdev.scrollix.features.dialog.bots.applyBotCommand
 import com.mrboomdev.scrollix.features.dialog.bots.openReplyKeyboardWebApp
 import com.mrboomdev.scrollix.features.dialog.bots.sendInlineBotResult
@@ -25,6 +26,7 @@ import com.mrboomdev.scrollix.features.dialog.viewmodel.beginRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelRecording
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposerFormatting
+import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposerSelectionFormatting
 import com.mrboomdev.scrollix.features.dialog.viewmodel.dismissRecordingError
 import com.mrboomdev.scrollix.features.dialog.viewmodel.insertIntoComposer
 import com.mrboomdev.scrollix.features.dialog.viewmodel.redoComposer
@@ -37,6 +39,7 @@ import com.mrboomdev.scrollix.isLocationSupported
 import com.mrboomdev.scrollix.platform.files.FilePicker
 import com.mrboomdev.scrollix.platform.files.PickedFile
 import com.mrboomdev.scrollix.platform.files.readClipboardImages
+import com.mrboomdev.scrollix.platform.media.CameraFacing
 import com.mrboomdev.scrollix.platform.media.MediaRecordingController
 import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
 import com.mrboomdev.scrollix.platform.media.RecordedMedia
@@ -128,6 +131,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -196,6 +200,7 @@ internal fun BoxScope.DialogComposer(
     sendRecording: (RecordedMedia) -> Unit
 ) = with(ui) {
     val inputFocusRequester = remember { FocusRequester() }
+    var pendingCircleCameraKind by remember { mutableStateOf<MediaRecordingKind?>(null) }
 
     // Desktop opens the picker as soon as the pointer rests on the button and
     // folds it once the pointer leaves both the button and the panel. The
@@ -232,6 +237,43 @@ internal fun BoxScope.DialogComposer(
 
         withFrameNanos { }
         runCatching { inputFocusRequester.requestFocus() }
+    }
+
+    pendingCircleCameraKind?.let { kind ->
+        AlertDialog(
+            onDismissRequest = { pendingCircleCameraKind = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Choose a camera") },
+            text = { Text("Which camera should this circle use?") },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingCircleCameraKind = null
+                        mediaRecorder.setNextCamera(CameraFacing.Front)
+                        beginRecording(kind)
+                    }
+                ) {
+                    Text("Front")
+                }
+            },
+            dismissButton = {
+                Row {
+                    TextButton(onClick = { pendingCircleCameraKind = null }) {
+                        Text("Cancel")
+                    }
+
+                    TextButton(
+                        onClick = {
+                            pendingCircleCameraKind = null
+                            mediaRecorder.setNextCamera(CameraFacing.Back)
+                            beginRecording(kind)
+                        }
+                    ) {
+                        Text("Back")
+                    }
+                }
+            }
+        )
     }
 
             Column(
@@ -471,7 +513,7 @@ internal fun BoxScope.DialogComposer(
                         selection = inputSelection,
                         onToggle = { style -> toggleComposerFormat(style) },
                         onEditLink = { showLinkDialog = true },
-                        onClearFormatting = { clearComposerFormatting() }
+                        onClearFormatting = { clearComposerSelectionFormatting() }
                     )
                 }
 
@@ -612,7 +654,16 @@ internal fun BoxScope.DialogComposer(
                     onToggleVideoMessageMode = {
                         videoMessageMode = !videoMessageMode
                     },
-                    onBeginRecording = { kind -> beginRecording(kind) },
+                    onBeginRecording = { kind ->
+                        if (
+                            kind == MediaRecordingKind.VideoNote &&
+                            settings.circleVideoCamera == CircleVideoCamera.Ask
+                        ) {
+                            pendingCircleCameraKind = kind
+                        } else {
+                            beginRecording(kind)
+                        }
+                    },
                     onSend = send,
                     onSchedule = if (
                         editingMessage == null &&

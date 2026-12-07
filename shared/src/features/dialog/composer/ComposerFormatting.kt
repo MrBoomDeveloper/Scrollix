@@ -143,6 +143,31 @@ internal fun List<MessageTextFormat>.toggleFormatting(
     }.mergedFormatting()
 }
 
+/** Drops every style that intersects [selection], splitting spans at its edges. */
+internal fun List<MessageTextFormat>.clearFormatting(
+    selection: TextRange
+): List<MessageTextFormat> {
+    if (selection.collapsed) return this
+
+    val range = TextRange(selection.min, selection.max)
+
+    return flatMap { span ->
+        if (span.end <= range.min || span.start >= range.max) {
+            return@flatMap listOf(span)
+        }
+
+        buildList {
+            if (span.start < range.min) {
+                add(span.copy(end = range.min))
+            }
+
+            if (span.end > range.max) {
+                add(span.copy(start = range.max))
+            }
+        }
+    }.mergedFormatting()
+}
+
 /** Links the selection to [url], or removes the link when it is blank. */
 internal fun List<MessageTextFormat>.applyLink(
     selection: TextRange,
@@ -407,13 +432,13 @@ internal fun ComposerFormattingBar(
             }
         )
 
-        // "Send without formatting": the text stays, the styles are dropped
-        // right before the message is queued.
-        if (formatting.isNotEmpty()) {
+        // "Regular" clears the styles of the selected range only; the rest of
+        // the draft keeps its formatting.
+        if (!selection.collapsed) {
             FilterChip(
                 selected = false,
                 onClick = onClearFormatting,
-                label = { Text("Plain text") }
+                label = { Text("Regular") }
             )
         }
     }

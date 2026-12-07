@@ -181,8 +181,22 @@ class DialogMessageListState internal constructor(
             if (!loaded) return false
         }
 
-        val index = displayMessages().indexOfFirst { message ->
+        var index = displayMessages().indexOfFirst { message ->
             messageId in message.allMessageIds
+        }
+
+        // A cached window can report the target as present while the row it
+        // would render is not in the display list yet. Fetch the message
+        // itself once before giving up, instead of showing "Couldn't load".
+        if (index < 0) {
+            requestMessage(messageId).getOrElse { throwable ->
+                onError(throwable)
+                return false
+            }
+
+            index = displayMessages().indexOfFirst { message ->
+                messageId in message.allMessageIds
+            }
         }
 
         if (index < 0) return false
@@ -216,11 +230,27 @@ class DialogMessageListState internal constructor(
         isAtBottom = true
 
         try {
+            // A fling keeps the list busy until it settles, and a pin request
+            // used to wait for it. An explicit landing must win immediately:
+            // requesting the current position cancels the fling without moving
+            // the rows, unlike a jump that is deferred until the gesture ends.
+            listState.requestScrollToItem(
+                index = listState.firstVisibleItemIndex,
+                scrollOffset = listState.firstVisibleItemScrollOffset
+            )
+
+            // Move to the bottom of the window that is already loaded before
+            // the network request: the tap has to react now, not after the
+            // refreshed page arrives.
+            requestBottomPin()
+
             // Reaching the end must not walk through messages that were never
             // loaded: refresh the newest page, which also closes an
             // undiscovered gap and replaces a stale cached slice.
             refreshNewest().exceptionOrNull()?.let(onError)
 
+            // The refreshed page may have changed the last row, so land once
+            // more after it is composed.
             requestBottomPin()
             newestSeenId = history().newestMessageId
         } finally {

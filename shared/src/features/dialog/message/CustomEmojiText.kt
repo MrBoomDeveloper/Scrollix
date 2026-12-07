@@ -59,7 +59,9 @@ internal fun CustomEmojiMessageText(
     /** Query of the active in-chat search; its matches are marked. */
     highlightQuery: String? = null,
     /** Dialog previews keep spoilers masked and have no tap-to-reveal. */
-    spoilersPermanentlyHidden: Boolean = false
+    spoilersPermanentlyHidden: Boolean = false,
+    /** Dialog previews are one row of the chat list: no link may steal the tap. */
+    linksClickable: Boolean = true
 ) {
     val spans = emojis
         .filter { span ->
@@ -118,6 +120,7 @@ internal fun CustomEmojiMessageText(
         linkColor,
         highlightQuery,
         spoilersPermanentlyHidden,
+        linksClickable,
         revealedSpoilers,
         highlightColor,
         spoilerBlockColor
@@ -129,14 +132,18 @@ internal fun CustomEmojiMessageText(
         if (spans.isEmpty()) {
             // Most messages have no custom emoji, so this is the path that
             // decides whether mentions, links and phone numbers are tappable.
-            appendTextWithLinks(
-                text,
-                onMentionClick,
-                onPhoneClick,
-                onHashtagClick,
-                mentionAvatars,
-                linkColor
-            )
+            if (linksClickable) {
+                appendTextWithLinks(
+                    text,
+                    onMentionClick,
+                    onPhoneClick,
+                    onHashtagClick,
+                    mentionAvatars,
+                    linkColor
+                )
+            } else {
+                append(text)
+            }
         } else {
             var index = 0
 
@@ -211,7 +218,7 @@ internal fun CustomEmojiMessageText(
                 end = end
             )
 
-            format.url?.takeIf { url -> url.isNotBlank() }?.let { url ->
+            format.url?.takeIf { url -> url.isNotBlank() && linksClickable }?.let { url ->
                 // Telegram links stay inside the app, the same way the
                 // auto-detected links of a message do.
                 if (DeepLinkHandler.isTelegramLink(url)) {

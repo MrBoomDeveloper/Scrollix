@@ -3,7 +3,15 @@ package com.mrboomdev.scrollix.features.dialog
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.ChatTopic
 import com.mrboomdev.scrollix.data.model.Dialog
+import com.mrboomdev.scrollix.data.model.DialogKind
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.provider.MediaSession
+import com.mrboomdev.scrollix.features.dialog.media.ChatSticker
+import com.mrboomdev.scrollix.features.dialog.media.ChatVideoPreview
+import com.mrboomdev.scrollix.features.dialog.media.MessageGallery
+import com.mrboomdev.scrollix.features.dialog.message.MessageBubble
+import com.mrboomdev.scrollix.features.dialog.message.MessageBubbleConnection
 import com.mrboomdev.scrollix.features.home.key
 import com.mrboomdev.scrollix.ui.icons.add_icon
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
@@ -24,6 +32,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
@@ -38,6 +49,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,14 +60,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.features.dialog.message.StickyMessageDatePill
+import com.mrboomdev.scrollix.features.dialog.message.messageDate
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.datetime.TimeZone
-import kotlinx.datetime.toLocalDateTime
-import kotlin.time.Instant
+
+/** One page of a topic's history, matching the chat history page size. */
+private const val TopicPageSize = 50
 
 /**
  * Lists the forum topics of a chat and opens one of them. A topic is a chat of
@@ -401,15 +415,6 @@ private fun TopicsList(
                                 overflow = TextOverflow.Ellipsis
                             )
 
-                            if (topic.lastMessageText.isNotBlank()) {
-                                Text(
-                                    text = topic.lastMessageText,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
 
                         if (topic.unreadCount > 0) {
@@ -536,33 +541,39 @@ private fun TopicsList(
 }
 
 @Composable
-private fun TopicMessages(
+internal fun TopicMessages(
     session: AccountSession,
     providerDialogId: String,
     topic: ChatTopic,
-    onBack: () -> Unit
+    modifier: Modifier = Modifier,
+    onBack: (() -> Unit)? = null,
+    onOpenUser: (Long) -> Unit = {}
 ) {
     var messages by remember(topic.id) { mutableStateOf<List<ChatMessage>>(emptyList()) }
     var isLoading by remember(topic.id) { mutableStateOf(true) }
     var error by remember(topic.id) { mutableStateOf<String?>(null) }
-    var input by remember(topic.id) { mutableStateOf("") }
-    var isSending by remember(topic.id) { mutableStateOf(false) }
-    // The topic has its own draft on the server. It is restored once on open,
-    // and the debounced save only runs after that so an empty composer never
-    // clears a draft that is still loading.
-    var draftLoaded by remember(topic.id) { mutableStateOf(false) }
-    var hadDraft by remember(topic.id) { mutableStateOf(false) }
-    var draftJob by remember(topic.id) { mutableStateOf<Job?>(null) }
+    var hasMoreOlder by remember(topic.id) { mutableStateOf(true) }
+    var isLoadingOlder by remember(topic.id) { mutableStateOf(false) }
+    var landedOnNewest by remember(topic.id) { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
     val listState = rememberLazyListState()
 
+    LaunchedEffect(messages.size) {
+        if (!landedOnNewest && messages.isNotEmpty()) {
+            val target = messages.lastIndex + if (hasMoreOlder) 1 else 0
+            listState.scrollToItem(target)
+            landedOnNewest = true
+        }
+    }
+
     suspend fun load() {
         isLoading = true
 
-        session.loadTopicMessages(providerDialogId, topic.id)
+        session.loadTopicMessages(providerDialogId, topic.id, TopicPageSize)
             .onSuccess { loaded ->
                 messages = loaded
+                hasMoreOlder = loaded.size >= TopicPageSize
                 error = null
             }
             .onFailure { failure ->
@@ -572,71 +583,69 @@ private fun TopicMessages(
         isLoading = false
     }
 
-    fun saveDraftSoon() {
-        if (!draftLoaded) return
-        if (input.isEmpty() && !hadDraft) return
+    suspend fun loadOlder() {
+        if (isLoadingOlder || !hasMoreOlder) return
+        val oldest = messages.firstOrNull()?.messageId ?: return
 
-        draftJob?.cancel()
-        draftJob = scope.launch {
-            delay(600)
+        isLoadingOlder = true
 
-            session.saveDraft(
-                providerDialogId = providerDialogId,
-                text = input,
-                threadId = topic.id
-            )
+        session.loadTopicMessages(
+            providerDialogId = providerDialogId,
+            topicId = topic.id,
+            limit = TopicPageSize,
+            fromMessageId = oldest
+        ).onSuccess { loaded ->
+            val older = loaded.filter { message ->
+                messages.none { existing -> existing.messageId == message.messageId }
+            }
 
-            hadDraft = input.isNotEmpty()
+            messages = older + messages
+            hasMoreOlder = loaded.size >= TopicPageSize
+            error = null
+        }.onFailure { failure ->
+            error = failure.message ?: "Failed to load older messages"
         }
+
+        isLoadingOlder = false
     }
 
     LaunchedEffect(topic.id) {
         load()
+    }
 
-        session.loadDraft(providerDialogId, threadId = topic.id).onSuccess { draft ->
-            hadDraft = draft.text.isNotEmpty() ||
-                draft.customEmojis.isNotEmpty() ||
-                draft.formatting.isNotEmpty()
+    val stickyDate by remember(messages, listState, hasMoreOlder) {
+        derivedStateOf {
+            val headerCount = if (hasMoreOlder) 1 else 0
+            val index = listState.firstVisibleItemIndex - headerCount
+            messages.getOrNull(index)?.let { message -> messageDate(message.timestamp) }
+        }
+    }
 
-            // Text typed before the draft arrived stays: the local edit wins.
-            if (input.isEmpty()) {
-                input = draft.text
+    var stickyVisible by remember { mutableStateOf(false) }
+
+    LaunchedEffect(listState.isScrollInProgress) {
+        if (listState.isScrollInProgress) {
+            stickyVisible = true
+        } else {
+            delay(1_000)
+            stickyVisible = false
+        }
+    }
+
+    // Older pages load only when the reader actually scrolls to the top.
+    // Triggering them from the header's composition used to load the whole
+    // history at once, because the header stayed at index zero after every
+    // prepend.
+    LaunchedEffect(listState, hasMoreOlder) {
+        snapshotFlow { listState.firstVisibleItemIndex to listState.isScrollInProgress }
+            .collect { (index, scrolling) ->
+                if (index == 0 && scrolling && hasMoreOlder && !isLoadingOlder) {
+                    loadOlder()
+                }
             }
-
-            draftLoaded = true
-
-            // Text entered while the draft was loading is stored too.
-            if (input.isNotEmpty()) saveDraftSoon()
-        }.onFailure {
-            draftLoaded = true
-            if (input.isNotEmpty()) saveDraftSoon()
-        }
     }
 
-    fun send() {
-        val text = input.trim()
-        if (text.isEmpty() || isSending) return
-
-        isSending = true
-
-        scope.launch {
-            session.sendTopicMessage(providerDialogId, topic.id, text)
-                .onSuccess {
-                    input = ""
-                    hadDraft = false
-                    draftJob?.cancel()
-                    draftJob = null
-                    load()
-                }
-                .onFailure { failure ->
-                    error = failure.message ?: "Failed to send the message"
-                }
-
-            isSending = false
-        }
-    }
-
-    Column(Modifier.fillMaxSize()) {
+    Column(modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -644,11 +653,13 @@ private fun TopicMessages(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
-                Icon(
-                    imageVector = arrow_back_icon,
-                    contentDescription = "Back to topics"
-                )
+            onBack?.let { back ->
+                IconButton(onClick = back) {
+                    Icon(
+                        imageVector = arrow_back_icon,
+                        contentDescription = "Back to topics"
+                    )
+                }
             }
 
             Text(
@@ -683,32 +694,105 @@ private fun TopicMessages(
                     color = MaterialTheme.colorScheme.secondary
                 )
 
-                else -> LazyColumn(
-                    state = listState,
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(messages, key = { message -> message.messageId }) { message ->
-                        Column(Modifier.padding(horizontal = 16.dp)) {
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(
-                                    text = message.senderName ?: "Message",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.primary
-                                )
+                else -> Box(Modifier.fillMaxSize()) {
+                    LazyColumn(
+                        state = listState,
+                        modifier = Modifier.fillMaxSize(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (hasMoreOlder) {
+                            item(key = "topic-older") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(12.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    if (isLoadingOlder) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    }
+                                }
+                            }
+                        }
 
-                                Text(
-                                    text = formatTopicTime(message.timestamp),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary
-                                )
+                        items(messages, key = { message -> message.messageId }) { message ->
+                        val media = message.mediaItems.ifEmpty {
+                            listOfNotNull(message.media)
+                        }
+                        val mediaSession = session as? MediaSession
+                        val single = message.media
+
+                        val mediaContent: (@Composable () -> Unit)? = when {
+                            media.isEmpty() -> null
+
+                            single?.kind == MessageMediaKind.Sticker -> {
+                                { ChatSticker(media = single, session = mediaSession) }
                             }
 
-                            if (message.text.isNotBlank()) {
-                                Text(
-                                    text = message.text,
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
+                            single?.kind == MessageMediaKind.Video ||
+                                single?.kind == MessageMediaKind.Animation -> {
+                                {
+                                    ChatVideoPreview(
+                                        media = single,
+                                        session = mediaSession,
+                                        onClick = {}
+                                    )
+                                }
+                            }
+
+                            single?.kind == MessageMediaKind.VideoNote -> {
+                                {
+                                    ChatVideoPreview(
+                                        media = single,
+                                        session = mediaSession,
+                                        isRound = true,
+                                        onClick = {}
+                                    )
+                                }
+                            }
+
+                            else -> {
+                                {
+                                    MessageGallery(
+                                        media = media,
+                                        session = mediaSession,
+                                        onOpen = {}
+                                    )
+                                }
+                            }
+                        }
+
+                        MessageBubble(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp),
+                            dialogKind = DialogKind.Group,
+                            connection = MessageBubbleConnection.NONE,
+                            message = message,
+                            mediaContent = mediaContent,
+                            session = session,
+                            onOpenSender = message.senderId
+                                .takeIf { userId -> userId > 0L }
+                                ?.let { userId -> { onOpenUser(userId) } }
+                        )
+                    }
+                    }
+
+                    stickyDate?.let { date ->
+                        Column(
+                            modifier = Modifier
+                                .align(Alignment.TopCenter)
+                                .padding(top = 4.dp)
+                        ) {
+                            AnimatedVisibility(
+                                visible = stickyVisible,
+                                enter = fadeIn(),
+                                exit = fadeOut()
+                            ) {
+                                StickyMessageDatePill(date = date)
                             }
                         }
                     }
@@ -725,31 +809,12 @@ private fun TopicMessages(
             )
         }
 
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(8.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            OutlinedTextField(
-                modifier = Modifier.weight(1f),
-                value = input,
-                onValueChange = { value ->
-                    input = value
-                    saveDraftSoon()
-                },
-                placeholder = { Text("Message") },
-                maxLines = 4
-            )
-
-            TextButton(
-                enabled = input.isNotBlank() && !isSending,
-                onClick = { send() }
-            ) {
-                Text("Send")
-            }
-        }
+        TopicComposer(
+            session = session,
+            providerDialogId = providerDialogId,
+            topicId = topic.id,
+            onSent = { scope.launch { load() } }
+        )
     }
 }
 
@@ -801,14 +866,4 @@ private fun TopicTitleDialog(
             }
         }
     )
-}
-
-private fun formatTopicTime(timestamp: Long): String {
-    val time = Instant.fromEpochSeconds(timestamp / 1000)
-        .toLocalDateTime(TimeZone.currentSystemDefault())
-
-    val hour = time.hour.toString().padStart(2, '0')
-    val minute = time.minute.toString().padStart(2, '0')
-
-    return "$hour:$minute"
 }

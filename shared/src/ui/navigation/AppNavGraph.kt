@@ -10,6 +10,8 @@ import com.mrboomdev.scrollix.features.accounts.AccountManageScreen
 import com.mrboomdev.scrollix.features.accounts.AddAccountScreen
 import com.mrboomdev.scrollix.features.onboarding.AccountWelcomeScreen
 import com.mrboomdev.scrollix.features.chat.ChatManageScreen
+import com.mrboomdev.scrollix.features.chat.ChatMembersScreen
+import com.mrboomdev.scrollix.features.chat.ChatRecentActionsScreen
 import com.mrboomdev.scrollix.features.chat.CreateChatScreen
 import com.mrboomdev.scrollix.features.accounts.AccountsScreen
 import com.mrboomdev.scrollix.features.diagnostics.DiagnosticsScreen
@@ -334,12 +336,26 @@ internal fun rememberAppEntryProvider(
                 accountId = route.accountId,
                 providerDialogId = route.providerDialogId,
                 onBack = { backStack.removeLastOrNull() },
+                onOpenRecentActions = {
+                    backStack += Route.ChatRecentActions(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId
+                    )
+                },
                 onOpenChat = { providerDialogId ->
                     backStack += Route.Dialog(
                         accountId = route.accountId,
                         providerDialogId = providerDialogId
                     )
                 }
+            )
+        }
+
+        entry<Route.ChatRecentActions> { route ->
+            ChatRecentActionsScreen(
+                accountId = route.accountId,
+                providerDialogId = route.providerDialogId,
+                onBack = { backStack.removeLastOrNull() }
             )
         }
 
@@ -537,8 +553,29 @@ internal fun rememberAppEntryProvider(
                         providerDialogId = route.providerDialogId
                     )
                 },
+                onOpenMembers = {
+                    backStack += Route.ChatMembers(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId
+                    )
+                },
                 onBack = {
                     backStack.removeLastOrNull()
+                }
+            )
+        }
+
+        entry<Route.ChatMembers> { route ->
+            ChatMembersScreen(
+                accountId = route.accountId,
+                providerDialogId = route.providerDialogId,
+                onBack = { backStack.removeLastOrNull() },
+                onOpenProfile = { userId ->
+                    backStack += Route.Profile(
+                        accountId = route.accountId,
+                        providerDialogId = route.providerDialogId,
+                        userId = userId
+                    )
                 }
             )
         }

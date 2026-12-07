@@ -8,6 +8,15 @@ enum class MediaRecordingKind {
     VideoNote
 }
 
+/** Physical camera a circle video message records from. */
+enum class CameraFacing {
+    Back,
+    Front;
+
+    val opposite: CameraFacing
+        get() = if (this == Back) Front else Back
+}
+
 data class RecordedMedia(
     val kind: MediaRecordingKind,
     val path: String,
@@ -17,6 +26,19 @@ data class RecordedMedia(
 
 interface MediaRecordingController {
     val supportsVideo: Boolean
+
+    /** True when a running circle can switch between the front and back cameras. */
+    val canSwitchCamera: Boolean get() = false
+
+    /**
+     * Camera the next recording starts with. The composer uses it for the
+     * "Ask before recording" choice; without an override the saved setting is
+     * used.
+     */
+    fun setNextCamera(facing: CameraFacing) = Unit
+
+    /** Switches the active circle camera without ending the recording. */
+    fun switchCamera(): Boolean = false
 
     /**
      * Attaches the live camera preview used by circle video notes, or detaches

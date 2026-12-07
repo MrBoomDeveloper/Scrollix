@@ -14,6 +14,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -29,6 +30,7 @@ import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
 import com.mrboomdev.scrollix.isExpandedLayout
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetDialog
@@ -58,6 +60,8 @@ internal fun ProfileScreen(
     onOpenMessage: (Long) -> Unit = {},
     /** Opens the management screen; the caller only shows it when allowed. */
     onManageChat: (() -> Unit)? = null,
+    /** Opens the full member list of a group or channel. */
+    onOpenMembers: (() -> Unit)? = null,
     onBack: () -> Unit,
     viewModel: ProfileScreenViewModel = viewModel(
         key = "profile:$accountId:$providerDialogId:$userId:$ownAccount"
@@ -349,7 +353,7 @@ internal fun ProfileScreen(
                                         Modifier.border(
                                             width = 2.dp,
                                             brush = accentBrush,
-                                            shape = androidx.compose.foundation.shape.CircleShape
+                                            shape = avatarShape()
                                         )
                                     } else {
                                         Modifier
@@ -565,12 +569,19 @@ internal fun ProfileScreen(
                         }
 
                         val members = profile?.members.orEmpty()
+                        val memberCount = profile?.memberCount ?: dialog?.memberCount
+                        val isGroupOrChannel = dialog?.kind == DialogKind.Group ||
+                            dialog?.kind == DialogKind.Channel
 
-                        if (members.isNotEmpty()) {
-                            MembersSection(
-                                members = members,
-                                totalCount = profile?.memberCount,
-                                session = session
+                        // A user profile has no member list; a group or channel
+                        // always offers one, even when the preview payload did
+                        // not carry a sample of its members.
+                        if (!isUserProfile && isGroupOrChannel && onOpenMembers != null &&
+                            (members.isNotEmpty() || (memberCount ?: 0) > 0)
+                        ) {
+                            MembersButton(
+                                totalCount = memberCount,
+                                onClick = onOpenMembers
                             )
                         }
 
@@ -698,10 +709,9 @@ internal fun ProfileScreen(
 private const val ProfileMediaFirstItemIndex = 2
 
 @Composable
-private fun MembersSection(
-    members: List<ChatMemberInfo>,
+private fun MembersButton(
     totalCount: Int?,
-    session: AccountSession?
+    onClick: () -> Unit
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -709,53 +719,41 @@ private fun MembersSection(
     ) {
         HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
-        Text(
-            modifier = Modifier.fillMaxWidth(),
-            text = totalCount?.let { count -> "Members · ${formatCount(count)}" } ?: "Members",
-            style = MaterialTheme.typography.titleSmall,
-            color = MaterialTheme.colorScheme.secondary
-        )
-
-        for (member in members) {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .clickable(onClick = onClick),
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            shape = RoundedCornerShape(16.dp)
+        ) {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                AvatarImage(
-					modifier = Modifier.size(40.dp),
-                    avatar = member.avatar ?: Avatar.fromName(member.name)
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = "Members",
+                    style = MaterialTheme.typography.titleMedium
                 )
 
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = member.name,
-                            style = MaterialTheme.typography.bodyLarge,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        member.emojiStatusId?.let { emojiId ->
-                            EmojiStatusIcon(
-                                emojiId = emojiId,
-                                session = session,
-                                size = 16.dp
-                            )
-                        }
-                    }
-
-                    member.username?.takeIf { it.isNotBlank() }?.let { username ->
-                        Text(
-                            text = "@${username.removePrefix("@")}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
-                    }
+                if (totalCount != null) {
+                    Text(
+                        text = formatCount(totalCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
                 }
+
+                Icon(
+                    imageVector = arrow_back_icon,
+                    contentDescription = null,
+                    modifier = Modifier
+                        .size(18.dp)
+                        .rotate(180f),
+                    tint = MaterialTheme.colorScheme.secondary
+                )
             }
         }
     }

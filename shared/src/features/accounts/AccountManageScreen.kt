@@ -94,7 +94,10 @@ internal fun AccountManageScreen(
     var selected by rememberSaveable(accountId) {
         mutableStateOf(ManageSection.Overview.name)
     }
-    var openedOnPhone by rememberSaveable(accountId) { mutableStateOf(false) }
+    // Not saveable: returning to the account screen must start on the section
+    // list, otherwise the last opened editor hid Overview and the other
+    // sections on a phone with no way back except the back arrow.
+    var openedOnPhone by remember(accountId) { mutableStateOf(false) }
 
     if (account == null) {
         Column(
@@ -123,7 +126,9 @@ internal fun AccountManageScreen(
             ManageSection.Profile -> session?.supportsProfileEditing == true
             ManageSection.Preferences ->
                 (session as? AccountPreferencesSession)?.supportsAccountPreferences == true
-            ManageSection.Overview,
+            // Overview is always present, even for a provider that supports
+            // no account settings of its own.
+            ManageSection.Overview -> true
 
             ManageSection.Sessions -> session?.supportsSessionManagement == true
             ManageSection.Security -> session?.supportsTwoStepVerification == true
@@ -300,14 +305,23 @@ internal fun AccountManageScreen(
         Column(Modifier.fillMaxSize()) {
             Row(
                 modifier = Modifier.padding(8.dp),
-                verticalAlignment = Alignment.CenterVertically
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 IconButton(onClick = { openedOnPhone = false }) {
                     Icon(
                         imageVector = arrow_back_icon,
-                        contentDescription = "Back"
+                        contentDescription = "Back to sections"
                     )
                 }
+
+                Text(
+                    modifier = Modifier.weight(1f),
+                    text = section.title,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)

@@ -146,7 +146,9 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun loadTopicMessages(
         providerDialogId: String,
         topicId: Long,
-        limit: Int = 50
+        limit: Int = 50,
+        /** Loads the page older than this message; 0 starts at the newest. */
+        fromMessageId: Long = 0L
     ): Result<List<ChatMessage>> = Result.failure(
         UnsupportedOperationException("Topics are not supported")
     )
@@ -156,9 +158,42 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         providerDialogId: String,
         topicId: Long,
         text: String,
-        customEmojis: List<CustomEmojiSpan> = emptyList()
+        customEmojis: List<CustomEmojiSpan> = emptyList(),
+        formatting: List<MessageTextFormat> = emptyList()
     ): Result<Unit> = Result.failure(
         UnsupportedOperationException("Topics are not supported")
+    )
+
+    /** Sends an album into a topic; the caption carries the composer's rich text. */
+    suspend fun sendTopicFiles(
+        providerDialogId: String,
+        topicId: Long,
+        attachments: List<OutgoingAttachment>,
+        caption: String = "",
+        customEmojis: List<CustomEmojiSpan> = emptyList(),
+        formatting: List<MessageTextFormat> = emptyList()
+    ): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Topic attachments are not supported")
+    )
+
+    /** Sends a recorded voice note into a topic. */
+    suspend fun sendTopicVoiceNote(
+        providerDialogId: String,
+        topicId: Long,
+        path: String,
+        durationSeconds: Int
+    ): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Topic voice notes are not supported")
+    )
+
+    /** Sends a recorded circle video note into a topic. */
+    suspend fun sendTopicVideoNote(
+        providerDialogId: String,
+        topicId: Long,
+        path: String,
+        durationSeconds: Int
+    ): Result<Unit> = Result.failure(
+        UnsupportedOperationException("Topic video notes are not supported")
     )
 
     /** Whether a topic can be created, renamed, closed and pinned. */

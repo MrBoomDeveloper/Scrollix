@@ -7,6 +7,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +44,19 @@ internal fun ExploreScreen(
     // not fetch the feed the reader never looked at.
     LaunchedEffect(pagerState.currentPage) {
         viewModel.select(if (pagerState.currentPage == 0) FeedKind.ForYou else FeedKind.Following)
+    }
+
+    val reselect = com.mrboomdev.scrollix.ui.navigation.TabReselect.explore
+    LaunchedEffect(reselect) {
+        val state = if (viewModel.selectedKind == FeedKind.ForYou) {
+            viewModel.forYou
+        } else {
+            viewModel.following
+        }
+
+        if (reselect > 0 && state.items.isNotEmpty()) {
+            viewModel.listState(viewModel.selectedKind).animateScrollToItem(0)
+        }
     }
 
     Scaffold(
@@ -217,6 +231,11 @@ private fun ExploreFeed(
         return
     }
 
+    PullToRefreshBox(
+        isRefreshing = state.isLoading,
+        onRefresh = { viewModel.refresh(kind) },
+        modifier = Modifier.fillMaxSize()
+    ) {
     LazyColumn(state = listState) {
         items(
             items = state.items,
@@ -258,6 +277,7 @@ private fun ExploreFeed(
                 )
             }
         }
+    }
     }
 }
 

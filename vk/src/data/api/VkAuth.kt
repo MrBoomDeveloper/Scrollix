@@ -23,6 +23,14 @@ import com.mrboomdev.scrollix.data.vk.network.vkHttpResponse
 internal const val VkAndroidClientId = "2274003"
 internal const val VkAndroidClientSecret = "hHbZxrka2uZ6jB1inYsH"
 
+/** Implicit-flow page used by the embedded browser. */
+internal const val VkOAuthRedirectUri = "https://oauth.vk.com/blank.html"
+internal const val VkOAuthUrl =
+    "https://oauth.vk.com/authorize?client_id=$VkAndroidClientId" +
+        "&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html" +
+        "&scope=messages,offline,notify,friends,photos,status,email,groups,wall" +
+        "&response_type=token&v=5.199"
+
 private const val VkTokenEndpoint = "https://oauth.vk.com/token"
 private const val VkOAuthScope =
     "messages,offline,notify,friends,photos,status,email,groups,wall"

@@ -132,6 +132,9 @@ internal fun LiveLocationBanner(
 @Composable
 internal fun PinnedMessageBanner(
     preview: String,
+    customEmojis: List<com.mrboomdev.scrollix.data.model.CustomEmojiSpan> = emptyList(),
+    customEmojiData: Map<Long, ByteArray> = emptyMap(),
+    customEmojiAdaptive: Set<Long> = emptySet(),
     onOpen: () -> Unit,
     onUnpin: () -> Unit
 ) {
@@ -151,11 +154,15 @@ internal fun PinnedMessageBanner(
                     color = MaterialTheme.colorScheme.primary
                 )
 
-                Text(
+                com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText(
                     text = preview,
+                    emojis = customEmojis,
+                    data = customEmojiData,
+                    adaptiveEmojis = customEmojiAdaptive,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    linksClickable = false
                 )
             }
 

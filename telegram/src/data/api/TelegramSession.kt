@@ -263,6 +263,9 @@ class TelegramSession(
     internal val _requestedVerifiedSupergroups = MutableStateFlow<Set<Long>>(emptySet())
     internal val _pinnedMessageIds = MutableStateFlow<Map<Long, Long>>(emptyMap())
 
+    /** Channel direct messages topics, keyed by their chat and then by topic id. */
+    internal val _directMessageTopics = MutableStateFlow<Map<Long, Map<Long, DirectMessagesChatTopic>>>(emptyMap())
+
     private var started = false
     internal var parametersSet = false
     internal var ready = false
@@ -1091,8 +1094,11 @@ class TelegramSession(
     override suspend fun loadNotificationExceptions(scope: NotificationScope): Result<List<NotificationException>> = loadNotificationExceptionsImpl(scope)
     override suspend fun resetDialogNotificationSettings(providerDialogId: String): Result<Unit> = resetDialogNotificationSettingsImpl(providerDialogId)
     override suspend fun loadTopics(providerDialogId: String, query: String): Result<List<ChatTopic>> = loadTopicsImpl(providerDialogId, query)
-    override suspend fun loadTopicMessages(providerDialogId: String, topicId: Long, limit: Int): Result<List<ChatMessage>> = loadTopicMessagesImpl(providerDialogId, topicId, limit)
-    override suspend fun sendTopicMessage(providerDialogId: String, topicId: Long, text: String, customEmojis: List<CustomEmojiSpan>): Result<Unit> = sendTopicMessageImpl(providerDialogId, topicId, text, customEmojis)
+    override suspend fun loadTopicMessages(providerDialogId: String, topicId: Long, limit: Int, fromMessageId: Long): Result<List<ChatMessage>> = loadTopicMessagesImpl(providerDialogId, topicId, limit, fromMessageId)
+    override suspend fun sendTopicMessage(providerDialogId: String, topicId: Long, text: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>): Result<Unit> = sendTopicMessageImpl(providerDialogId, topicId, text, customEmojis, formatting)
+    override suspend fun sendTopicFiles(providerDialogId: String, topicId: Long, attachments: List<OutgoingAttachment>, caption: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>): Result<Unit> = sendTopicFilesImpl(providerDialogId, topicId, attachments, caption, customEmojis, formatting)
+    override suspend fun sendTopicVoiceNote(providerDialogId: String, topicId: Long, path: String, durationSeconds: Int): Result<Unit> = sendTopicVoiceNoteImpl(providerDialogId, topicId, path, durationSeconds)
+    override suspend fun sendTopicVideoNote(providerDialogId: String, topicId: Long, path: String, durationSeconds: Int): Result<Unit> = sendTopicVideoNoteImpl(providerDialogId, topicId, path, durationSeconds)
     override val supportsTopicManagement: Boolean get() = true
     override suspend fun createForumTopic(providerDialogId: String, title: String): Result<Long> = createForumTopicImpl(providerDialogId, title)
     override suspend fun editForumTopicTitle(providerDialogId: String, topicId: Long, title: String): Result<Unit> = editForumTopicTitleImpl(providerDialogId, topicId, title)

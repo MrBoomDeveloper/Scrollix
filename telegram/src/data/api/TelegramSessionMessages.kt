@@ -115,11 +115,31 @@ internal suspend fun TelegramSession.loadMessageThreadImpl(providerDialogId: Str
             is TdlResult.Success -> {
                 val info = result.result
 
+                // `info.messages` only holds the messages the thread starts
+                // from. The actual comments live in the thread history, which
+                // has to be requested separately; without it every channel
+                // discussion opened with just its root (or nothing at all).
+                val threadRootId = info.messageThreadId.takeIf { it != 0L } ?: messageId
+                val history = client.getMessageThreadHistory(
+                    chatId = info.chatId,
+                    messageId = threadRootId,
+                    fromMessageId = 0,
+                    offset = 0,
+                    limit = limit.coerceAtLeast(1)
+                ).let { historyResult ->
+                    (historyResult as? TdlResult.Success)
+                        ?.result
+                        ?.messages
+                        ?.filterNotNull()
+                        .orEmpty()
+                }
+
                 Result.success(
                     com.mrboomdev.scrollix.data.model.ChatMessageThread(
                         chatId = info.chatId.toString(),
-                        messageThreadId = info.messageThreadId,
-                        messages = mapMessages(info.messages)
+                        messageThreadId = threadRootId,
+                        messages = mapMessages(info.messages + history)
+                            .distinctBy { message -> message.messageId }
                             .sortedBy { message -> message.messageId },
                         replyCount = info.replyInfo?.replyCount ?: 0,
                         unreadCount = info.unreadMessageCount

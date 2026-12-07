@@ -47,6 +47,7 @@ import com.mrboomdev.scrollix.ui.components.dialog.StickerSetTarget
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
 import com.mrboomdev.scrollix.ui.navigation.Route
+import com.mrboomdev.scrollix.ui.navigation.TabReselect
 import com.mrboomdev.scrollix.ui.navigation.rememberAppEntryProvider
 import com.mrboomdev.scrollix.ui.notice.AppNotice
 import com.mrboomdev.scrollix.ui.notice.AppNoticeHost
@@ -568,7 +569,17 @@ fun App() {
                 icon = if(currentTab == AppTab.Home) home_icon_filled else home_icon,
                 title = "Home",
                 onClick = {
-                    if (!isRecording) currentTab = AppTab.Home
+                    if (!isRecording) {
+                        if (currentTab == AppTab.Home) {
+                            if (homeStack.size > 1) {
+                                homeStack.removeLastOrNull()
+                            } else {
+                                TabReselect.requestHome()
+                            }
+                        } else {
+                            currentTab = AppTab.Home
+                        }
+                    }
                 }
             ),
 
@@ -577,7 +588,17 @@ fun App() {
                 icon = explore_icon,
                 title = "Explore",
                 onClick = {
-                    if (!isRecording) currentTab = AppTab.Explore
+                    if (!isRecording) {
+                        if (currentTab == AppTab.Explore) {
+                            if (exploreStack.size > 1) {
+                                exploreStack.removeLastOrNull()
+                            } else {
+                                TabReselect.requestExplore()
+                            }
+                        } else {
+                            currentTab = AppTab.Explore
+                        }
+                    }
                 }
             ),
 
@@ -586,7 +607,17 @@ fun App() {
                 icon = search_icon,
                 title = "Search",
                 onClick = {
-                    if (!isRecording) currentTab = AppTab.Search
+                    if (!isRecording) {
+                        if (currentTab == AppTab.Search) {
+                            if (searchStack.size > 1) {
+                                searchStack.removeLastOrNull()
+                            } else {
+                                TabReselect.requestSearch()
+                            }
+                        } else {
+                            currentTab = AppTab.Search
+                        }
+                    }
                 }
             ),
 
@@ -595,7 +626,17 @@ fun App() {
                 icon = account_circle_icon,
                 title = "Accounts",
                 onClick = {
-                    if (!isRecording) currentTab = AppTab.Accounts
+                    if (!isRecording) {
+                        if (currentTab == AppTab.Accounts) {
+                            if (accountsStack.size > 1) {
+                                accountsStack.removeLastOrNull()
+                            } else {
+                                TabReselect.requestAccounts()
+                            }
+                        } else {
+                            currentTab = AppTab.Accounts
+                        }
+                    }
                 }
             )
         )
@@ -612,55 +653,16 @@ fun App() {
 						Row {
 							NavigationRail(
 								containerColor = MaterialTheme.colorScheme.background,
+								// The menu lives in HomeScreen on every window size. Keeping
+								// a second copy here hoisted its state into App and left the
+								// rail and the phone with two different menus.
 								header = {
-									Box {
-										var expand by remember { mutableStateOf(false) }
-
-										IconButton(
-											modifier = Modifier.padding(vertical = 6.dp),
-											onClick = {
-												expand = !expand
-											}
-										) {
-											Icon(
-												tint = MaterialTheme.colorScheme.secondary,
-												imageVector = menu_icon,
-												contentDescription = "Main menu"
-											)
-										}
-
-										AppOverflowMenu(
-											expanded = expand,
-											onDismissRequest = { expand = false },
-											items = appMenuItems(
-												onOpenDrafts = {
-													if (backStack.lastOrNull() != Route.Drafts) {
-														backStack.add(Route.Drafts)
-													}
-												},
-												onOpenSettings = {
-													if (backStack.lastOrNull() != Route.Settings) {
-														backStack.add(Route.Settings)
-													}
-												},
-												onScanQr = { showQrScanner = true },
-												onOpenNotifications = {
-													backStack.add(Route.Notifications)
-												},
-												extra = listOf(
-													AppMenuItem(
-														title = "New group or channel",
-														icon = add_icon,
-														onClick = {
-															accountState.activeAccountId?.let { id ->
-																backStack.add(Route.CreateChat(id))
-															}
-														}
-													)
-												)
-											)
-										)
-									}
+									Icon(
+										modifier = Modifier.padding(vertical = 6.dp),
+										tint = MaterialTheme.colorScheme.secondary,
+										imageVector = menu_icon,
+										contentDescription = null
+									)
 								}
 							) {
 								tabs.forEach { tab ->

@@ -102,4 +102,16 @@ sealed interface Route: NavKey {
         val accountId: String,
         val providerDialogId: String
     ) : Route
+
+    @Serializable
+    data class ChatMembers(
+        val accountId: String,
+        val providerDialogId: String
+    ) : Route
+
+    @Serializable
+    data class ChatRecentActions(
+        val accountId: String,
+        val providerDialogId: String
+    ) : Route
 }

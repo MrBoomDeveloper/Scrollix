@@ -44,6 +44,9 @@ dependencies:
 
 dependencies@android:
   - $libs.androidx.activity.compose
+  # Animated GIF decoding for network images. Coil only supports GIFs when
+  # this Android-only extension is on the classpath.
+  - $libs.coil.gif
   # The fused provider picks the right radio; the platform LocationManager
   # stays as the fallback where Play services is missing.
   - com.google.android.gms:play-services-location:21.3.0

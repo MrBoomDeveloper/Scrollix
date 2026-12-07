@@ -8,6 +8,7 @@ import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.data.outbox.photoKeepsPhotoForm
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
 import com.mrboomdev.scrollix.features.dialog.viewmodel.clearComposer
+import com.mrboomdev.scrollix.isDesktopPlatform
 import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
 import com.mrboomdev.scrollix.platform.media.RecordedMedia
 
@@ -87,7 +88,10 @@ internal fun DialogScreenViewModel.sendMessage(
     // message that does not exist yet on the schedule path anyway.
     if (editingMessage != null && (scheduling != null || silent)) return
 
-    keyboardController?.hide()
+    // A phone keeps the keyboard open after sending, so the next message can
+    // be typed without tapping the field again. Desktop hides it because the
+    // input is not tied to an on-screen keyboard.
+    if (isDesktopPlatform()) keyboardController?.hide()
 
     val editing = editingMessage
 

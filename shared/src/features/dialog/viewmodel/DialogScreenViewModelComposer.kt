@@ -14,6 +14,7 @@ import com.mrboomdev.scrollix.features.dialog.composer.PendingAttachment
 import com.mrboomdev.scrollix.features.dialog.composer.adjustFormatting
 import com.mrboomdev.scrollix.features.dialog.composer.appendWaveformLevel
 import com.mrboomdev.scrollix.features.dialog.composer.applyLink
+import com.mrboomdev.scrollix.features.dialog.composer.clearFormatting
 import com.mrboomdev.scrollix.features.dialog.composer.conversionForPaste
 import com.mrboomdev.scrollix.features.dialog.composer.mergedFormatting
 import com.mrboomdev.scrollix.features.dialog.composer.shouldApplyRemoteDraft
@@ -259,6 +260,15 @@ internal fun DialogScreenViewModel.clearComposerFormatting() {
 
     recordComposerEdit(ComposerEditKind.Discrete)
     inputFormatting = emptyList()
+    scheduleDraftSave()
+}
+
+/** Removes every style from the selected range, keeping the other ranges. */
+internal fun DialogScreenViewModel.clearComposerSelectionFormatting() {
+    if (inputSelection.collapsed) return
+
+    recordComposerEdit(ComposerEditKind.Discrete)
+    inputFormatting = inputFormatting.clearFormatting(inputSelection)
     scheduleDraftSave()
 }
 

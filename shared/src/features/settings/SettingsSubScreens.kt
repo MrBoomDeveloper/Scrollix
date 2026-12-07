@@ -6,6 +6,7 @@ import com.mrboomdev.scrollix.data.model.StickerPack
 import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.CircleVideoCamera
 import com.mrboomdev.scrollix.features.dialog.DialogChatBackground
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.components.PickerSticker
@@ -37,6 +38,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -100,6 +102,9 @@ internal fun SettingsSubScreenHost(
                 SettingsSubScreen.SystemEmoji -> SystemEmojiScreen()
                 SettingsSubScreen.StickerPacks -> PackOrderScreen(StickerPackKind.Sticker)
                 SettingsSubScreen.EmojiPacks -> PackOrderScreen(StickerPackKind.CustomEmoji)
+                SettingsSubScreen.CircleCamera -> CircleCameraSettingsScreen()
+                SettingsSubScreen.AvatarShape -> AvatarShapeSettingsScreen()
+                SettingsSubScreen.StickerSize -> StickerSizeSettingsScreen()
             }
         }
     }
@@ -236,6 +241,70 @@ private fun SampleBubble(text: String, isOutgoing: Boolean) {
 
         if (!isOutgoing) {
             Spacer(Modifier.weight(1f))
+        }
+    }
+}
+
+/**
+ * The camera every circle video message starts with. "Ask" leaves the choice
+ * to the recording overlay; the other two make it automatic.
+ */
+@Composable
+internal fun CircleCameraSettingsScreen() {
+    val settings by AppSettingsStore.state.collectAsState()
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Text(
+            text = "This controls the camera used when a circle video message starts. " +
+                "You can still switch cameras while recording.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.secondary
+        )
+
+        CircleVideoCamera.entries.forEach { option ->
+            val selected = settings.circleVideoCamera == option
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp),
+                color = if (selected) {
+                    MaterialTheme.colorScheme.secondaryContainer
+                } else {
+                    MaterialTheme.colorScheme.surfaceContainer
+                },
+                onClick = {
+                    AppSettingsStore.update { current ->
+                        current.copy(circleVideoCamera = option)
+                    }
+                }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(selected = selected, onClick = null)
+
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            text = option.label,
+                            style = MaterialTheme.typography.bodyLarge
+                        )
+
+                        Text(
+                            text = option.description,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                    }
+                }
+            }
         }
     }
 }

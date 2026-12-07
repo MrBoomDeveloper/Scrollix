@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.data.api
 
+import dev.g000sha256.tdl.dto.DirectMessagesChatTopic
 import dev.g000sha256.tdl.dto.FormattedText
 import dev.g000sha256.tdl.dto.NetworkStatisticsEntryCall
 import dev.g000sha256.tdl.dto.NetworkStatisticsEntryFile
@@ -11,12 +12,15 @@ import dev.g000sha256.tdl.dto.NetworkTypeWiFi
 import dev.g000sha256.tdl.TdlResult
 import dev.g000sha256.tdl.dto.*
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withTimeoutOrNull
 import com.mrboomdev.scrollix.data.model.ActiveSessionInfo
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.ChatTopic
+import com.mrboomdev.scrollix.data.model.MessageTextFormat
 import com.mrboomdev.scrollix.data.model.NotificationException
 import com.mrboomdev.scrollix.data.model.NotificationScope
 import com.mrboomdev.scrollix.data.model.NotificationSettings
@@ -232,6 +236,40 @@ internal suspend fun TelegramSession.loadTopicsImpl(providerDialogId: String, qu
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
     return try {
+        // A channel direct messages chat is a monoforum: every topic is a
+        // private conversation with one user. TDLib rejects the forum call
+        // there and sends the monoforum topics through updates instead.
+        val directLoad = client.loadDirectMessagesChatTopics(chatId = chatId, limit = 100)
+        if (directLoad is TdlResult.Success) {
+            // TDLib sends topics as updates around the Ok. Wait briefly for
+            // the first batch instead of returning an empty list the UI would
+            // not ask for again.
+            withTimeoutOrNull(2_000) {
+                _directMessageTopics.first { topics -> !topics[chatId].isNullOrEmpty() }
+            }
+
+            val topics = _directMessageTopics.value[chatId].orEmpty().values
+                .filter { query.isBlank() || it.senderName(this).contains(query.trim(), ignoreCase = true) }
+                .sortedByDescending { it.order }
+
+            return Result.success(
+                topics.map { topic ->
+                    ChatTopic(
+                        id = topic.id,
+                        title = topic.senderName(this),
+                        unreadCount = topic.unreadCount.toInt(),
+                        isClosed = false,
+                        lastMessageText = topic.lastMessage?.let(::messagePreview).orEmpty(),
+                        lastMessageTimestamp = (topic.lastMessage?.date ?: 0).toLong() * 1000L,
+                        iconCustomEmojiId = null,
+                        isGeneral = false,
+                        isPinned = false,
+                        isMuted = false
+                    )
+                }
+            )
+        }
+
         val topics = when (val result = client.getForumTopics(
             chatId = chatId,
             query = query.trim(),
@@ -271,20 +309,39 @@ internal suspend fun TelegramSession.loadTopicsImpl(providerDialogId: String, qu
     }
 }
 
-internal suspend fun TelegramSession.loadTopicMessagesImpl(providerDialogId: String, topicId: Long, limit: Int): Result<List<ChatMessage>> {
+internal suspend fun TelegramSession.loadTopicMessagesImpl(
+    providerDialogId: String,
+    topicId: Long,
+    limit: Int,
+    fromMessageId: Long = 0L
+): Result<List<ChatMessage>> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
     return try {
-        val result = when (val response = client.getForumTopicHistory(
+        // Try the monoforum history first: a direct messages topic id is not a
+        // forum topic id, and the forum call fails on such a chat.
+        val directHistory = client.getDirectMessagesChatTopicHistory(
             chatId = chatId,
-            forumTopicId = topicId.toInt(),
-            fromMessageId = 0,
+            topicId = topicId,
+            fromMessageId = fromMessageId,
             offset = 0,
             limit = limit
-        )) {
-            is TdlResult.Success -> response.result
-            is TdlResult.Failure -> return Result.failure(Exception(response.message))
+        )
+
+        val result = if (directHistory is TdlResult.Success) {
+            directHistory.result
+        } else {
+            when (val response = client.getForumTopicHistory(
+                chatId = chatId,
+                forumTopicId = topicId.toInt(),
+                fromMessageId = fromMessageId,
+                offset = 0,
+                limit = limit
+            )) {
+                is TdlResult.Success -> response.result
+                is TdlResult.Failure -> return Result.failure(Exception(response.message))
+            }
         }
 
         // TDLib returns newest first; the chat UI renders oldest first.
@@ -298,7 +355,7 @@ internal suspend fun TelegramSession.loadTopicMessagesImpl(providerDialogId: Str
     }
 }
 
-internal suspend fun TelegramSession.sendTopicMessageImpl(providerDialogId: String, topicId: Long, text: String, customEmojis: List<CustomEmojiSpan>): Result<Unit> {
+internal suspend fun TelegramSession.sendTopicMessageImpl(providerDialogId: String, topicId: Long, text: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat> = emptyList()): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -307,26 +364,39 @@ internal suspend fun TelegramSession.sendTopicMessageImpl(providerDialogId: Stri
         return Result.failure(IllegalArgumentException("Message is empty"))
     }
 
-    return try {
-        when (val result = client.sendMessage(
-            chatId = chatId,
-            topicId = MessageTopicForum(topicId.toInt()),
-            inputMessageContent = InputMessageText(
-                text = FormattedText(
-                    text = trimmed,
-                    entities = customEmojiEntities(text, customEmojis)
-                ),
-                linkPreviewOptions = null,
-                clearDraft = true
-            )
-        )) {
-            is TdlResult.Success -> {
-                upsertMessage(result.result)
-                Result.success(Unit)
-            }
+    val content = InputMessageText(
+        text = FormattedText(
+            text = trimmed,
+            entities = customEmojiEntities(text, customEmojis) +
+                formattingEntities(text, formatting)
+        ),
+        linkPreviewOptions = null,
+        clearDraft = true
+    )
 
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
+    return try {
+        // The direct topic succeeds on a monoforum chat; a forum topic only on
+        // a normal forum. Trying both avoids having to guess the chat kind.
+        var lastFailure: TdlResult.Failure? = null
+        for (topic in listOf(
+            MessageTopicDirectMessages(topicId),
+            MessageTopicForum(topicId.toInt())
+        )) {
+            when (val result = client.sendMessage(
+                chatId = chatId,
+                topicId = topic,
+                inputMessageContent = content
+            )) {
+                is TdlResult.Success -> {
+                    upsertMessage(result.result)
+                    return Result.success(Unit)
+                }
+
+                is TdlResult.Failure -> lastFailure = result
+            }
         }
+
+        Result.failure(lastFailure?.toSessionException() ?: Exception("Message was not sent"))
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {
@@ -457,6 +527,18 @@ internal suspend fun TelegramSession.terminateSessionImpl(sessionId: Long): Resu
         is TdlResult.Success -> Result.success(Unit)
         is TdlResult.Failure -> Result.failure(result.toSessionException())
     }
+}
+
+/** Display name of the user behind a channel direct messages topic. */
+private fun DirectMessagesChatTopic.senderName(session: TelegramSession): String {
+    val name = when (val sender = senderId) {
+        is MessageSenderUser -> session._users.value[sender.userId]
+            ?.let { user -> session.userDisplayName(user) }
+        is MessageSenderChat -> session._chats.value[sender.chatId]?.title
+        else -> null
+    }
+
+    return name?.takeIf { it.isNotBlank() } ?: "Direct messages"
 }
 
 internal suspend fun TelegramSession.terminateOtherSessionsImpl(): Result<Unit> {

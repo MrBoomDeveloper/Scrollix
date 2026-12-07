@@ -4,7 +4,8 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -24,9 +25,12 @@ import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
 import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
 import com.mrboomdev.scrollix.ui.icons.check_icon
+import com.mrboomdev.scrollix.ui.icons.close_icon
+import com.mrboomdev.scrollix.ui.icons.merge_icon
 import com.mrboomdev.scrollix.ui.icons.done_all_icon
 import com.mrboomdev.scrollix.ui.icons.verified_icon
 import kotlinx.collections.immutable.ImmutableList
@@ -44,7 +48,9 @@ import kotlinx.collections.immutable.ImmutableList
 internal fun MergedDialogItem(
     entries: ImmutableList<AccountDialogEntry>,
     isSelected: Boolean,
-    onOpenDialog: (AccountDialogEntry) -> Unit
+    onOpenDialog: (AccountDialogEntry) -> Unit,
+    onMerge: (AccountDialogEntry) -> Unit = {},
+    onSeparate: (AccountDialogEntry) -> Unit = {}
 ) {
     val latest = remember(entries) {
         entries.maxByOrNull { entry -> entry.dialog.timestamp } ?: entries.first()
@@ -94,7 +100,7 @@ internal fun MergedDialogItem(
 								Box(
 									modifier = Modifier
 										.size(18.dp)
-										.clip(CircleShape)
+										.clip(avatarShape())
 										.background(MaterialTheme.colorScheme.background)
 										.padding(1.5.dp)
 								) {
@@ -196,7 +202,9 @@ internal fun MergedDialogItem(
                     entries.forEach { entry ->
                         MergedEntryRow(
                             entry = entry,
-                            onClick = { onOpenDialog(entry) }
+                            onClick = { onOpenDialog(entry) },
+                            onMerge = { onMerge(entry) },
+                            onSeparate = { onSeparate(entry) }
                         )
                     }
                 }
@@ -213,17 +221,26 @@ internal fun MergedDialogItem(
 @Composable
 private fun MergedEntryRow(
     entry: AccountDialogEntry,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onMerge: () -> Unit,
+    onSeparate: () -> Unit
 ) {
     val dialog = entry.dialog
     val session = remember(dialog.accountId) { ApiManager.session(dialog.accountId) }
+    var menuExpanded by remember(dialog.providerDialogId) { mutableStateOf(false) }
 
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = Color.Transparent,
-        onClick = onClick
-    ) {
-        Row(
+    Box {
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .combinedClickable(
+                    onClick = onClick,
+                    onLongClick = { menuExpanded = true }
+                )
+                .onSecondaryClick { menuExpanded = true },
+            color = Color.Transparent
+        ) {
+            Row(
             modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -242,7 +259,7 @@ private fun MergedEntryRow(
                         .align(Alignment.BottomEnd)
                         .offset(x = 3.dp, y = 3.dp)
                         .size(17.dp)
-                        .clip(CircleShape)
+                        .clip(avatarShape())
                         .background(MaterialTheme.colorScheme.background)
                         .padding(1.5.dp)
                 ) {
@@ -276,14 +293,11 @@ private fun MergedEntryRow(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (dialog.lastMessageIsOutgoing) {
-                        Text(
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary,
-                            text = "You:",
-                            maxLines = 1
-                        )
-                    }
+                    DialogLastMessageAuthor(
+                        dialog = dialog,
+                        account = entry.account,
+                        compact = true
+                    )
 
                     dialog.lastMessageMedia?.let { media ->
                         DialogMediaPreview(
@@ -337,6 +351,43 @@ private fun MergedEntryRow(
                     UnreadCountBadge(count = dialog.unreadCount, selected = false)
                 }
             }
+            }
+        }
+
+        DropdownMenu(
+            expanded = menuExpanded,
+            onDismissRequest = { menuExpanded = false },
+            shape = MaterialTheme.shapes.extraLarge
+        ) {
+            DropdownMenuItem(
+                text = { Text("Open chat") },
+                onClick = {
+                    menuExpanded = false
+                    onClick()
+                }
+            )
+
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(imageVector = merge_icon, contentDescription = null)
+                },
+                text = { Text("Merge with chat…") },
+                onClick = {
+                    menuExpanded = false
+                    onMerge()
+                }
+            )
+
+            DropdownMenuItem(
+                leadingIcon = {
+                    Icon(imageVector = close_icon, contentDescription = null)
+                },
+                text = { Text("Remove from merge") },
+                onClick = {
+                    menuExpanded = false
+                    onSeparate()
+                }
+            )
         }
     }
 }

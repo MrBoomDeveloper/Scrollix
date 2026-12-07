@@ -218,6 +218,15 @@ private fun FeedMediaContent(
     ) {
         if (canPlayInline) {
             FeedInlineVideo(media = media)
+        } else if (media.kind == FeedMediaKind.Gif) {
+            // A gallery GIF has no video rendition, and Coil's animated decoder
+            // is Android-only. The actual draws the frames on desktop too.
+            AnimatedNetworkImage(
+                url = media.url,
+                contentDescription = null,
+                contentScale = contentScale,
+                modifier = Modifier.fillMaxSize()
+            )
         } else {
             AsyncImage(
                 modifier = Modifier.fillMaxSize(),
@@ -254,6 +263,15 @@ private fun FeedInlineVideo(media: FeedMedia) {
         isPlaying = runCatching {
             player.loadUrl(url, autoPlay = true)
         }.getOrDefault(false)
+
+        // A manifest can be rejected by a CDN while the progressive file next
+        // to it still plays. Try the post's direct URL before falling back to
+        // a still image.
+        if (!isPlaying && media.url != url) {
+            isPlaying = runCatching {
+                player.loadUrl(media.url, autoPlay = true)
+            }.getOrDefault(false)
+        }
     }
 
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -289,6 +307,15 @@ internal fun PlayBadge(modifier: Modifier = Modifier) {
         )
     }
 }
+
+/** One animated GIF, played where Coil cannot decode it (desktop JVM). */
+@Composable
+internal expect fun AnimatedNetworkImage(
+    url: String,
+    contentDescription: String?,
+    contentScale: ContentScale,
+    modifier: Modifier
+)
 
 /** Card shape of an attachment, clamped so one odd asset cannot break it. */
 internal fun FeedMedia.aspectRatio(): Float {

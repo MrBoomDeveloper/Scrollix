@@ -207,6 +207,14 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
         }
 
 
+        is UpdateDirectMessagesChatTopic -> {
+            val topic = update.topic
+            _directMessageTopics.update { chats ->
+                val topics = chats[topic.chatId].orEmpty()
+                chats + (topic.chatId to (topics + (topic.id to topic)))
+            }
+        }
+
         is UpdateChatIsMarkedAsUnread -> {
             updateChat(update.chatId) {
                 it.copy(isMarkedAsUnread = update.isMarkedAsUnread)

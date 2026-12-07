@@ -19,6 +19,8 @@ import com.mrboomdev.scrollix.data.model.MessageRichBlock
 import com.mrboomdev.scrollix.data.model.MessageRichTextStyle
 import com.mrboomdev.scrollix.data.model.MessageScheduling
 import com.mrboomdev.scrollix.data.model.MessageSendState
+import com.mrboomdev.scrollix.data.model.MessageServiceInfo
+import com.mrboomdev.scrollix.data.model.MessageServiceUser
 import com.mrboomdev.scrollix.data.model.MessageReplyKeyboard
 import com.mrboomdev.scrollix.data.model.ReplyKeyboardButton
 import com.mrboomdev.scrollix.data.model.ReplyKeyboardButtonKind
@@ -109,6 +111,11 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
         },
         isOutgoing = message.isOutgoing,
         isService = isServiceContent(message.content),
+        serviceInfo = mapServiceInfo(
+            content = message.content,
+            senderId = message.senderId,
+            isOutgoing = message.isOutgoing
+        ),
         media = mapMedia(message.content),
         mediaAlbumId = message.mediaAlbumId.takeIf { it != 0L },
         poll = mapPoll(message.content),
@@ -889,6 +896,44 @@ internal fun TelegramSession.messageText(
         )
     }
 }
+
+internal fun TelegramSession.mapServiceInfo(
+    content: MessageContent,
+    senderId: MessageSender?,
+    isOutgoing: Boolean
+): MessageServiceInfo? {
+    val userIds = when (content) {
+        is MessageChatAddMembers -> content.memberUserIds.toList()
+        is MessageChatDeleteMember -> listOf(content.userId)
+        else -> emptyList()
+    }
+
+    val users = _users.value
+    val mentioned = userIds.distinct().mapNotNull { userId ->
+        users[userId]?.let { user ->
+            MessageServiceUser(id = userId, name = userDisplayName(user))
+        }
+    }
+
+    // Other service events name their actor in the composer, not a target:
+    // keep that person clickable too (wallpaper/photo/title changes).
+    val actor = if (mentioned.isEmpty() && !isOutgoing) {
+        (senderId as? MessageSenderUser)?.let { sender ->
+            users[sender.userId]?.let { user ->
+                MessageServiceUser(id = sender.userId, name = userDisplayName(user))
+            }
+        }
+    } else {
+        null
+    }
+
+    val all = (mentioned + listOfNotNull(actor)).distinctBy { user -> user.id }
+
+    return all.takeIf { it.isNotEmpty() }?.let { list ->
+        MessageServiceInfo(users = list)
+    }
+}
+
 
 internal fun TelegramSession.isServiceContent(content: MessageContent): Boolean {
     return when (content) {

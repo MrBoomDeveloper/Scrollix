@@ -68,6 +68,9 @@ fun VideoPlayer(
     }
     var isMuted by remember(media.fileId) { mutableStateOf(false) }
     var isSeeking by remember(media.fileId) { mutableStateOf(false) }
+    var streamAttempted by remember(media.fileId, media.fileUniqueId) {
+        mutableStateOf(false)
+    }
     var seekValue by remember(media.fileId) { mutableLongStateOf(0L) }
     var qualityIndex by remember(media.fileId) { mutableIntStateOf(-1) }
 
@@ -82,6 +85,23 @@ fun VideoPlayer(
 
     DisposableEffect(player) {
         onDispose { player.stop() }
+    }
+
+    /** Last resort: fetch the whole file when a range stream makes no progress. */
+    suspend fun loadDownloaded(): Boolean {
+        val fileId = servedFileId ?: return false
+        val bytes = session?.loadMediaBytes(fileId, servedUniqueId)
+
+        if (bytes == null) {
+            loadError = "Couldn't download this video"
+            return false
+        }
+
+        loadError = null
+
+        return player.load(bytes, startPositionMs = 0L, autoPlay = isActive).also { loaded ->
+            if (!loaded) loadError = "Can't play this video"
+        }
     }
 
     LaunchedEffect(servedFileId, servedUniqueId, session) {
@@ -111,22 +131,39 @@ fun VideoPlayer(
 
             if (streamed) {
                 loadError = null
+                streamAttempted = true
+
+                // A range source can report success and then stall: TDLib may
+                // never finish the first window, and some CDNs keep a request
+                // open forever. If the player has not advanced after a short
+                // grace period, fall back to the full download instead of
+                // leaving the spinner up for minutes.
+                kotlinx.coroutines.delay(20_000L)
+
+                val state = player.state.value
+                val madeProgress = state.isPlaying || state.positionMs > 0L
+
+                if (isActive && !madeProgress && state.error == null) {
+                    player.stop()
+                    loadDownloaded()
+                }
+
                 return@LaunchedEffect
             }
         }
 
-        val bytes = session?.loadMediaBytes(fileId, servedUniqueId)
-        if (bytes == null) {
-            loadError = "Couldn't download this video"
-            return@LaunchedEffect
-        }
-
-        loadError = null
-
         // The decoder is driven from the main thread on every platform; the
         // download above is the only part that runs off it.
-        if (!player.load(bytes, startPositionMs = 0L, autoPlay = isActive)) {
-            loadError = "Can't play this video"
+        loadDownloaded()
+    }
+
+    // A stream may open and then fail while decoding. Downloading the file is
+    // slower but much more reliable than leaving the viewer on the error frame.
+    LaunchedEffect(state.error, streamAttempted) {
+        if (state.error != null && streamAttempted) {
+            streamAttempted = false
+            player.stop()
+            loadDownloaded()
         }
     }
 

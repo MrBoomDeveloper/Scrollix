@@ -22,7 +22,9 @@ import androidx.compose.ui.input.pointer.isSecondaryPressed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
@@ -154,6 +156,13 @@ fun MessageBubble(
 
     /** Where this bubble sits in the window when its context overlay opens. */
     var bubbleBounds by remember(message.messageId) { mutableStateOf(Rect.Zero) }
+
+    // A media-only bubble gets its width from the artwork. The footer below
+    // it must use that same width: filling the row's constraints made a
+    // narrow sticker grow a wide footer, which is what pushed reactions and
+    // the time outside its edges.
+    var artworkWidthPx by remember(message.messageId) { mutableIntStateOf(0) }
+    val density = LocalDensity.current
 
     /** Origin of this row, so a press beside the bubble can be placed. */
     var rowOrigin by remember(message.messageId) { mutableStateOf(Offset.Zero) }
@@ -595,11 +604,15 @@ fun MessageBubble(
                                     }
                                 ) {
                                     Box(
-                                        modifier = Modifier.mediaActionMenu(
-                                            onOpenActionMenu?.let { open ->
-                                                { open(message, bubbleBounds) }
+                                        modifier = Modifier
+                                            .mediaActionMenu(
+                                                onOpenActionMenu?.let { open ->
+                                                    { open(message, bubbleBounds) }
+                                                }
+                                            )
+                                            .onSizeChanged { size ->
+                                                artworkWidthPx = size.width
                                             }
-                                        )
                                     ) {
                                         mediaContent()
 
@@ -640,7 +653,13 @@ fun MessageBubble(
                                             onReaction = onReaction,
                                             onShowReactions = onShowReactions,
                                             onRetrySend = onRetrySend,
-                                            modifier = Modifier.padding(top = 4.dp)
+                                            modifier = Modifier
+                                                .width(
+                                                    with(density) {
+                                                        artworkWidthPx.toDp()
+                                                    }
+                                                )
+                                                .padding(top = 4.dp)
                                         )
                                     }
                                 }

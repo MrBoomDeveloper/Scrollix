@@ -26,6 +26,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,9 +52,11 @@ fun ChatAnimationPreview(
     }
     var isLoading by remember(media.fileId, session) { mutableStateOf(true) }
     // Data saver → GIFs and animated stickers are not loaded until the user
-    // allows them again. The still preview stays visible instead. Read once
-    // instead of collecting: a bubble does not need to react while it is open.
-    val animationsAllowed = AppSettingsStore.state.value.dataSaving.animations
+    // allows them again. The still preview stays visible instead.
+    val settings by AppSettingsStore.state.collectAsState()
+    val animationsAllowed = settings.dataSaving.animations
+    val stickerScale = settings.stickerScale.coerceIn(0.5f, 1.5f)
+    val previewWidth = AnimationPreviewWidth * stickerScale
     var revealed by remember(media.fileId, media.fileUniqueId) {
         mutableStateOf(!media.isSpoiler)
     }
@@ -63,7 +66,7 @@ fun ChatAnimationPreview(
     } else {
         1f
     }
-    val widthPx = with(LocalDensity.current) { AnimationPreviewWidth.roundToPx() }
+    val widthPx = with(LocalDensity.current) { previewWidth.roundToPx() }
     val heightPx = (widthPx / aspectRatio).toInt().coerceAtLeast(1)
 
     LaunchedEffect(media.fileId, session, widthPx, heightPx, animationsAllowed) {
@@ -93,8 +96,8 @@ fun ChatAnimationPreview(
         modifier = Modifier
             // Same sizing rule as photos and videos: the bubble's width,
             // capped height, rounded media corners.
-            .fillMaxWidth()
-            .heightIn(max = 320.dp)
+            .width(previewWidth)
+            .heightIn(max = 320.dp * stickerScale)
             .aspectRatio(aspectRatio.coerceIn(0.6f, 2.5f))
             .clip(RoundedCornerShape(MediaCornerRadius))
             .background(MaterialTheme.colorScheme.surfaceContainer)

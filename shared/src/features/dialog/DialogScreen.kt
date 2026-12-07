@@ -22,6 +22,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.mrboomdev.scrollix.data.model.ChatTopic
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.DialogScrollPositionStore
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.features.dialog.composer.VideoNoteRecordingOverlay
@@ -195,6 +197,42 @@ internal fun DialogScreen(
         // the clock that gates it keeps ticking while the chat is open.
         var liveClock by remember { mutableLongStateOf(currentTimeMillis()) }
 
+        // Forum chats keep their topics on screen all the time, on every
+        // window size: the rail is the primary way to move between them.
+        var forumTopics by remember(providerDialogId) {
+            mutableStateOf<List<ChatTopic>>(emptyList())
+        }
+        var isForumLoading by remember(providerDialogId) { mutableStateOf(false) }
+        var activeForumTopic by remember(providerDialogId) {
+            mutableStateOf<ChatTopic?>(null)
+        }
+        val forumTopicKey = "$accountId:$providerDialogId"
+
+        LaunchedEffect(dialog?.isForum, session) {
+            val currentSession = session ?: return@LaunchedEffect
+            if (dialog?.isForum != true) return@LaunchedEffect
+
+            isForumLoading = true
+            currentSession.loadTopics(providerDialogId)
+                .onSuccess { topics ->
+                    forumTopics = topics
+
+                    val stored = AppSettingsStore.state.value
+                        .forumTopicSelection[forumTopicKey]
+
+                    activeForumTopic = topics.firstOrNull { topic ->
+                        topic.id == stored
+                    } ?: topics.maxByOrNull { topic ->
+                        topic.lastMessageTimestamp
+                    } ?: topics.firstOrNull()
+                }
+                .onFailure { failure ->
+                    viewModel.reportError(failure)
+                }
+
+            isForumLoading = false
+        }
+
         LaunchedEffect(Unit) {
             while (true) {
                 delay(30_000)
@@ -220,7 +258,7 @@ internal fun DialogScreen(
         )
 
         Box(modifier = Modifier.fillMaxSize()) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxSize()
                 .screenBlur(actionBlur)
@@ -230,6 +268,31 @@ internal fun DialogScreen(
                     )
                 )
                 .imePadding()
+        ) {
+            if (dialog?.isForum == true) {
+                ForumTopicRail(
+                    topics = forumTopics,
+                    activeTopicId = activeForumTopic?.id,
+                    compact = isMobileLayout,
+                    isLoading = isForumLoading,
+                    session = session,
+                    onSelect = { topic ->
+                        activeForumTopic = topic
+                        AppSettingsStore.update { current ->
+                            current.copy(
+                                forumTopicSelection = current.forumTopicSelection +
+                                    (forumTopicKey to topic.id)
+                            )
+                        }
+                    },
+                    onManage = { showTopics = true }
+                )
+            }
+
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .fillMaxHeight()
         ) {
             // Search owns the top of the screen: the header and the pins
             // would compete with the results for the little vertical space a
@@ -262,6 +325,9 @@ internal fun DialogScreen(
                 dialog?.pinnedMessageId?.let { pinnedId ->
                     PinnedMessageBanner(
                         preview = pinnedPreview,
+                        customEmojis = pinnedMessage?.customEmojis.orEmpty(),
+                        customEmojiData = customEmojiData,
+                        customEmojiAdaptive = customEmojiAdaptive,
                         onOpen = {
                             searchOpen = false
                             searchQuery.clearText()
@@ -312,6 +378,17 @@ internal fun DialogScreen(
                     appWallpaper = appWallpaper
                 )
 
+                val topic = activeForumTopic
+                val topicSession = session
+                if (topic != null && topicSession != null) {
+                    TopicMessages(
+                        session = topicSession,
+                        providerDialogId = providerDialogId,
+                        topic = topic,
+                        modifier = Modifier.fillMaxSize(),
+                        onOpenUser = onOpenUserProfile
+                    )
+                } else {
                 Column(Modifier.fillMaxSize()) {
                     AnimatedVisibility(visible = selectedMessageIds.isNotEmpty()) {
                         Row(
@@ -420,7 +497,9 @@ internal fun DialogScreen(
                         }
                     )
                 }
+                }
             }
+        }
         }
 
             if (isVideoNoteRecording) {
@@ -430,6 +509,8 @@ internal fun DialogScreen(
                     waveform = recordingWaveform,
                     isActive = recordingActive,
                     isSending = isSendingRecording,
+                    canSwitchCamera = mediaRecorder.canSwitchCamera,
+                    onSwitchCamera = { mediaRecorder.switchCamera() },
                     onCancel = { cancelRecording() },
                     onSend = {
                         stopRecording()
@@ -582,6 +663,7 @@ private fun DialogHeader(
         // that can be called.
         if (
             isMobileLayout &&
+            !com.mrboomdev.scrollix.isDesktopPlatform() &&
             dialog?.isSavedMessages != true &&
             dialog?.kind == com.mrboomdev.scrollix.data.model.DialogKind.Direct &&
             !callNumber.isNullOrBlank()

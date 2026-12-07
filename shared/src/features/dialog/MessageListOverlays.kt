@@ -112,6 +112,45 @@ internal fun BoxScope.MessageListOverlays(
  * show: tapping anywhere asks whether to keep waiting or to stop.
  */
 @Composable
+/** Blocks the chat while a pinned/replied jump fetches and lands on a row. */
+internal fun MessageJumpOverlay() {
+    Dialog(
+        onDismissRequest = {},
+        properties = DialogProperties(
+            dismissOnBackPress = false,
+            dismissOnClickOutside = false,
+            usePlatformDefaultWidth = false
+        )
+    ) {
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+            Surface(
+                shape = RoundedCornerShape(20.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 16.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(14.dp)
+                ) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(22.dp),
+                        strokeWidth = 2.dp
+                    )
+
+                    Text(
+                        text = "Opening message…",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
 internal fun FirstMessageJumpOverlay(onCancel: () -> Unit) {
     var confirmCancel by remember { mutableStateOf(false) }
 

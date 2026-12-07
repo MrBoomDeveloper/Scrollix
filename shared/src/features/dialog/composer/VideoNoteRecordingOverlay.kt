@@ -46,6 +46,8 @@ internal fun VideoNoteRecordingOverlay(
     waveform: List<Float>,
     isActive: Boolean,
     isSending: Boolean,
+    canSwitchCamera: Boolean = false,
+    onSwitchCamera: () -> Unit = {},
     onCancel: () -> Unit,
     onSend: () -> Unit
 ) {
@@ -112,6 +114,17 @@ internal fun VideoNoteRecordingOverlay(
                 horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                if (canSwitchCamera) {
+                    TextButton(
+                        enabled = isActive,
+                        onClick = onSwitchCamera
+                    ) {
+                        Text("Flip camera")
+                    }
+
+                    Spacer(Modifier.width(4.dp))
+                }
+
                 TextButton(onClick = onCancel) {
                     Text("Cancel")
                 }

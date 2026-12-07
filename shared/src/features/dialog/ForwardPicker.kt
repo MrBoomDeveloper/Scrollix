@@ -27,6 +27,7 @@ import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
 import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.coroutines.launch
@@ -387,7 +388,7 @@ private fun ForwardTargetCell(
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .border(width = 2.5.dp, color = ringColor, shape = CircleShape)
+                    .border(width = 2.5.dp, color = ringColor, shape = avatarShape())
                     .padding(6.dp)
             ) {
                 if (target.isSavedMessages) {

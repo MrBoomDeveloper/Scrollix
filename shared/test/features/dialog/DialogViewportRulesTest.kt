@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.features.dialog
 
+import kotlinx.datetime.LocalDate
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -224,14 +225,85 @@ class DialogViewportRulesTest {
             )
         )
 
-        // A landing applied under a finger moved the rows being dragged, so
-        // the list jumped as soon as the gesture reached for the history.
+        // An automatic landing applied under a finger moved the rows being
+        // dragged, so the list jumped as soon as the gesture reached for the
+        // history.
         assertFalse(
             DialogViewportRules.shouldPinNewest(
                 requested = true,
                 hasRows = true,
                 hasNewestRow = true,
                 scrolling = true
+            )
+        )
+
+        // An explicit "scroll to latest", however, has to win immediately and
+        // cancel the fling; waiting for the gesture made the button look dead.
+        assertTrue(
+            DialogViewportRules.shouldPinNewest(
+                requested = true,
+                hasRows = true,
+                hasNewestRow = true,
+                scrolling = true,
+                landing = true
+            )
+        )
+    }
+
+    @Test
+    fun `a date is drawn only between two loaded messages`() {
+        val today = LocalDate(2026, 12, 7)
+        val yesterday = LocalDate(2026, 12, 6)
+
+        // A real day boundary between loaded rows.
+        assertTrue(
+            DialogViewportRules.shouldShowDatePill(
+                hasPreviousMessage = true,
+                previousIsGap = false,
+                previousDate = yesterday,
+                date = today
+            )
+        )
+
+        // Same day: the pill belongs to the older page above, not here.
+        assertFalse(
+            DialogViewportRules.shouldShowDatePill(
+                hasPreviousMessage = true,
+                previousIsGap = false,
+                previousDate = today,
+                date = today
+            )
+        )
+
+        // The first row of an incomplete page has history above it that is
+        // not loaded yet, so guessing a separator there caused a shift when
+        // the next page arrived.
+        assertFalse(
+            DialogViewportRules.shouldShowDatePill(
+                hasPreviousMessage = false,
+                previousIsGap = false,
+                previousDate = null,
+                date = today
+            )
+        )
+
+        // The real boundary is hidden inside the gap.
+        assertFalse(
+            DialogViewportRules.shouldShowDatePill(
+                hasPreviousMessage = true,
+                previousIsGap = true,
+                previousDate = null,
+                date = today
+            )
+        )
+
+        // At the true beginning there is a date, just no row above it.
+        assertTrue(
+            DialogViewportRules.shouldShowDatePill(
+                hasPreviousMessage = true,
+                previousIsGap = false,
+                previousDate = null,
+                date = today
             )
         )
     }

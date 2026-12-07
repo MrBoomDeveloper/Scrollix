@@ -15,7 +15,7 @@ class FeedMergeTest {
     )
 
     @Test
-    fun `pages of different providers are mixed by time`() {
+    fun `pages keep the order the providers returned`() {
         val merged = mergeFeedItems(
             previous = emptyList(),
             fetched = listOf(
@@ -26,11 +26,11 @@ class FeedMergeTest {
             )
         )
 
-        assertEquals(listOf("r2", "x2", "r1", "x1"), merged.map { it.id })
+        assertEquals(listOf("r2", "r1", "x2", "x1"), merged.map { it.id })
     }
 
     @Test
-    fun `a later page takes its place in the timeline`() {
+    fun `a later page stays below the posts already shown`() {
         val previous = listOf(item("reddit", "r2", 200), item("x", "x2", 190))
 
         val merged = mergeFeedItems(
@@ -38,7 +38,7 @@ class FeedMergeTest {
             fetched = listOf(item("reddit", "r1", 100), item("x", "x1", 300))
         )
 
-        assertEquals(listOf("x1", "r2", "x2", "r1"), merged.map { it.id })
+        assertEquals(listOf("r2", "x2", "r1", "x1"), merged.map { it.id })
     }
 
     @Test
@@ -52,7 +52,7 @@ class FeedMergeTest {
     }
 
     @Test
-    fun `posts without a timestamp keep a stable order at the tail`() {
+    fun `posts without a timestamp keep their page order`() {
         val merged = mergeFeedItems(
             previous = emptyList(),
             fetched = listOf(
@@ -62,7 +62,6 @@ class FeedMergeTest {
             )
         )
 
-        assertEquals("b2", merged.first().id)
-        assertEquals(listOf("a1", "b1"), merged.drop(1).map { it.id })
+        assertEquals(listOf("b1", "a1", "b2"), merged.map { it.id })
     }
 }

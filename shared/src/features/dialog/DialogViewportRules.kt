@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.features.dialog
 
+import kotlinx.datetime.LocalDate
+
 /**
  * Decisions about the message list that depend only on numbers.
  *
@@ -72,6 +74,25 @@ internal object DialogViewportRules {
     ): Boolean = isAtBottom && laidOut && !scrolling
 
     /**
+     * A date separator belongs between two real, already-loaded messages.
+     *
+     * The first row of a page has no previous row yet, so it used to draw a
+     * date pill even when older history was still unloaded above it. As soon
+     * as the next page arrived with the same day, the pill disappeared and
+     * shrank that row, which pulled the chat under the reader. The same is
+     * true on the first row after an undiscovered gap: the real separator is
+     * inside the gap and must not be guessed.
+     */
+    fun shouldShowDatePill(
+        hasPreviousMessage: Boolean,
+        previousIsGap: Boolean,
+        previousDate: LocalDate?,
+        date: LocalDate
+    ): Boolean = hasPreviousMessage &&
+        !previousIsGap &&
+        (previousDate == null || previousDate != date)
+
+    /**
      * Pin the newest row before layout instead of scrolling to it after.
      *
      * Only an explicit [requested] landing may move the viewport: a jump, a
@@ -94,8 +115,14 @@ internal object DialogViewportRules {
         requested: Boolean,
         hasRows: Boolean,
         hasNewestRow: Boolean,
-        scrolling: Boolean
-    ): Boolean = requested && hasRows && hasNewestRow && !scrolling
+        scrolling: Boolean,
+        /**
+         * An explicit "scroll to latest" landing owns the viewport. It cancels
+         * the reader's fling instead of waiting for the gesture to finish, so
+         * [scrolling] is deliberately ignored for it.
+         */
+        landing: Boolean = false
+    ): Boolean = requested && hasRows && hasNewestRow && (landing || !scrolling)
 
     /**
      * The keyboard (and the strip of its own actions) takes its height from the

@@ -6,8 +6,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -50,13 +52,31 @@ internal fun DialogList(
     onOpenAccountsScreen: () -> Unit,
     onOpenDialog: (AccountDialogEntry) -> Unit,
     onReorderPinned: () -> Unit,
+    customMergedChats: List<com.mrboomdev.scrollix.data.storage.MergedChatGroup> = emptyList(),
+    separatedMergedChats: Set<String> = emptySet(),
+    onMergeChat: (AccountDialogEntry) -> Unit = {},
+    onSeparateChat: (AccountDialogEntry) -> Unit = {},
+    /** Incremented by a second tap on the Home tab. */
+    scrollToTopSignal: Int = 0,
     modifier: Modifier = Modifier
 ) {
-	val rows = remember(entries, mergeDuplicates) {
-        if (mergeDuplicates) groupDuplicateDialogs(entries) else entries.map(::persistentListOf)
+	val rows = remember(entries, mergeDuplicates, customMergedChats, separatedMergedChats) {
+        groupDialogs(
+            entries = entries,
+            mergeDuplicates = mergeDuplicates,
+            customGroups = customMergedChats,
+            separated = separatedMergedChats
+        ).map { row -> row.toImmutableList() }.toImmutableList()
     }
+	val listState = rememberLazyListState()
 
-    LazyColumn(modifier = modifier) {
+	LaunchedEffect(scrollToTopSignal) {
+		if (scrollToTopSignal > 0) {
+			listState.animateScrollToItem(0)
+		}
+	}
+
+    LazyColumn(modifier = modifier, state = listState) {
         items(
             items = rows,
 
@@ -85,13 +105,18 @@ internal fun DialogList(
                     entry = entry,
                     isSelected = isSelected,
 					onClick = { onOpenDialog(entry) },
-                    onReorderPinned = onReorderPinned
+                    onReorderPinned = onReorderPinned,
+                    isMerged = customMergedChats.containing(entry.mergedKey()) != null,
+                    onMerge = { onMergeChat(entry) },
+                    onSeparate = { onSeparateChat(entry) }
                 )
             } else {
                 MergedDialogItem(
                     entries = row,
                     isSelected = isSelected,
-                    onOpenDialog = onOpenDialog
+                    onOpenDialog = onOpenDialog,
+                    onMerge = onMergeChat,
+                    onSeparate = onSeparateChat
                 )
             }
         }

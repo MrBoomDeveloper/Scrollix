@@ -2,13 +2,16 @@ package com.mrboomdev.scrollix.features.settings
 
 import com.mrboomdev.scrollix.data.storage.AppSettings
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.ui.icons.account_circle_icon
 import com.mrboomdev.scrollix.ui.icons.bug_report_icon
+import com.mrboomdev.scrollix.ui.icons.gif_box_icon
 import com.mrboomdev.scrollix.ui.icons.history_icon
 import com.mrboomdev.scrollix.ui.icons.home_icon
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.merge_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
 import com.mrboomdev.scrollix.ui.icons.tab_icon
+import com.mrboomdev.scrollix.ui.icons.videocam_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
 
 import androidx.compose.foundation.rememberScrollState
@@ -106,6 +109,22 @@ internal fun SettingsCategoryContent(
                     onClick = { onOpenScreen(SettingsSubScreen.Wallpaper) }
                 )
 
+                SettingsNavRow(
+                    icon = account_circle_icon,
+                    title = "Avatar shape",
+                    subtitle = "${settings.avatarCornerPercent}% corner rounding",
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.AvatarShape) }
+                )
+
+                SettingsNavRow(
+                    icon = gif_box_icon,
+                    title = "Sticker size",
+                    subtitle = "${(settings.stickerScale * 100).toInt()}% of the default size",
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.StickerSize) }
+                )
+
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
 
                 SettingsSwitch(
@@ -153,6 +172,14 @@ internal fun SettingsCategoryContent(
                     subtitle = "Order packs of every account in one list",
                     selected = false,
                     onClick = { onOpenScreen(SettingsSubScreen.EmojiPacks) }
+                )
+
+                SettingsNavRow(
+                    icon = videocam_icon,
+                    title = "Circle video message camera",
+                    subtitle = settings.circleVideoCamera.label,
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.CircleCamera) }
                 )
 
                 HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)

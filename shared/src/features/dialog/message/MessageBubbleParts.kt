@@ -58,20 +58,17 @@ internal fun MessageFooter(
 
     Row(
         modifier = modifier,
-        // `SpaceBetween` spreads the reactions and the time only when the
-        // caller gives the footer the bubble width. A weight spacer here made
-        // every media bubble as wide as the chat, which pushed the time away
-        // from the artwork.
-        horizontalArrangement = if (hasReactions) {
-            Arrangement.SpaceBetween
-        } else {
-            Arrangement.spacedBy(2.dp, Alignment.End)
-        },
+        // The reaction field takes every pixel the timestamp does not need,
+        // so the time always sits against the trailing edge of the bubble.
+        // Chips wrap inside that field instead of pushing the time out.
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
         verticalAlignment = Alignment.Bottom
     ) {
         if (hasReactions) {
             MessageReactionsRow(
-                modifier = Modifier.padding(top = 4.dp),
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(top = 4.dp),
                 reactions = message.reactions,
                 isOutgoing = message.isOutgoing,
                 onMedia = onMedia,
@@ -88,16 +85,12 @@ internal fun MessageFooter(
             message = message,
             onMedia = onMedia,
             isChannel = isChannel,
-            onRetrySend = onRetrySend,
-            // The chips have a filled background of their own, so a tight
-            // footer (under an artwork) needs a gap before the time instead
-            // of gluing the two together.
-            modifier = if (hasReactions) Modifier.padding(start = 6.dp) else Modifier
+            onRetrySend = onRetrySend
         )
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalFlexBoxApi::class)
 @Composable
 internal fun MessageReactionsRow(
     modifier: Modifier = Modifier,
@@ -111,30 +104,37 @@ internal fun MessageReactionsRow(
     onReaction: ((MessageReactionOption) -> Unit)? = null,
     onShowReactions: ((MessageReactionInfo) -> Unit)? = null
 ) {
-    val accent = if (isOutgoing) {
-        MaterialTheme.colorScheme.onPrimary
-    } else {
-        MaterialTheme.colorScheme.primary
-    }
-    val textColor = when {
-        onMedia -> Color.White
-        isOutgoing -> MaterialTheme.colorScheme.onPrimary
-        else -> MaterialTheme.colorScheme.onPrimary
-    }
+    // An incoming chip that this account has not chosen is a neutral
+    // surface, not the accent color. Only a chosen reaction (and any chip on
+    // an outgoing bubble) is tinted.
+    val neutralChip = MaterialTheme.colorScheme.surfaceContainerHigh
+    val chosenChip = MaterialTheme.colorScheme.primaryContainer
+    val neutralText = MaterialTheme.colorScheme.onSurfaceVariant
+    val chosenText = MaterialTheme.colorScheme.onPrimaryContainer
 
-    Row(
+    FlexBox(
         modifier = modifier.then(if(onMedia) Modifier else {
             Modifier.padding(end = 8.dp)
         }),
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-        verticalAlignment = Alignment.CenterVertically
+        config = {
+            gap(4.dp)
+            wrap(FlexWrap.Wrap)
+        }
     ) {
-        reactions.take(6).forEach { reaction ->
-            val chipColor = if (onMedia) Color.Black else accent
-            val chipAlpha = if (onMedia) {
-                if (reaction.isChosen) 0.55f else 0.35f
-            } else {
-                if (reaction.isChosen) 0.28f else 0.12f
+        reactions.forEach { reaction ->
+            val chipColor = when {
+                onMedia -> Color.Black.copy(alpha = if (reaction.isChosen) 0.55f else 0.35f)
+                isOutgoing -> MaterialTheme.colorScheme.onPrimary.copy(
+                    alpha = if (reaction.isChosen) 0.28f else 0.12f
+                )
+                reaction.isChosen -> chosenChip
+                else -> neutralChip
+            }
+            val textColor = when {
+                onMedia -> Color.White
+                isOutgoing -> MaterialTheme.colorScheme.onPrimary
+                reaction.isChosen -> chosenText
+                else -> neutralText
             }
 
             Surface(
@@ -154,9 +154,7 @@ internal fun MessageReactionsRow(
                     else -> Modifier
                 },
                 shape = RoundedCornerShape(12.dp),
-                color = if(isOutgoing) {
-                    chipColor.copy(alpha = chipAlpha)
-                } else MaterialTheme.colorScheme.primary
+                color = chipColor
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -424,12 +422,11 @@ internal fun LinkPreviewCard(
     }
 
     Surface(
-        // Sizing the card by its content, not by `fillMaxWidth`, keeps it
-        // inside a bubble sized by a short message. A full-width card used to
-        // paint over the time row and turn every tap on the bubble into a tap
-        // on the link.
+        // A preview is part of the bubble, so it spans the bubble's width
+        // instead of shrinking to a small card beside short text. The bubble
+        // itself is still sized by its widest child.
         modifier = modifier
-            .widthIn(min = 180.dp, max = 320.dp)
+            .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable {
                 if (com.mrboomdev.scrollix.DeepLinkHandler.isTelegramLink(preview.url)) {

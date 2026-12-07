@@ -77,6 +77,9 @@ data class Dialog(
     /** Spoiler/bold ranges of [preview], used to keep spoilers hidden in the list. */
     @Transient val previewFormatting: List<MessageTextFormat> = emptyList(),
     @Transient val lastMessageMedia: MessageMedia? = null,
+    /** Author of the last incoming message in a group, for the list preview. */
+    @Transient val lastMessageSenderName: String? = null,
+    @Transient val lastMessageSenderAvatar: Avatar? = null,
     val lastMessageIsOutgoing: Boolean = false,
     val lastMessageIsRead: Boolean = false,
     val timestamp: Long,

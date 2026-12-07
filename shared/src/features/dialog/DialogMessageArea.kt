@@ -20,6 +20,7 @@ import com.mrboomdev.scrollix.features.dialog.message.MessageBubble
 import com.mrboomdev.scrollix.features.dialog.message.MessageBubbleConnection
 import com.mrboomdev.scrollix.features.dialog.message.MessageChecklistCard
 import com.mrboomdev.scrollix.features.dialog.message.MessageDatePill
+import com.mrboomdev.scrollix.features.dialog.message.StickyMessageDatePill
 import com.mrboomdev.scrollix.features.dialog.message.MessageFileCard
 import com.mrboomdev.scrollix.features.dialog.message.ReplyMediaThumbnail
 import com.mrboomdev.scrollix.features.dialog.message.messageDate
@@ -41,6 +42,7 @@ import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInVertically
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -343,7 +345,8 @@ internal fun ColumnScope.DialogMessageArea(
                                 requested = pinRequest != handledPinRequest,
                                 hasRows = visibleMessages.isNotEmpty(),
                                 hasNewestRow = hasNewestRow,
-                                scrolling = isScrolling
+                                scrolling = isScrolling,
+                                landing = messageListState.isJumping
                             )
                         ) {
                             return@SideEffect
@@ -541,7 +544,24 @@ internal fun ColumnScope.DialogMessageArea(
                                             ),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        if (previousDate != date) {
+                                        // Only a separator between two rows
+                                        // that are actually loaded. The first
+                                        // row of a page has older history
+                                        // above it, so drawing its date there
+                                        // removed the pill later and shifted
+                                        // the whole page.
+                                        val previousIsGap =
+                                            previousMessage?.messageId == UndiscoveredMessagesMessageId
+                                        val hasPreviousMessage =
+                                            index > 0 || !history.hasMoreOlder
+
+                                        if (DialogViewportRules.shouldShowDatePill(
+                                                hasPreviousMessage = hasPreviousMessage,
+                                                previousIsGap = previousIsGap,
+                                                previousDate = previousDate,
+                                                date = date
+                                            )
+                                        ) {
                                             MessageDatePill(date)
                                         }
 
@@ -691,7 +711,10 @@ internal fun ColumnScope.DialogMessageArea(
                                             },
                                             onOpenSender = if (
                                                 !message.isOutgoing &&
-                                                !(dialog?.kind ?: DialogKind.Direct).isPeer &&
+                                                (
+                                                    !(dialog?.kind ?: DialogKind.Direct).isPeer ||
+                                                        dialog?.isSavedMessages == true
+                                                    ) &&
                                                 message.senderId > 0
                                             ) {
                                                 { onOpenUserProfile(message.senderId) }
@@ -821,7 +844,11 @@ internal fun ColumnScope.DialogMessageArea(
                                         }
 
                                         if (message.isService) {
-                                            ServiceMessagePill(message.text)
+                                            ServiceMessagePill(
+                                                text = message.text,
+                                                serviceInfo = message.serviceInfo,
+                                                onOpenUser = onOpenUserProfile
+                                            )
                                         } else {
                                         if (shouldAnimate) {
                                             val appearanceState = remember(message.messageId) {
@@ -852,6 +879,56 @@ internal fun ColumnScope.DialogMessageArea(
                         }
                     }
 
+                    // The date of the row under the top edge stays pinned, so
+                    // a long scroll never loses which day it is looking at.
+                    val stickyDate by remember(visibleMessages, listState) {
+                        derivedStateOf {
+                            val first = listState.layoutInfo.visibleItemsInfo
+                                .firstOrNull { info ->
+                                    info.index in visibleMessages.indices &&
+                                        visibleMessages[info.index].messageId !=
+                                            UndiscoveredMessagesMessageId
+                                }
+                                ?: return@derivedStateOf null
+
+                            visibleMessages.getOrNull(first.index)
+                                ?.let { message -> messageDate(message.timestamp) }
+                        }
+                    }
+
+                    // The pill appears while the reader scrolls and fades a
+                    // second after the list stops, so it never hides content
+                    // at rest.
+                    var stickyDateVisible by remember { mutableStateOf(false) }
+
+                    LaunchedEffect(listState.isScrollInProgress) {
+                        if (listState.isScrollInProgress) {
+                            stickyDateVisible = true
+                        } else {
+                            delay(1_000)
+                            stickyDateVisible = false
+                        }
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .align(Alignment.TopCenter)
+                            .padding(top = 6.dp)
+                    ) {
+                        AnimatedVisibility(
+                            visible = stickyDateVisible &&
+                                stickyDate != null &&
+                                searchQuery.text.isBlank() &&
+                                isListRevealed,
+                            enter = fadeIn(),
+                            exit = fadeOut()
+                        ) {
+                            stickyDate?.let { date ->
+                                StickyMessageDatePill(date = date)
+                            }
+                        }
+                    }
+
                     val unreadAnchorId = unreadAnchorMessageId
                     val unreadRowId = unreadJumpRowId(visibleMessages, unreadAnchorId)
                     val isUnreadAnchorVisible by remember(listState, unreadRowId) {
@@ -872,6 +949,8 @@ internal fun ColumnScope.DialogMessageArea(
                         FirstMessageJumpOverlay(
                             onCancel = { messageListState.cancelFirstMessageJump() }
                         )
+                    } else if (isListRevealed && messageListState.isJumping) {
+                        MessageJumpOverlay()
                     }
 
                     MessageListOverlays(

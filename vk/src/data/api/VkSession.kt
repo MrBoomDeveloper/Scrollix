@@ -505,11 +505,35 @@ class VkSession(
     override suspend fun confirmQrCodeAuthentication(link: String): Result<Unit> =
         Result.failure(SessionException(SessionErrorCode.Unsupported, "VK has no QR sign-in here"))
 
+    /**
+     * Web sign-in through VK's implicit OAuth flow. Scrollix uses the public
+     * client id of the official Android app, because VK no longer issues new
+     * client ids for third-party clients.
+     */
+    override suspend fun handleAuthRedirect(url: String): Boolean {
+        val fragment = url.substringAfter('#', missingDelimiterValue = "")
+        if (fragment.isBlank()) return false
+
+        val params = fragment.split('&').mapNotNull { part ->
+            val separator = part.indexOf('=')
+            if (separator <= 0) return@mapNotNull null
+
+            part.substring(0, separator) to
+                java.net.URLDecoder.decode(part.substring(separator + 1), "UTF-8")
+        }.toMap()
+
+        val token = params["access_token"]?.takeIf { it.isNotBlank() } ?: return false
+        submitToken(token)
+        return true
+    }
+
     private fun passwordChallenge(error: String? = null): AuthChallenge = AuthChallenge(
         id = PasswordChallengeId,
         title = "Sign in to VK",
         description = "Enter the phone number or email and the password of the VK account. " +
             "If VK refuses password sign-in for the account, sign in with an access token instead.",
+        oauthUrl = VkOAuthUrl,
+        oauthRedirectUri = VkOAuthRedirectUri,
         fields = listOf(
             AuthField(
                 id = "login",

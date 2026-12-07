@@ -71,33 +71,9 @@ fun layoutMediaGroup(
         rowFor(indices, safe, width, gapWidth, minRow, maxRow)
     }.toMutableList()
 
-    // A group that ends with a single photo keeps the height of the row above
-    // and centers that photo. Stretching it to the whole width turned a square
-    // into a tile larger than the rest of the album, which read as a broken
-    // layout next to Telegram.
-    if (rows.size > 1 && rows.last().tiles.size == 1) {
-        val previous = rows[rows.lastIndex - 1]
-        val tile = rows.last().tiles.single()
-        val ratio = if (tile.height.value > 0f) {
-            tile.width.value / tile.height.value
-        } else {
-            1f
-        }
-
-        rows[rows.lastIndex] = MediaGridRow(
-            tiles = listOf(
-                MediaGridTile(
-                    index = tile.index,
-                    width = (ratio * previous.height.value)
-                        .coerceIn(1f, width)
-                        .dp,
-                    height = previous.height
-                )
-            ),
-            height = previous.height
-        )
-    }
-
+    // A row with one tile must still fill the bubble. Centering it at the
+    // height of the previous row left a visible strip of empty wallpaper on
+    // one side, which is what made an album look like a broken attachment.
     return rows
 }
 

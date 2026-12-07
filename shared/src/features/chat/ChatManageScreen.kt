@@ -39,6 +39,7 @@ fun ChatManageScreen(
     accountId: String,
     providerDialogId: String,
     onBack: () -> Unit,
+    onOpenRecentActions: (() -> Unit)? = null,
     onOpenChat: (providerDialogId: String) -> Unit = {}
 ) {
     val entries by ApiManager.dialogs.collectAsState()
@@ -82,6 +83,8 @@ fun ChatManageScreen(
     }
 
     var title by remember(providerDialogId) { mutableStateOf(dialog?.title.orEmpty()) }
+    var showTitleEditor by remember { mutableStateOf(false) }
+    var titleDraft by remember(providerDialogId) { mutableStateOf("") }
     var description by remember(providerDialogId) { mutableStateOf("") }
     var manage by remember(providerDialogId) { mutableStateOf<ChatManageInfo?>(null) }
     var isPublic by remember(providerDialogId) { mutableStateOf(false) }
@@ -258,6 +261,51 @@ fun ChatManageScreen(
     val canRestrict = isOwner || manage?.permissions?.canRestrictMembers == true
     val canInvite = isOwner || manage?.permissions?.canInviteUsers == true
     val isBasicGroup = manage?.isBasicGroup == true
+
+    if (showTitleEditor) {
+        AlertDialog(
+            onDismissRequest = { if (!isBusy) showTitleEditor = false },
+            title = { Text("Rename chat") },
+            text = {
+                OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = titleDraft,
+                    onValueChange = { titleDraft = it },
+                    label = { Text("Title") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    enabled = titleDraft.isNotBlank() && !isBusy,
+                    onClick = {
+                        scope.launch {
+                            isBusy = true
+                            error = null
+                            session?.setChatTitle(providerDialogId, titleDraft.trim())
+                                ?.onSuccess {
+                                    title = titleDraft.trim()
+                                    status = "Title updated"
+                                    showTitleEditor = false
+                                }
+                                ?.onFailure { error = it.message }
+                            isBusy = false
+                        }
+                    }
+                ) {
+                    Text("Save")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    enabled = !isBusy,
+                    onClick = { showTitleEditor = false }
+                ) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
 
     if (showDeleteForEveryone) {
         AlertDialog(
@@ -940,13 +988,36 @@ fun ChatManageScreen(
         }
 
         item {
-            OutlinedTextField(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                value = title,
-                onValueChange = { title = it },
-                label = { Text("Title") },
-                singleLine = true
-            )
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        text = "Title",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.bodyLarge,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                TextButton(
+                    enabled = canChangeInfo,
+                    onClick = {
+                        titleDraft = title
+                        showTitleEditor = true
+                    }
+                ) {
+                    Text("Edit")
+                }
+            }
         }
 
         item {
@@ -962,22 +1033,20 @@ fun ChatManageScreen(
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(
-                    enabled = !isBusy && title.isNotBlank() && canChangeInfo,
+                    enabled = !isBusy && description.isNotBlank() && canChangeInfo,
                     onClick = {
                         scope.launch {
                             isBusy = true
                             error = null
                             status = null
-                            session?.setChatTitle(providerDialogId, title.trim())
-                                ?.onFailure { error = it.message }
                             session?.setChatDescription(providerDialogId, description.trim())
                                 ?.onFailure { error = it.message }
                             isBusy = false
-                            status = "Saved"
+                            status = "Description saved"
                         }
                     }
                 ) {
-                    Text("Save")
+                    Text("Save description")
                 }
 
             }
@@ -1520,6 +1589,7 @@ fun ChatManageScreen(
                 }
             }
 
+            if (joinRequests.isNotEmpty()) {
             item {
                 HorizontalDivider()
                 Text(
@@ -1527,16 +1597,6 @@ fun ChatManageScreen(
                     text = "Join requests (${joinRequests.size})",
                     style = MaterialTheme.typography.titleMedium
                 )
-            }
-
-            if (joinRequests.isEmpty()) {
-                item {
-                    Text(
-                        text = "No pending requests.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
             }
 
             items(joinRequests, key = { request -> request.userId }) { request ->
@@ -1612,6 +1672,7 @@ fun ChatManageScreen(
                     }
                 }
             }
+            }
         }
 
         status?.let { message ->
@@ -1637,60 +1698,13 @@ fun ChatManageScreen(
         if (manage != null && !isBasicGroup && manage?.permissions?.canManageChat == true) {
             item {
                 HorizontalDivider()
-                Text(
-                    modifier = Modifier.padding(top = 8.dp),
-                    text = "Recent actions",
-                    style = MaterialTheme.typography.titleMedium
-                )
-            }
 
-            if (events.isEmpty()) {
-                item {
-                    Text(
-                        text = "No recent actions available.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.secondary
-                    )
-                }
-            }
-
-            items(events, key = { event -> event.id }) { event ->
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.Top
-                ) {
-                    AvatarImage(
-						modifier = Modifier.size(size = 32.dp),
-						avatar = event.actorAvatar
-					)
-
-                    Column(Modifier.weight(1f)) {
-                        Text(
-                            text = event.actorName,
-                            style = MaterialTheme.typography.bodyMedium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-
-                        Text(
-                            text = event.action,
-                            style = MaterialTheme.typography.bodySmall
-                        )
-
-                        event.description?.let { description ->
-                            Text(
-                                text = description,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.secondary
-                            )
-                        }
-
-                        Text(
-                            text = formatEventDate(event.date),
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.secondary
-                        )
+                if (onOpenRecentActions != null) {
+                    TextButton(
+                        modifier = Modifier.fillMaxWidth(),
+                        onClick = onOpenRecentActions
+                    ) {
+                        Text("Recent actions")
                     }
                 }
             }

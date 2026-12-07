@@ -256,6 +256,11 @@ internal class StreamingHttpSource(
 
         if (size > 0L) exchange.responseHeaders.add("Accept-Ranges", "bytes")
 
+        // Without a type FFmpeg has to probe the stream before it can demux;
+        // on a slow loopback read that probe can time out and leave the player
+        // on a spinner. Telegram files served through this source are MP4.
+        exchange.responseHeaders.add("Content-Type", "video/mp4")
+
         if (range is RangeResult.Unsatisfiable) {
             exchange.responseHeaders.add("Content-Range", "bytes */$size")
             exchange.sendResponseHeaders(416, -1)

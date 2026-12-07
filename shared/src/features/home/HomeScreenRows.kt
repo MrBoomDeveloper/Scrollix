@@ -23,6 +23,7 @@ import com.mrboomdev.scrollix.features.dialog.bots.MainMiniAppDialog
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.*
@@ -32,6 +33,55 @@ import kotlinx.collections.immutable.toImmutableList
 import kotlinx.coroutines.launch
 
 internal fun Dialog.hasUnreadIndicator(): Boolean = unreadCount > 0 || isMarkedAsUnread
+
+/**
+ * Author of the last message in a group preview: the sender's avatar and
+ * name, or the account's own avatar and "You:" for an outgoing message.
+ * Direct chats have no meaningful author here, so they show nothing.
+ */
+@Composable
+internal fun DialogLastMessageAuthor(
+    dialog: Dialog,
+    account: AccountRecord,
+    compact: Boolean = false
+) {
+    if (dialog.kind != DialogKind.Group) return
+    if (!dialog.lastMessageIsOutgoing && dialog.lastMessageSenderName.isNullOrBlank()) return
+
+    val isOutgoing = dialog.lastMessageIsOutgoing
+    val name = if (isOutgoing) {
+        "You:"
+    } else {
+        dialog.lastMessageSenderName + ":"
+    }
+    val avatar = if (isOutgoing) {
+        account.avatar ?: Avatar.fromName(account.displayName)
+    } else {
+        dialog.lastMessageSenderAvatar ?: Avatar.fromName(dialog.lastMessageSenderName.orEmpty())
+    }
+
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        AvatarImage(
+            modifier = Modifier.size(if (compact) 14.dp else 16.dp),
+            avatar = avatar
+        )
+
+        Text(
+            style = if (compact) {
+                MaterialTheme.typography.labelSmall
+            } else {
+                MaterialTheme.typography.bodySmall
+            },
+            color = MaterialTheme.colorScheme.secondary,
+            text = name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+    }
+}
 
 @Composable
 internal fun DialogPreviewText(
@@ -72,7 +122,10 @@ internal fun DialogPreviewText(
 		color = MaterialTheme.colorScheme.secondary,
 		maxLines = 1,
 		overflow = TextOverflow.Ellipsis,
-		spoilersPermanentlyHidden = true
+		spoilersPermanentlyHidden = true,
+		// A tap anywhere on the row opens the chat; a preview link must not
+		// swallow it and navigate away from the list.
+		linksClickable = false
 	)
 }
 
@@ -110,7 +163,10 @@ internal fun DialogItem(
 	entry: AccountDialogEntry,
 	isSelected: Boolean,
 	onClick: () -> Unit,
-	onReorderPinned: () -> Unit
+	onReorderPinned: () -> Unit,
+	isMerged: Boolean = false,
+	onMerge: () -> Unit = {},
+	onSeparate: () -> Unit = {}
 ) {
 	val dialog = entry.dialog
 	val isPinned = dialog.isPinned
@@ -160,7 +216,7 @@ internal fun DialogItem(
 							.align(Alignment.BottomEnd)
 							.offset(x = 4.dp, y = 4.dp)
 							.size(18.dp)
-							.clip(CircleShape)
+							.clip(avatarShape())
 							.background(MaterialTheme.colorScheme.background)
 							.padding(1.5.dp)
 					) {
@@ -244,14 +300,7 @@ internal fun DialogItem(
 								overflow = TextOverflow.Ellipsis
 							)
 						} else {
-							if(dialog.lastMessageIsOutgoing) {
-								Text(
-									style = MaterialTheme.typography.bodyMedium,
-									color = MaterialTheme.colorScheme.secondary,
-									text = "You:",
-									maxLines = 1
-								)
-							}
+							DialogLastMessageAuthor(dialog = dialog, account = entry.account)
 
 							dialog.lastMessageMedia?.let { media ->
 								DialogMediaPreview(
@@ -401,6 +450,40 @@ internal fun DialogItem(
 						)
 					}
 				})
+
+			DropdownMenuItem(
+				leadingIcon = {
+					Icon(
+						imageVector = merge_icon, contentDescription = null
+					)
+				},
+
+				text = {
+					Text(text = "Merge with chat…")
+				},
+
+				onClick = {
+					menuExpanded = false
+					onMerge()
+				})
+
+			if (isMerged) {
+				DropdownMenuItem(
+					leadingIcon = {
+						Icon(
+							imageVector = close_icon, contentDescription = null
+						)
+					},
+
+					text = {
+						Text(text = "Remove from merge")
+					},
+
+					onClick = {
+						menuExpanded = false
+						onSeparate()
+					})
+			}
 
 			DropdownMenuItem(
 				leadingIcon = {

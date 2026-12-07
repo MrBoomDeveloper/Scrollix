@@ -8,6 +8,7 @@ import android.webkit.CookieManager
 import android.webkit.JavascriptInterface
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -56,6 +57,7 @@ actual fun CaptchaView(
                     settings.domStorageEnabled = true
                     settings.databaseEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
+                    settings.javaScriptCanOpenWindowsAutomatically = true
                     settings.setSupportMultipleWindows(false)
 
                     // The check lives in an iframe on another host and keeps
@@ -86,6 +88,11 @@ actual fun CaptchaView(
                         ),
                         "ScrollixCaptcha"
                     )
+
+                    // Some versions of the widget open their result in a
+                    // popup or use a JS dialog; without a chrome client the
+                    // WebView silently stops on that step.
+                    webChromeClient = WebChromeClient()
 
                     webViewClient = object : WebViewClient() {
                         override fun onReceivedError(

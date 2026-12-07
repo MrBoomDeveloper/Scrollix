@@ -32,6 +32,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
@@ -56,6 +58,15 @@ internal fun MessageGallery(
 ) {
     val ratios = remember(media) { media.map(::mediaAspectRatio) }
 
+    // An album may take at most half of the application window, whatever the
+    // source aspect ratio is. The previous fixed 300 dp cap was shorter than
+    // a landscape photo on a phone and left most of the artwork cropped away.
+    val density = LocalDensity.current
+    val windowHeight = with(density) {
+        LocalWindowInfo.current.containerSize.height.toDp()
+    }
+    val albumMaxHeight = (windowHeight / 2).coerceAtLeast(160.dp)
+
     BoxWithConstraints(
         modifier = Modifier
             .widthIn(max = GalleryMaxWidth)
@@ -67,7 +78,8 @@ internal fun MessageGallery(
             layoutMediaGroup(
                 ratios = ratios,
                 availableWidth = maxWidth.coerceAtMost(GalleryMaxWidth),
-                gap = GallerySpacing
+                gap = GallerySpacing,
+                maxHeight = albumMaxHeight
             )
         }
 
