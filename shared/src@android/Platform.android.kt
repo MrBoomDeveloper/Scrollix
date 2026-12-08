@@ -81,6 +81,14 @@ fun setBackgroundServiceRunning(running: Boolean) {
     backgroundServiceRunning = running
 }
 
+/** Tracks whether the restart alarm is armed right now. */
+@Volatile
+private var backgroundWatchdogScheduled = false
+
+fun setBackgroundWatchdogScheduled(scheduled: Boolean) {
+    backgroundWatchdogScheduled = scheduled
+}
+
 actual fun backgroundStatus(): BackgroundStatus {
     val context = AndroidAppContext.context
 
@@ -93,7 +101,9 @@ actual fun backgroundStatus(): BackgroundStatus {
         notificationsAllowed = notificationsAllowed,
         batteryOptimizationIgnored = isIgnoringBatteryOptimizations(),
         startAtLoginSupported = false,
-        traySupported = false
+        traySupported = false,
+        restartWatchdogScheduled = backgroundWatchdogScheduled,
+        oemAutostartSupported = CachedAutostartScreen != null
     )
 }
 
@@ -781,7 +791,81 @@ actual fun requestIgnoreBatteryOptimizations() {
         data = android.net.Uri.parse("package:${context.packageName}")
         addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
     }
-    context.startActivity(intent)
+
+    // A vendor build may ship no direct permission dialog; the allowlist screen
+    // still lets the user pick "Unrestricted" by hand.
+    if (runCatching { context.startActivity(intent) }.isFailure) {
+        runCatching {
+            context.startActivity(
+                android.content.Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+            )
+        }
+    }
+}
+
+/**
+ * Autostart screens of the vendors that ignore the AOSP battery allowlist and
+ * keep a second list of apps allowed to run in the background. The first
+ * component that resolves wins; AOSP devices have none, so the settings row is
+ * hidden there.
+ */
+private val AutostartScreens: List<Pair<String, String>> = listOf(
+    // Xiaomi, Redmi, POCO (MIUI and HyperOS)
+    "xiaomi" to "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+    "redmi" to "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+    "poco" to "com.miui.securitycenter/com.miui.permcenter.autostart.AutoStartManagementActivity",
+    // Huawei (EMUI) and Honor (MagicOS)
+    "huawei" to "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+    "honor" to "com.hihonor.systemmanager/com.hihonor.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+    "honor" to "com.huawei.systemmanager/com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity",
+    // Oppo, Realme, OnePlus (ColorOS and OxygenOS)
+    "oppo" to "com.coloros.safecenter/com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    "realme" to "com.coloros.safecenter/com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    "oneplus" to "com.coloros.safecenter/com.coloros.safecenter.permission.startup.StartupAppListActivity",
+    "oneplus" to "com.oneplus.security/com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity",
+    // Vivo and iQOO (OriginOS and Funtouch)
+    "vivo" to "com.vivo.permissionmanager/com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+    "iqoo" to "com.vivo.permissionmanager/com.vivo.permissionmanager.activity.BgStartUpManagerActivity",
+    // Samsung (One UI): the battery usage screen holds "Unrestricted"
+    "samsung" to "com.samsung.android.lool/com.samsung.android.sm.ui.battery.BatteryActivity",
+    "samsung" to "com.samsung.android.sm/com.samsung.android.sm.ui.battery.BatteryActivity",
+    // Meizu (Flyme)
+    "meizu" to "com.meizu.safe/com.meizu.safe.permission.SmartBGActivity",
+    // Asus (ZenUI)
+    "asus" to "com.asus.mobilemanager/com.asus.mobilemanager.MainActivity"
+)
+
+private fun autostartScreen(packageManager: PackageManager): Intent? {
+    val manufacturer = Build.MANUFACTURER.lowercase()
+    val brand = Build.BRAND.lowercase()
+
+    return AutostartScreens.firstNotNullOfOrNull { (vendor, component) ->
+        if (vendor != manufacturer && vendor != brand) return@firstNotNullOfOrNull null
+        val name = android.content.ComponentName.unflattenFromString(component)
+            ?: return@firstNotNullOfOrNull null
+
+        val intent = Intent().setComponent(name)
+        intent.takeIf {
+            packageManager.queryIntentActivities(it, 0).isNotEmpty()
+        }
+    }
+}
+
+/**
+ * The vendor screen never changes on one device, and the settings screen asks
+ * for the status on every recomposition, so the lookup runs once.
+ */
+private val CachedAutostartScreen: Intent? by lazy {
+    autostartScreen(AndroidAppContext.context.packageManager)
+}
+
+actual fun openAutostartSettings(): Boolean {
+    val context = AndroidAppContext.context
+    val intent = CachedAutostartScreen?.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        ?: return false
+
+    return runCatching { context.startActivity(intent) }.isSuccess
 }
 
 actual suspend fun fetchUrlBytes(url: String): ByteArray? = withContext(Dispatchers.IO) {

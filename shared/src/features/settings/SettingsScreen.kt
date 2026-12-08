@@ -223,6 +223,16 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
+        "Restart watchdog",
+        listOf("restart", "watchdog", "alarm", "service", "background", "swipe")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
+        "Autostart",
+        listOf("autostart", "oem", "miui", "hyperos", "xiaomi", "huawei", "samsung")
+    ),
+    SettingsEntry(
+        SettingsCategory.Notifications,
         "Start at login",
         listOf("autostart", "login", "startup", "linux", "desktop")
     ),

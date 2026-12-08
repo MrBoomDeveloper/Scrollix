@@ -1,55 +1,19 @@
 package com.mrboomdev.scrollix.ui.components
 
-import com.mrboomdev.scrollix.data.emoji.EmojiCatalog
-import com.mrboomdev.scrollix.data.media.WebmAnimation
-import com.mrboomdev.scrollix.data.media.loadWebmAnimation
-import com.mrboomdev.scrollix.data.model.DialogFolderEmoji
-import com.mrboomdev.scrollix.data.model.DialogFolderEmojiFormat
-import com.mrboomdev.scrollix.data.model.MessageMedia
-import com.mrboomdev.scrollix.data.model.MessageStickerFormat
-import com.mrboomdev.scrollix.data.model.StickerPack
-import com.mrboomdev.scrollix.data.model.StickerPackKind
-import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.data.provider.StickerSession
-import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.data.storage.EmojiRecentsStore
-import com.mrboomdev.scrollix.features.home.FolderEmojiImage
-import com.mrboomdev.scrollix.features.home.WebmFrames
-
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.aspectRatio
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,12 +24,22 @@ import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mrboomdev.scrollix.data.emoji.EmojiCatalog
+import com.mrboomdev.scrollix.data.media.WebmAnimation
+import com.mrboomdev.scrollix.data.media.loadWebmAnimation
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.provider.StickerSession
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.EmojiRecentsStore
+import com.mrboomdev.scrollix.features.home.FolderEmojiImage
+import com.mrboomdev.scrollix.features.home.WebmFrames
+import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import com.mrboomdev.scrollix.onSecondaryClick
-import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 
 private val GridSpacing = 2.dp
 
@@ -164,7 +138,8 @@ internal fun EmojiPicker(
     // the anchored desktop popup from its own maximum.
     Surface(
         modifier = modifier.fillMaxWidth(),
-        color = MaterialTheme.colorScheme.surfaceContainer
+        color = MaterialTheme.colorScheme.surfaceContainer,
+		shape = MaterialTheme.shapes.extraLarge
     ) {
         Column(modifier = Modifier.fillMaxSize()) {
             if (!emojiOnly) {

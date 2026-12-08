@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix
 import androidx.compose.animation.*
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
@@ -14,6 +15,7 @@ import androidx.compose.runtime.saveable.listSaver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.font.FontWeight
@@ -36,10 +38,12 @@ import com.mrboomdev.scrollix.features.dialog.bots.WebAppLinkDialog
 import com.mrboomdev.scrollix.features.home.adjacentDialogEntry
 import com.mrboomdev.scrollix.features.home.firstUnreadEntry
 import com.mrboomdev.scrollix.features.share.ShareTargetOverlay
-import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.platform.DismissKeyboardBackHandler
+import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
-import com.mrboomdev.scrollix.ui.components.*
+import com.mrboomdev.scrollix.ui.components.ConfigureCoilImageLoader
+import com.mrboomdev.scrollix.ui.components.FullscreenMediaViewerHost
+import com.mrboomdev.scrollix.ui.components.MediaViewer
 import com.mrboomdev.scrollix.ui.components.dialog.QrScannerDialog
 import com.mrboomdev.scrollix.ui.components.dialog.ShortcutCheatSheetDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetDialog
@@ -57,6 +61,7 @@ import com.mrboomdev.scrollix.ui.theme.ScrollixTheme
 import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.modules.SerializersModule
 import kotlinx.serialization.modules.polymorphic
+import li.songe.morph.compose.AnimatedMorphIcon
 import org.jetbrains.compose.reload.DevelopmentEntryPoint
 
 /** Keeps the wide-layout chat pane selection across navigation and recreation. */
@@ -224,8 +229,16 @@ fun App() {
     if (showBatteryDialog) {
         AlertDialog(
             onDismissRequest = { showBatteryDialog = false },
-            title = { Text("Battery Optimization") },
-            text = { Text("To receive notifications on time, please allow Scrollix to ignore battery optimizations.") },
+            title = { Text("Keep notifications running") },
+            text = {
+                Text(
+                    "Android stops background apps to save battery. Without " +
+                        "this exemption Scrollix cannot restart its connection " +
+                        "service after you swipe the app away, so new messages " +
+                        "stop arriving until you open it again. Allow " +
+                        "unrestricted battery use to keep the connection alive."
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     requestIgnoreBatteryOptimizations()
@@ -585,7 +598,7 @@ fun App() {
 
             AppNavTab(
                 isActive = currentTab == AppTab.Explore,
-                icon = explore_icon,
+                icon = if(currentTab == AppTab.Explore) explore_icon_filled else explore_icon,
                 title = "Explore",
                 onClick = {
                     if (!isRecording) {
@@ -623,7 +636,7 @@ fun App() {
 
             AppNavTab(
                 isActive = currentTab == AppTab.Accounts,
-                icon = account_circle_icon,
+                icon = if(currentTab == AppTab.Accounts) account_circle_icon_filled else account_circle_icon,
                 title = "Accounts",
                 onClick = {
                     if (!isRecording) {
@@ -653,12 +666,11 @@ fun App() {
 						Row {
 							NavigationRail(
 								containerColor = MaterialTheme.colorScheme.background,
-								// The menu lives in HomeScreen on every window size. Keeping
-								// a second copy here hoisted its state into App and left the
-								// rail and the phone with two different menus.
 								header = {
 									Icon(
-										modifier = Modifier.padding(vertical = 6.dp),
+										modifier = Modifier
+											.padding(vertical = 6.dp)
+											.alpha(0f),
 										tint = MaterialTheme.colorScheme.secondary,
 										imageVector = menu_icon,
 										contentDescription = null
@@ -679,9 +691,11 @@ fun App() {
 										),
 
 										icon = {
-											Icon(
+											AnimatedMorphIcon(
+												tint = LocalContentColor.current,
 												imageVector = tab.icon,
-												contentDescription = null
+												contentDescription = null,
+												animationSpec = tween(250)
 											)
 										},
 

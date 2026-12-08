@@ -1,6 +1,7 @@
 package com.mrboomdev.scrollix.features.home
 
 import androidx.compose.animation.*
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
@@ -12,6 +13,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.RectangleShape
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.api.ApiManager
@@ -37,6 +40,7 @@ import kotlinx.collections.immutable.ImmutableList
 @Composable
 internal fun MergedDialogItem(
     entries: ImmutableList<AccountDialogEntry>,
+	selectedEntry: AccountDialogEntry?,
     isSelected: Boolean,
     isPinned: Boolean = false,
     onTogglePin: () -> Unit = {},
@@ -54,11 +58,19 @@ internal fun MergedDialogItem(
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier.fillMaxWidth(),
-        color = when {
-            isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-            else -> Color.Transparent
-        }
+        modifier = Modifier
+			.fillMaxWidth()
+			.padding(horizontal = 2.dp),
+
+		shape = if(expanded) {
+			MaterialTheme.shapes.large
+		} else RectangleShape,
+
+		border = if(expanded) {
+			BorderStroke(1.dp, SolidColor(MaterialTheme.colorScheme.outlineVariant))
+		} else null,
+
+        color = Color.Transparent
     ) {
         Column {
             // The toggle lives on the summary row, not on the whole group:
@@ -206,16 +218,15 @@ internal fun MergedDialogItem(
                 exit = shrinkVertically() + fadeOut()
             ) {
                 Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 4.dp)
+                    modifier = Modifier.fillMaxWidth()
                 ) {
                     entries.forEach { entry ->
                         MergedEntryRow(
                             entry = entry,
                             onClick = { onOpenDialog(entry) },
                             onMerge = { onMerge(entry) },
-                            onSeparate = { onSeparate(entry) }
+                            onSeparate = { onSeparate(entry) },
+							isSelected = entry == selectedEntry
                         )
                     }
                 }
@@ -234,7 +245,8 @@ private fun MergedEntryRow(
     entry: AccountDialogEntry,
     onClick: () -> Unit,
     onMerge: () -> Unit,
-    onSeparate: () -> Unit
+    onSeparate: () -> Unit,
+	isSelected: Boolean
 ) {
     val dialog = entry.dialog
     val session = remember(dialog.accountId) { ApiManager.session(dialog.accountId) }
@@ -249,7 +261,10 @@ private fun MergedEntryRow(
                     onLongClick = { menuExpanded = true }
                 )
                 .onSecondaryClick { menuExpanded = true },
-            color = Color.Transparent
+
+            color = if(isSelected) {
+				MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
+			} else Color.Transparent
         ) {
             Row(
             modifier = Modifier.padding(start = 20.dp, end = 8.dp, top = 4.dp, bottom = 4.dp),

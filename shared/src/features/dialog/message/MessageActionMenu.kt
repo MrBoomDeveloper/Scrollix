@@ -618,7 +618,7 @@ private fun QuickReactionCapsule(
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(28.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh.copy(alpha = 0.98f),
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shadowElevation = 10.dp
     ) {
         Row(
@@ -773,7 +773,7 @@ private fun FocusedMessageBubble(
 private fun ActionCard(actions: List<OverlayAction>) {
     Surface(
         shape = RoundedCornerShape(20.dp),
-        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        color = MaterialTheme.colorScheme.surfaceContainer,
         shadowElevation = 12.dp
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
@@ -799,9 +799,7 @@ private fun ActionCard(actions: List<OverlayAction>) {
 							contentDescription = null,
 							tint = if (action.destructive) {
 								MaterialTheme.colorScheme.error
-							} else {
-								MaterialTheme.colorScheme.onSurfaceVariant
-							}
+							} else MaterialTheme.colorScheme.secondary
 						)
 
 						Spacer(Modifier.width(14.dp))
@@ -812,9 +810,7 @@ private fun ActionCard(actions: List<OverlayAction>) {
 							textAlign = TextAlign.Center,
 							color = if (action.destructive) {
 								MaterialTheme.colorScheme.error
-							} else {
-								MaterialTheme.colorScheme.onSurface
-							}
+							} else MaterialTheme.colorScheme.secondary
 						)
 					}
 				}
@@ -836,9 +832,7 @@ private fun ActionCard(actions: List<OverlayAction>) {
                         contentDescription = null,
                         tint = if (action.destructive) {
                             MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        }
+                        } else MaterialTheme.colorScheme.secondary
                     )
 
                     Spacer(Modifier.width(14.dp))
@@ -848,9 +842,7 @@ private fun ActionCard(actions: List<OverlayAction>) {
                         style = MaterialTheme.typography.bodyLarge,
                         color = if (action.destructive) {
                             MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        }
+                        } else MaterialTheme.colorScheme.secondary
                     )
                 }
             }

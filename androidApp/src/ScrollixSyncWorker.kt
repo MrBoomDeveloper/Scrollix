@@ -20,15 +20,21 @@ class ScrollixSyncWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         try {
             ApiManager.init()
-            // A worker cannot start a foreground service on every Android
-            // version either; asking it to enqueue another fallback here would
-            // loop through WorkManager, so the start stays best-effort.
+
+            // One more start trigger outside the user's control. Android 12+
+            // rejects it until the app is exempt from battery optimization, and
+            // the worker itself runs again in 15 minutes, so a rejection gets a
+            // notification instead of a retry that cannot change the answer.
             val started = ScrollixNotificationService.start(
                 context = applicationContext,
                 scheduleFallback = false
             )
 
-            if (started) Result.success() else Result.retry()
+            if (!started && !ScrollixNotificationService.isRunning) {
+                ScrollixNotificationService.showRestartHelp(applicationContext)
+            }
+
+            Result.success()
         } catch (exception: Exception) {
             Log.w("ScrollixSyncWorker", "Failed to sync: ${exception.message}")
             Result.retry()

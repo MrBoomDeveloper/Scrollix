@@ -22,7 +22,6 @@ import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
 import kotlinx.collections.immutable.ImmutableList
-import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
 
 internal fun HomePage.orderKey(): String = when (this) {
@@ -105,10 +104,12 @@ internal fun DialogList(
 				}
 			}
         ) { row ->
-            val isSelected = row.any { entry ->
+            val selectedEntry = row.firstOrNull { entry ->
                 entry.account.id == selectedDialogAccountId &&
                     entry.dialog.providerDialogId == selectedDialogProviderDialogId
             }
+
+			val isSelected = selectedEntry != null
 
             if (row.size == 1) {
                 val entry = row.first()
@@ -127,6 +128,7 @@ internal fun DialogList(
             } else {
                 MergedDialogItem(
                     entries = row,
+					selectedEntry = selectedEntry,
                     isSelected = isSelected,
                     isPinned = row.isPinnedRow(pinnedChats),
                     onTogglePin = { onTogglePinned(row) },

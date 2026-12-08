@@ -27,7 +27,12 @@ class ScrollixApplication : Application() {
         VkIntegration.init()
         RedditIntegration.init()
         CrashReports.install()
-        ScrollixNotificationService.start(this)
+
+        // The notification service is not started here on purpose: this method
+        // also runs when an alarm, a worker or a notification action wakes the
+        // process in the background, where Android 12+ rejects a foreground
+        // service start. It starts from the visible activity and from the
+        // broadcasts that are exempt from that restriction.
         schedulePeriodicSync()
     }
 

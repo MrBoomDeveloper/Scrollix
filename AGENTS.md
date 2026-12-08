@@ -324,6 +324,12 @@ then drive that live session through the Compose Hot Reload MCP server:
   `setScopeMuted`, `setDialogMuted`). OS notifications fire only for unmuted
   chats and only when the unread count grows; there is no push service once the
   process is dead.
+- The Android connection service starts only from a visible activity or an exempt
+  broadcast (boot, package replaced, time/timezone/locale change), never from
+  `Application.onCreate`, which also runs for background wake-ups. The restart
+  alarm (`NotificationServiceWatchdog`) only succeeds with battery optimization
+  off; a rejected start leaves one tap-to-reconnect notification, never a retry
+  loop.
 - Diagnostics stay on device: the rotating `diagnostics/scrollix.log`, the
   in-memory log, opt-in crash/non-fatal reports and opt-in redacted protocol
   dumps. Never upload, never log secrets, message contents or tokens, and never

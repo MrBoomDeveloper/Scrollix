@@ -90,6 +90,10 @@ actual fun backgroundStatus(): BackgroundStatus {
     )
 }
 
+// Desktops have no vendor autostart list; the login entry above is the only
+// place a background process is allowed to start itself.
+actual fun openAutostartSettings(): Boolean = false
+
 actual fun showDesktopNotification(
     title: String,
     body: String,

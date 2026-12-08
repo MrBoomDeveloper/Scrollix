@@ -1,23 +1,17 @@
 package com.mrboomdev.scrollix.data.api
 
-import dev.g000sha256.tdl.TdlResult
-import dev.g000sha256.tdl.dto.*
-import kotlinx.coroutines.flow.update
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.sync.withLock
 import com.mrboomdev.scrollix.data.diagnostics.AppLog
-import com.mrboomdev.scrollix.data.model.AccountProfile
-import com.mrboomdev.scrollix.data.model.AuthAction
-import com.mrboomdev.scrollix.data.model.AuthChallenge
-import com.mrboomdev.scrollix.data.model.AuthField
-import com.mrboomdev.scrollix.data.model.AuthFieldType
-import com.mrboomdev.scrollix.data.model.AuthState
-import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.model.*
 import com.mrboomdev.scrollix.data.phone.formatPhoneNumber
 import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.generated.BuildConfig
 import com.mrboomdev.scrollix.tdlibDeviceModel
 import com.mrboomdev.scrollix.tdlibSystemVersion
+import dev.g000sha256.tdl.TdlResult
+import dev.g000sha256.tdl.dto.*
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.withLock
 
 internal suspend fun TelegramSession.handleAuthorizationState(state: AuthorizationState) {
     stateMutex.withLock {
@@ -508,11 +502,11 @@ internal fun TelegramSession.userAvatar(user: User): Avatar {
 
 internal fun TelegramSession.userStatusText(user: User): String? {
     return when (val status = _userStatuses.value[user.id] ?: user.status) {
-        is UserStatusOnline -> "online"
-        is UserStatusOffline -> "last seen ${formatTime(status.wasOnline.toLong() * 1000L)}"
-        is UserStatusRecently -> "last seen recently"
-        is UserStatusLastWeek -> "last seen within a week"
-        is UserStatusLastMonth -> "last seen within a month"
+        is UserStatusOnline -> "Online"
+        is UserStatusOffline -> "Last seen ${formatTime(status.wasOnline.toLong() * 1000L)}"
+        is UserStatusRecently -> "Last seen recently"
+        is UserStatusLastWeek -> "Last seen within a week"
+        is UserStatusLastMonth -> "Last seen within a month"
         else -> null
     }
 }

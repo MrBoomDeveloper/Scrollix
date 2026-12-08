@@ -13,6 +13,10 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_REMOTE_MESSAGING"/>
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED"/>
+    <!-- The connection service cannot be restarted from the background without
+         this exemption on Android 12+, and the settings screen asks the user
+         for it. Only the system dialog can grant it. -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
 
     <uses-feature
             android:name="android.hardware.camera.any"
@@ -62,9 +66,19 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED"/>
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED"/>
                 <action android:name="android.intent.action.QUICKBOOT_POWERON"/>
-                <action android:name="com.mrboomdev.scrollix.notifications.RESTART_SERVICE"/>
+                <!-- The only other broadcasts Android 12+ still lets an app
+                     answer with a foreground service start. -->
+                <action android:name="android.intent.action.TIME_SET"/>
+                <action android:name="android.intent.action.TIMEZONE_CHANGED"/>
+                <action android:name="android.intent.action.LOCALE_CHANGED"/>
             </intent-filter>
         </receiver>
+
+        <!-- Restart alarm of the connection service; only this app sends it. -->
+        <receiver
+            android:name=".NotificationServiceWatchdogReceiver"
+            android:enabled="true"
+            android:exported="false"/>
 
         <activity
                 android:exported="true"

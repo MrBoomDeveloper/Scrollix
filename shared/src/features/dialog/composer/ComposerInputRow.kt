@@ -1,61 +1,19 @@
 package com.mrboomdev.scrollix.features.dialog.composer
 
-import kotlinx.coroutines.delay
-import com.mrboomdev.scrollix.isDesktopPlatform
-import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
-import com.mrboomdev.scrollix.data.model.MessageTextFormat
-import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
-import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
-import com.mrboomdev.scrollix.ui.icons.add_icon
-import com.mrboomdev.scrollix.ui.icons.microphone_icon
-import com.mrboomdev.scrollix.ui.icons.mood_icon
-import com.mrboomdev.scrollix.ui.icons.send_icon
-import com.mrboomdev.scrollix.ui.icons.videocam_icon
-
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.foundation.LocalIndication
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.waitForUpOrCancellation
-import androidx.compose.foundation.hoverable
-import androidx.compose.foundation.indication
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.interaction.PressInteraction
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.WindowInsetsSides
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.exclude
-import androidx.compose.foundation.layout.ime
-import androidx.compose.foundation.layout.navigationBars
-import androidx.compose.foundation.layout.only
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.interaction.collectIsHoveredAsState
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,13 +23,7 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.input.key.Key
-import androidx.compose.ui.input.key.KeyEventType
-import androidx.compose.ui.input.key.isCtrlPressed
-import androidx.compose.ui.input.key.isShiftPressed
-import androidx.compose.ui.input.key.key
-import androidx.compose.ui.input.key.onPreviewKeyEvent
-import androidx.compose.ui.input.key.type
+import androidx.compose.ui.input.key.*
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.boundsInWindow
 import androidx.compose.ui.layout.onGloballyPositioned
@@ -82,13 +34,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.PopupProperties
-import com.mrboomdev.scrollix.ui.icons.draft_icon
-import com.mrboomdev.scrollix.ui.icons.image_icon
-import com.mrboomdev.scrollix.ui.icons.location_on_icon
-import com.mrboomdev.scrollix.ui.icons.poll_icon
-import com.mrboomdev.scrollix.ui.icons.task_alt_icon
+import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
+import com.mrboomdev.scrollix.data.model.MessageTextFormat
+import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
+import com.mrboomdev.scrollix.isDesktopPlatform
+import com.mrboomdev.scrollix.platform.media.MediaRecordingKind
+import com.mrboomdev.scrollix.ui.icons.*
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * The input row of the chat composer: attachment menu, text field, emoji
@@ -541,6 +494,7 @@ fun ComposerInputRow(
 
         AnimatedVisibility(input.isNotEmpty() || hasAttachments) {
             SendButton(
+				modifier = Modifier.padding(bottom = 10.dp),
                 enabled = (input.isNotBlank() || hasAttachments) && !isSending,
                 isSending = isSending,
                 onSend = onSend,
@@ -550,4 +504,3 @@ fun ComposerInputRow(
         }
     }
 }
-

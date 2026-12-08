@@ -17,6 +17,7 @@ import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.backgroundStatus
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.isDesktopPlatform
+import com.mrboomdev.scrollix.openAutostartSettings
 import com.mrboomdev.scrollix.openNotificationSettings
 import com.mrboomdev.scrollix.requestIgnoreBatteryOptimizations
 import com.mrboomdev.scrollix.setStartAtLoginEnabled
@@ -57,6 +58,23 @@ fun SettingsBackgroundContent() {
                     "Start Scrollix once; the background service starts with it."
                 }
             )
+        }
+
+        if (!desktop) {
+            SettingsRowGroup(title = "Restart watchdog") {
+                BackgroundValueRow(
+                    title = "Restart watchdog",
+                    value = if (status.restartWatchdogScheduled) "Armed" else "Not armed",
+                    description = if (status.restartWatchdogScheduled) {
+                        "If Android stops the service while the app is away, an " +
+                            "alarm asks for it again. Android only accepts that " +
+                            "request while battery optimization is off."
+                    } else {
+                        "The restart alarm is set while the background service " +
+                            "runs; it is not armed right now."
+                    }
+                )
+            }
         }
 
         if (desktop) {
@@ -124,6 +142,23 @@ fun SettingsBackgroundContent() {
                 }
             }
 
+            if (status.oemAutostartSupported) {
+                SettingsRowGroup(title = "Autostart") {
+                    BackgroundValueRow(
+                        title = "Autostart",
+                        value = "Vendor settings",
+                        description = "MIUI, MagicOS, ColorOS and One UI keep their " +
+                            "own list of apps allowed to run in the background. " +
+                            "Allow Scrollix there as well, or the system will " +
+                            "kill it even with battery optimization off."
+                    )
+
+                    TextButton(onClick = { openAutostartSettings() }) {
+                        Text("Open autostart settings")
+                    }
+                }
+            }
+
             SettingsRowGroup(title = "Start at login") {
                 BackgroundValueRow(
                     title = "Start at login",
@@ -182,13 +217,15 @@ fun SettingsBackgroundContent() {
                         "notification daemon and notify-send. GNOME usually needs " +
                         "the AppIndicator extension to show the tray icon."
                 } else {
-                    "If you force-stop Scrollix, Android will not restart the " +
-                        "background service until you open the app again. Xiaomi " +
-                        "(HyperOS), Huawei (EMUI) and Samsung (One UI) may also " +
-                        "stop background apps unless you allow autostart and " +
-                        "unrestricted battery use. Android 13+ lets you dismiss " +
-                        "the ongoing service notification; the service may still " +
-                        "be running."
+                    "Android rejects a background service restart until battery " +
+                        "optimization is off for Scrollix; with the exemption, a " +
+                        "restart alarm brings the service back after the app is " +
+                        "swiped away. If you force-stop Scrollix, Android cancels " +
+                        "that alarm and nothing restarts until you open the app " +
+                        "again. Xiaomi (HyperOS), Huawei (EMUI) and Samsung " +
+                        "(One UI) also need autostart and unrestricted battery " +
+                        "use. Android 13+ lets you dismiss the ongoing service " +
+                        "notification; the service may still be running."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary

@@ -1,30 +1,24 @@
 package com.mrboomdev.scrollix.features.dialog.composer
 
-import com.mrboomdev.scrollix.onSecondaryClick
-import com.mrboomdev.scrollix.ui.icons.send_icon
-
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.onSecondaryClick
+import com.mrboomdev.scrollix.ui.icons.notifications_off_icon
+import com.mrboomdev.scrollix.ui.icons.schedule_icon
+import com.mrboomdev.scrollix.ui.icons.send_icon
 
 /**
  * The send button. Holding it (or right clicking on desktop) opens a menu with
@@ -36,6 +30,7 @@ import androidx.compose.ui.unit.dp
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun SendButton(
+	modifier: Modifier = Modifier,
     enabled: Boolean,
     isSending: Boolean,
     onSend: () -> Unit,
@@ -47,7 +42,7 @@ internal fun SendButton(
     val hasMenu = onSchedule != null || onSendSilently != null
 
     Box(
-        modifier = Modifier
+        modifier = modifier
             .size(40.dp)
             .clip(CircleShape)
             .background(
@@ -56,17 +51,17 @@ internal fun SendButton(
                 } else {
                     colors.onSurface.copy(alpha = 0.12f)
                 }
-            )
-            .then(
+            ).then(
                 if (hasMenu && enabled) {
                     Modifier.onSecondaryClick { menuExpanded = true }
                 } else {
                     Modifier
                 }
-            )
-            .combinedClickable(
+            ).combinedClickable(
                 enabled = enabled,
                 role = Role.Button,
+				indication = LocalIndication.current,
+				interactionSource = remember { MutableInteractionSource() },
                 onClickLabel = "Send message",
                 onLongClickLabel = if (hasMenu) "Message options" else null,
                 onLongClick = if (hasMenu) {
@@ -98,11 +93,22 @@ internal fun SendButton(
 
         DropdownMenu(
             expanded = menuExpanded,
-            onDismissRequest = { menuExpanded = false }
+            onDismissRequest = { menuExpanded = false },
+			shape = MaterialTheme.shapes.extraLarge
         ) {
             onSendSilently?.let { sendSilently ->
                 DropdownMenuItem(
-                    text = { Text("Send silently") },
+					leadingIcon = {
+						Icon(
+							imageVector = notifications_off_icon,
+							contentDescription = null
+						)
+					},
+
+                    text = {
+						Text("Send silently")
+					},
+
                     onClick = {
                         menuExpanded = false
                         sendSilently()
@@ -112,7 +118,15 @@ internal fun SendButton(
 
             onSchedule?.let { schedule ->
                 DropdownMenuItem(
+					leadingIcon = {
+						Icon(
+							imageVector = schedule_icon,
+							contentDescription = null
+						)
+					},
+
                     text = { Text("Schedule message") },
+
                     onClick = {
                         menuExpanded = false
                         schedule()

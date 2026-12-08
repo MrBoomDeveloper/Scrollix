@@ -1,19 +1,8 @@
 package com.mrboomdev.scrollix.features.home
 
-import com.mrboomdev.scrollix.data.media.WebmAnimation
-import com.mrboomdev.scrollix.data.media.loadWebmAnimation
-import com.mrboomdev.scrollix.data.model.DialogFolderEmoji
-
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.size
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.produceState
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
@@ -21,6 +10,9 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Dp
+import com.mrboomdev.scrollix.data.media.WebmAnimation
+import com.mrboomdev.scrollix.data.media.loadWebmAnimation
+import com.mrboomdev.scrollix.data.model.DialogFolderEmoji
 
 @Composable
 internal fun WebmFolderEmoji(
@@ -40,7 +32,7 @@ internal fun WebmFolderEmoji(
 
     val sizePx = with(LocalDensity.current) {
         size.roundToPx()
-    }.coerceIn(16, 96)
+    }
 
     val animation by produceState<WebmAnimation?>(
         initialValue = null,

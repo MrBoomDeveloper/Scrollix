@@ -103,10 +103,27 @@ data class BackgroundStatus(
     /** This platform supports starting the app at login. */
     val startAtLoginSupported: Boolean,
     /** A tray icon is available to reopen a hidden desktop window. */
-    val traySupported: Boolean
+    val traySupported: Boolean,
+    /**
+     * A restart alarm is armed, so the service comes back on its own after the
+     * system stops it while the app is not on screen (Android only).
+     */
+    val restartWatchdogScheduled: Boolean = false,
+    /**
+     * The device has a vendor autostart screen (MIUI, EMUI, ColorOS, One UI)
+     * that also has to allow Scrollix, in addition to the AOSP battery list.
+     */
+    val oemAutostartSupported: Boolean = false
 )
 
 expect fun backgroundStatus(): BackgroundStatus
+
+/**
+ * Opens the vendor's autostart screen on Android, where MIUI/MagicOS/ColorOS
+ * keep their own list of apps allowed to restart. Returns false when this
+ * device has no such screen and nothing was opened.
+ */
+expect fun openAutostartSettings(): Boolean
 
 /** Whether a visible application surface is in front of the user. */
 expect fun isAppInForeground(): Boolean

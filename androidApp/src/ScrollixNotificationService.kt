@@ -1,6 +1,5 @@
 package com.mrboomdev.scrollix
 
-import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -12,7 +11,6 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
-import android.os.SystemClock
 import android.util.Log
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -29,8 +27,7 @@ import kotlinx.coroutines.launch
 
 private const val ServiceChannelId = "background_connection"
 private const val ServiceChannelName = "Background connection"
-private const val ServiceNotificationId = 0x5C001
-private const val RestartAction = "com.mrboomdev.scrollix.notifications.RESTART_SERVICE"
+internal const val ServiceNotificationId = 0x5C001
 private const val RestartWorkName = "scrollix_notification_service_restart"
 private const val ServiceLogTag = "ScrollixService"
 
@@ -51,7 +48,12 @@ class ScrollixNotificationService : Service() {
     override fun onCreate() {
         super.onCreate()
         promoteToForeground()
+        isRunning = true
         setBackgroundServiceRunning(true)
+
+        // Whatever woke this process (the app, a boot receiver, the restart
+        // alarm or the periodic worker), keep the next restart armed.
+        NotificationServiceWatchdog.schedule(this)
         ApiManager.init()
         createUploadChannel(this)
 
@@ -68,6 +70,7 @@ class ScrollixNotificationService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         promoteToForeground()
+        isRunning = true
         ApiManager.init()
         return START_STICKY
     }
@@ -75,15 +78,21 @@ class ScrollixNotificationService : Service() {
     override fun onTaskRemoved(rootIntent: Intent?) {
         // The swipe is the last moment the app may still start its own
         // foreground service. Ask for it again right away; the alarm below is
-        // only the fallback for when that allowance is already gone.
-        start(this)
-        scheduleRestart(this)
+        // the fallback for when that allowance is already gone or an OEM kills
+        // the process a few seconds later.
+        start(this, scheduleFallback = false)
+        NotificationServiceWatchdog.scheduleAfterTaskRemoved(this)
         super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
+        isRunning = false
         setBackgroundServiceRunning(false)
         cancelUploadNotification()
+
+        // A graceful stop still needs a way back. A force-stop skips onDestroy
+        // and cancels the alarm, which no app can work around.
+        NotificationServiceWatchdog.schedule(this)
         scope.cancel()
         super.onDestroy()
     }
@@ -157,6 +166,11 @@ class ScrollixNotificationService : Service() {
     }
 
     companion object {
+        /** Whether the service is alive in this process right now. */
+        @Volatile
+        var isRunning = false
+            private set
+
         /**
          * Starts the connection service. A rejected start (Android 12+ throws
          * ForegroundServiceStartNotAllowedException, which is an
@@ -184,6 +198,51 @@ class ScrollixNotificationService : Service() {
             }
         }
 
+        /**
+         * Shows the same notification slot the service would own, telling the
+         * user the connection is down. Tapping it opens the app, where a start
+         * is allowed again; a start of the service replaces this notification
+         * because both use [ServiceNotificationId].
+         */
+        fun showRestartHelp(context: Context) {
+            createServiceChannel(context)
+
+            val launchIntent = context.packageManager
+                .getLaunchIntentForPackage(context.packageName)
+                ?.apply { addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP) }
+
+            val contentIntent = launchIntent?.let { intent ->
+                PendingIntent.getActivity(
+                    context,
+                    0,
+                    intent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+            }
+
+            val text = "Tap to reconnect. Allow unrestricted battery use so " +
+                "Android lets Scrollix restart on its own."
+
+            val notification = Notification.Builder(context, ServiceChannelId)
+                .setSmallIcon(android.R.drawable.stat_notify_chat)
+                .setContentTitle("Scrollix is not connected")
+                .setContentText(text)
+                .setStyle(Notification.BigTextStyle().bigText(text))
+                .setCategory(Notification.CATEGORY_ERROR)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(true)
+                .setShowWhen(false)
+                .apply { contentIntent?.let(::setContentIntent) }
+                .build()
+
+            runCatching {
+                context.getSystemService(NotificationManager::class.java)
+                    ?.notify(ServiceNotificationId, notification)
+            }.onFailure { error ->
+                Log.w(ServiceLogTag, "Could not post the restart notification", error)
+            }
+        }
+
         private fun scheduleExpeditedRestart(context: Context) {
             runCatching {
                 val request = OneTimeWorkRequestBuilder<ScrollixSyncWorker>()
@@ -201,43 +260,31 @@ class ScrollixNotificationService : Service() {
                 Log.w(ServiceLogTag, "Could not enqueue the service restart worker", error)
             }
         }
-
-        fun scheduleRestart(context: Context) {
-            val alarmManager = context.getSystemService(AlarmManager::class.java) ?: return
-            val restartIntent = Intent(context, NotificationServiceBootReceiver::class.java)
-                .setAction(RestartAction)
-
-            val pendingIntent = PendingIntent.getBroadcast(
-                context,
-                0,
-                restartIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-
-            runCatching {
-                alarmManager.setAndAllowWhileIdle(
-                    AlarmManager.ELAPSED_REALTIME_WAKEUP,
-                    SystemClock.elapsedRealtime() + 5_000L,
-                    pendingIntent
-                )
-            }
-        }
     }
 }
 
-/** Restarts the service after boot, an app update, or a task swipe. */
+/**
+ * Restarts the service on the broadcasts that Android still allows to launch a
+ * foreground service from the background, and re-arms the restart alarm.
+ */
 class NotificationServiceBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         when (intent?.action) {
             Intent.ACTION_BOOT_COMPLETED,
             Intent.ACTION_MY_PACKAGE_REPLACED,
-            "android.intent.action.QUICKBOOT_POWERON",
-            RestartAction -> ScrollixNotificationService.start(context)
+            Intent.ACTION_TIME_CHANGED,
+            Intent.ACTION_TIMEZONE_CHANGED,
+            Intent.ACTION_LOCALE_CHANGED,
+            "android.intent.action.QUICKBOOT_POWERON" -> {
+                ScrollixNotificationService.start(context)
+                NotificationServiceWatchdog.schedule(context)
+            }
         }
     }
 }
 
-private fun createServiceChannel(context: Context) {
+/** Creates the channel of the ongoing connection notification. */
+internal fun createServiceChannel(context: Context) {
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
     if (manager.getNotificationChannel(ServiceChannelId) != null) return
 

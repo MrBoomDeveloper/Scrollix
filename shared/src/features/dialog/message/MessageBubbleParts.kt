@@ -12,6 +12,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
@@ -127,9 +128,9 @@ internal fun MessageReactionsRow(
     // surface, not the accent color. Only a chosen reaction (and any chip on
     // an outgoing bubble) is tinted.
     val neutralChip = MaterialTheme.colorScheme.surfaceContainerHigh
-    val chosenChip = MaterialTheme.colorScheme.primaryContainer
+    val chosenChip = MaterialTheme.colorScheme.primary
     val neutralText = MaterialTheme.colorScheme.onSurfaceVariant
-    val chosenText = MaterialTheme.colorScheme.onPrimaryContainer
+    val chosenText = MaterialTheme.colorScheme.onPrimary
 
     FlexBox(
         modifier = modifier.then(if(onMedia) Modifier else {
@@ -295,7 +296,11 @@ internal fun ReactionGlyph(
             )
         }
     } else {
+		val fontSize = with(LocalDensity.current) { size.toSp() } * 0.8f
+
         Text(
+			fontSize = fontSize,
+			lineHeight = fontSize,
             text = reaction.emoji,
             color = color,
             style = MaterialTheme.typography.bodyLarge

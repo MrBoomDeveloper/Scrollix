@@ -32,6 +32,7 @@ dependencies:
   - $libs.ksoup
   - $libs.coil.compose
   - $libs.coil.core
+  - li.songe.morph:morph-compose:0.4.0
   # Avatars and feed pictures arrive as links; without a network fetcher Coil
   # silently renders nothing for them.
   - $libs.coil.network.okhttp

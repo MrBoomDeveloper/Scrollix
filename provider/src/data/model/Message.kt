@@ -104,6 +104,7 @@ data class MessageMedia(
     val isSpoiler: Boolean = false
 )
 
+@Stable
 data class MessageReactionOption(
     val emoji: String,
     val customEmojiId: Long? = null

@@ -492,15 +492,30 @@ private fun BackgroundNotificationsCard() {
                         "need notify-send and a notification daemon."
                 } else {
                     "Force-stopping Scrollix removes it from the background " +
-                        "until the app is opened again. Xiaomi, Huawei and " +
-                        "Samsung may also stop it unless autostart and " +
-                        "unrestricted battery use are allowed. On Android 13+ the " +
-                        "ongoing notification can be dismissed while the service " +
-                        "keeps running."
+                        "until the app is opened again and cancels the restart " +
+                        "alarm. Xiaomi, Huawei and Samsung may also stop it " +
+                        "unless autostart and unrestricted battery use are " +
+                        "allowed. On Android 13+ the ongoing notification can be " +
+                        "dismissed while the service keeps running."
                 },
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.secondary
             )
+
+            if (!desktop) {
+                Text(
+                    text = if (status.restartWatchdogScheduled) {
+                        "Restart alarm: armed. After a swipe it asks Android for " +
+                            "the service again, which only works while battery " +
+                            "optimization is off."
+                    } else {
+                        "Restart alarm: not armed. It is set while the background " +
+                            "service runs."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.secondary
+                )
+            }
 
             if (!status.notificationsAllowed) {
                 Text(

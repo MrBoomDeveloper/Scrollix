@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.relocation.BringIntoViewRequester
 import androidx.compose.foundation.relocation.bringIntoViewRequester
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -390,9 +389,9 @@ internal fun ReactionPickerButton(
 ) {
     Surface(
 		onClick = onClick,
-        shape = RoundedCornerShape(12.dp),
+        shape = MaterialTheme.shapes.large,
         color = if (chosen) {
-            MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+            MaterialTheme.colorScheme.primary
         } else Color.Transparent
     ) {
         Box(modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp)) {
@@ -406,7 +405,7 @@ internal fun ReactionPickerButton(
                 adaptiveEmojis = adaptiveEmojis,
                 color = LocalContentColor.current,
                 session = session,
-				size = 24.dp
+				size = 28.dp
             )
         }
     }

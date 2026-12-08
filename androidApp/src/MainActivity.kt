@@ -58,6 +58,12 @@ class MainActivity : ComponentActivity() {
 
         ApiManager.init()
         enableEdgeToEdge()
+
+        // A visible activity is the one state where Android always allows a
+        // foreground service, so the connection service starts here rather than
+        // from the Application, which also runs for background wake-ups.
+        ScrollixNotificationService.start(this, scheduleFallback = false)
+
         requestLocationPermission = { askForLocationPermission() }
         requestNotificationPermission()
         handleIntent(intent)

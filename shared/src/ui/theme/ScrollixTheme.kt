@@ -13,10 +13,11 @@ fun ScrollixTheme(content: @Composable () -> Unit) {
 		colorScheme = darkColorScheme(
 			background = Color.Black,
 			surface = Color.Black,
-			surfaceContainer = Color(0xff101010),
+			surfaceContainer = Color(0xff050505),
 			surfaceContainerHigh = Color(0xff151515),
 			surfaceContainerHighest = Color(0xff202020),
-			secondaryContainer = Color(0xFF3A1E5A)
+			secondaryContainer = Color(0xFF3A1E5A),
+			secondary = Color(0xFFCCB5F3)
 		),
 	)
 }
