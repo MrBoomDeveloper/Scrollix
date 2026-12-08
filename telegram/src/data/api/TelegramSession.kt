@@ -173,7 +173,8 @@ class TelegramSession(
     internal var restoredDialogs: List<Dialog> = emptyList()
 
     /** The first full chat sync is what makes the cached snapshot obsolete. */
-    internal var dialogsSynced = false
+    internal val _dialogsSynced = MutableStateFlow(false)
+    override val dialogsSynced: StateFlow<Boolean> = _dialogsSynced.asStateFlow()
 
     internal val _dialogs = MutableStateFlow<List<Dialog>>(emptyList())
     override val dialogs: StateFlow<List<Dialog>> = _dialogs.asStateFlow()
@@ -361,7 +362,13 @@ class TelegramSession(
 
             if (cached.isNotEmpty() && !closed) {
                 restoredDialogs = cached
-                _dialogs.value = mergeDialogs(cached, _dialogs.value)
+
+                // The sync may already have finished while the cache was
+                // loading; merging it then would resurrect chats TDLib has
+                // already dropped from the list.
+                if (!_dialogsSynced.value) {
+                    _dialogs.value = mergeDialogs(cached, _dialogs.value)
+                }
             }
         }
 

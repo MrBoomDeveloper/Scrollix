@@ -136,7 +136,16 @@ object ApiManager {
             }) { pairs -> pairs.toMap() }
         }
     }
-    private val _dialogsByAccount = MutableStateFlow<Map<String, List<Dialog>>>(emptyMap())
+    /**
+     * Each account's dialog list as the chat list sees it. Sessions re-emit
+     * their whole list on every chat update, so the list is merged with the
+     * cached snapshot until the session's first full load finishes instead of
+     * replacing it and letting the home screen shrink.
+     */
+    private val _dialogStates = MutableStateFlow<Map<String, AccountDialogs>>(emptyMap())
+
+    /** Last logged shape of each account's list, to keep the log readable. */
+    private val dialogLogSignatures = MutableStateFlow<Map<String, String>>(emptyMap())
     private val _foldersByAccount = MutableStateFlow<Map<String, List<DialogFolder>>>(emptyMap())
     private val _downloadsByAccount = MutableStateFlow<Map<String, List<DownloadedFile>>>(emptyMap())
 
@@ -187,8 +196,17 @@ object ApiManager {
         // Files cached by older builds were keyed by TDLib file ids, which are
         // not stable across restarts and could surface another file's bytes.
         // Only those legacy entries are pruned; the current media cache, keyed
-        // by remote unique ids, is kept.
-        CacheStore.pruneLegacyMedia()
+        // by remote unique ids, is kept. A storage failure here must not abort
+        // the rest of [init]: the sessions below are the only thing that
+        // delivers messages in a headless process.
+        runCatching { CacheStore.pruneLegacyMedia() }
+            .onFailure { error ->
+                AppLog.warning(
+                    "cache",
+                    "Could not prune legacy media: ${error.message}",
+                    error
+                )
+            }
 
         // Keep the media cache within its budget after a restart, in case the
         // limit was lowered while the app was closed. Scanning the cache tree
@@ -221,7 +239,20 @@ object ApiManager {
         // screen has every dialog (avatar, title, last message, unread count)
         // on the first frame instead of an empty list plus a spinner.
         appScope.launch {
-            restoreCachedDialogs()
+            // An unreadable cache must not keep the sessions from starting.
+            // This coroutine is the only place that starts them on a
+            // headless launch (the Android notification service), so a failed
+            // restore used to leave the service running with no session at
+            // all: the process looked alive, but no message could arrive.
+            runCatching { restoreCachedDialogs() }
+                .onFailure { error ->
+                    AppLog.error(
+                        "dialogs",
+                        "Failed to restore the cached dialog list",
+                        error
+                    )
+                }
+
             _initialDialogsReady.value = true
             startAccounts()
         }
@@ -237,9 +268,13 @@ object ApiManager {
 
         if (restored.isEmpty()) return
 
-        _dialogsByAccount.update { current ->
-            // Anything a session already produced wins over the cached copy.
-            restored + current
+        _dialogStates.update { current ->
+            current.toMutableMap().apply {
+                restored.forEach { (accountId, dialogs) ->
+                    val state = this[accountId] ?: AccountDialogs()
+                    this[accountId] = state.copy(cached = dialogs)
+                }
+            }
         }
 
         recomputeDialogs()
@@ -311,7 +346,8 @@ object ApiManager {
         _sessionStates.update { it - accountId }
         NotificationCoordinator.forgetAccount(accountId)
         _dialogsLoading.update { it - accountId }
-        _dialogsByAccount.update { it - accountId }
+        _dialogStates.update { it - accountId }
+        dialogLogSignatures.update { it - accountId }
         _foldersByAccount.update { it - accountId }
         _downloadsByAccount.update { it - accountId }
         platformStorage?.delete("accounts/$accountId")
@@ -353,15 +389,29 @@ object ApiManager {
         val result = session.deleteDialog(providerDialogId, revoke)
 
         if (result.isSuccess) {
-            _dialogs.update { entries ->
-                entries.filterNot { entry ->
-                    entry.account.id == accountId &&
-                        entry.dialog.providerDialogId == providerDialogId
-                }
-            }
+            forgetDialog(accountId, providerDialogId)
         }
 
         return result
+    }
+
+    /**
+     * Forgets a chat this device left or deleted for everyone. Without it the
+     * cached snapshot that protects the list until the next full sync would
+     * bring the row back the moment the provider stops mentioning it.
+     */
+    fun forgetDialog(accountId: String, providerDialogId: String) {
+        _dialogStates.update { states ->
+            val state = states[accountId] ?: return@update states
+
+            states + (accountId to state.copy(
+                cached = state.cached.withoutDialog(providerDialogId),
+                live = state.live.withoutDialog(providerDialogId),
+                kinds = state.kinds - providerDialogId
+            ))
+        }
+        dialogLogSignatures.update { it - accountId }
+        recomputeDialogs()
     }
 
     suspend fun setUserBlocked(
@@ -623,7 +673,8 @@ object ApiManager {
         _sessions.value = emptyMap()
         _sessionStates.value = emptyMap()
         _dialogsLoading.value = emptySet()
-        _dialogsByAccount.value = emptyMap()
+        _dialogStates.value = emptyMap()
+        dialogLogSignatures.value = emptyMap()
         _foldersByAccount.value = emptyMap()
         _downloadsByAccount.value = emptyMap()
         _dialogs.value = emptyList()
@@ -691,6 +742,22 @@ object ApiManager {
     }
 
     private fun observeSession(accountId: String, session: AccountSession) {
+        // A reopened session starts its first full load from scratch. The list
+        // shown before the reconnect becomes the protected snapshot, so a
+        // partial first emission cannot hide rows that were already visible.
+        _dialogStates.update { states ->
+            val state = states[accountId] ?: return@update states
+
+            // Only rows the list is showing become the snapshot: a chat the
+            // previous session already dropped must not come back here.
+            states + (accountId to state.copy(
+                cached = state.visible,
+                live = emptyList(),
+                synced = false
+            ))
+        }
+        recomputeDialogs()
+
         appScope.launch {
             session.authState.collect { state ->
                 if (_sessions.value[accountId] !== session) return@collect
@@ -749,22 +816,23 @@ object ApiManager {
             session.dialogs.collect { dialogs ->
                 if (_sessions.value[accountId] !== session) return@collect
 
-                // Sessions start with an empty flow. Replacing the cached list
-                // with it made the chat list blink empty until the provider
-                // finished loading; the real list replaces it when it arrives.
-                if (dialogs.isEmpty() && _dialogsByAccount.value[accountId]
-                        .orEmpty().isNotEmpty()
-                ) {
-                    return@collect
+                updateAccountDialogs(accountId) { state ->
+                    // Providers re-emit their whole list on every chat update.
+                    // An unchanged list must not re-aggregate and re-sort the
+                    // chats of every account.
+                    if (state.live == dialogs) state else state.copy(live = dialogs)
                 }
+            }
+        }
 
-                // Providers re-emit their whole list on every chat update. An
-                // unchanged list must not trigger a re-aggregation and a full
-                // re-sort of every account's chats.
-                if (_dialogsByAccount.value[accountId] == dialogs) return@collect
+        appScope.launch {
+            session.dialogsSynced.collect { synced ->
+                if (!synced) return@collect
+                if (_sessions.value[accountId] !== session) return@collect
 
-                _dialogsByAccount.update { it + (accountId to dialogs) }
-                recomputeDialogs()
+                updateAccountDialogs(accountId) { state ->
+                    if (state.synced) state else state.copy(synced = true)
+                }
             }
         }
 
@@ -800,7 +868,9 @@ object ApiManager {
 
         val aggregated = DialogAggregator.aggregate(
             accounts = accounts,
-            dialogsByAccount = _dialogsByAccount.value
+            dialogsByAccount = _dialogStates.value.mapValues { (_, state) ->
+                state.visible
+            }
         )
 
         _dialogs.value = if (hidden.isEmpty()) {
@@ -889,6 +959,78 @@ object ApiManager {
                     folder = folder
                 )
             }
+        }
+    }
+
+    /**
+     * Applies a change to one account's dialog state. The merge and the stable
+     * row kinds are computed inside the atomic update, so concurrent sessions
+     * cannot interleave and log a change that never reached the state.
+     */
+    private fun updateAccountDialogs(
+        accountId: String,
+        transform: (AccountDialogs) -> AccountDialogs
+    ) {
+        var changed = false
+
+        _dialogStates.update { current ->
+            val previous = current[accountId] ?: AccountDialogs()
+            val transformed = transform(previous)
+
+            // An unchanged emission is the common case (typing, read marks and
+            // reactions that do not touch this account), so it must not pay
+            // for a merge and a full re-aggregation.
+            if (transformed === previous) return@update current
+
+            val next = transformed.withVisible()
+
+            if (next == previous) {
+                current
+            } else {
+                changed = true
+                current + (accountId to next)
+            }
+        }
+
+        if (!changed) return
+
+        logDialogList(accountId)
+        recomputeDialogs()
+    }
+
+    /**
+     * Records how a cold start converges: how many chats the live list holds,
+     * how many cached rows are still being protected, and when the first full
+     * sync lets the provider remove rows.
+     */
+    private fun logDialogList(accountId: String) {
+        val state = _dialogStates.value[accountId] ?: return
+        val kept = if (state.synced) 0 else state.cached.count { cached ->
+            state.live.none { live -> live.providerDialogId == cached.providerDialogId }
+        }
+
+        if (!state.synced && kept == 0) return
+
+        val signature = if (state.synced) {
+            "synced:${state.live.size}"
+        } else {
+            "unsynced:${state.live.size}:$kept"
+        }
+
+        if (dialogLogSignatures.value[accountId] == signature) return
+        dialogLogSignatures.update { it + (accountId to signature) }
+
+        if (state.synced) {
+            AppLog.info(
+                "dialogs",
+                "$accountId: first full sync finished, ${state.live.size} chats"
+            )
+        } else {
+            AppLog.info(
+                "dialogs",
+                "$accountId: ${state.live.size} live chats, $kept cached chats kept " +
+                    "until the first full sync"
+            )
         }
     }
 

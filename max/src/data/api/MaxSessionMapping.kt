@@ -105,7 +105,7 @@ internal fun MaxSession.emitDialogs() {
     // is what made the list look nameless on every launch.
     val previous = _dialogs.value.associateBy { dialog -> dialog.providerDialogId }
 
-    _dialogs.value = sortedChats.map { chat ->
+    val shown = sortedChats.map { chat ->
         val fresh = toDialog(chat, typingState[chat.id])
         val cached = previous[fresh.providerDialogId] ?: return@map fresh
         val placeholderTitle = fresh.title.startsWith("MAX chat ")
@@ -120,6 +120,23 @@ internal fun MaxSession.emitDialogs() {
                 ?: cached.avatar,
             preview = fresh.preview.ifBlank { cached.preview }
         )
+    }
+
+    // GET_CHATS fills the chat map page by page, and every update re-emits the
+    // list from it. Before the first full load, rows the map does not know yet
+    // come from the previous (cached) list, so the screen never loses a chat it
+    // already showed. A chat the server reported as removed is always dropped.
+    _dialogs.value = if (dialogsLoaded) {
+        shown
+    } else {
+        val removed = chats.values
+            .filter { chat -> chat.status == "REMOVED" }
+            .mapTo(HashSet()) { chat -> chat.id.toString() }
+        val mentioned = shown.mapTo(HashSet()) { dialog -> dialog.providerDialogId }
+
+        shown + previous.values.filterNot { dialog ->
+            dialog.providerDialogId in mentioned || dialog.providerDialogId in removed
+        }
     }
 
     // The full list (avatar, title, last message, time, unread count) is

@@ -57,6 +57,11 @@ class ScrollixNotificationService : Service() {
         ApiManager.init()
         createUploadChannel(this)
 
+        // Diagnostics used to say nothing about the background process, so a
+        // service running without a live session looked exactly like a healthy
+        // one. These two lines make a restart visible in the log.
+        Log.i(ServiceLogTag, "Background connection service started")
+
         scope.launch {
             OutboxManager.uploadSummary.collect { summary ->
                 updateUploadNotification(
@@ -89,6 +94,7 @@ class ScrollixNotificationService : Service() {
         isRunning = false
         setBackgroundServiceRunning(false)
         cancelUploadNotification()
+        Log.i(ServiceLogTag, "Background connection service stopped")
 
         // A graceful stop still needs a way back. A force-stop skips onDestroy
         // and cancels the alarm, which no app can work around.

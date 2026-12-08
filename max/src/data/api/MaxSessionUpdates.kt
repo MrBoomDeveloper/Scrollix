@@ -201,6 +201,7 @@ internal suspend fun MaxSession.refreshDialogs() {
         refreshOwnProfileAvatar()
         emitDialogs()
         dialogsLoaded = true
+        _dialogsSynced.value = true
     } finally {
         if (reportLoading) _isLoadingDialogs.value = false
     }

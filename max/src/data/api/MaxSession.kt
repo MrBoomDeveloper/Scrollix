@@ -189,6 +189,10 @@ class MaxSession(
     internal val _isLoadingDialogs = MutableStateFlow(false)
     override val isLoadingDialogs: StateFlow<Boolean> = _isLoadingDialogs.asStateFlow()
 
+    /** True once GET_CHATS walked every page of this run. */
+    internal val _dialogsSynced = MutableStateFlow(false)
+    override val dialogsSynced: StateFlow<Boolean> = _dialogsSynced.asStateFlow()
+
     private val _downloads = MutableStateFlow<List<DownloadedFile>>(emptyList())
     override val downloads: StateFlow<List<DownloadedFile>> = _downloads.asStateFlow()
 

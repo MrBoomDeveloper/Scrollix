@@ -4,10 +4,16 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.diagnostics.AppLog
+import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.model.DialogKind
+import com.mrboomdev.scrollix.data.model.MessageMedia
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.NotificationScope
 import com.mrboomdev.scrollix.data.model.NotificationSettings
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
@@ -28,105 +34,156 @@ object NotificationCoordinator {
         if (job?.isActive == true) return
 
         job = scope.launch {
-            ApiManager.dialogs.collect { entries ->
-                // An empty provider refresh must not erase the seen counters.
-                // Only accounts that disappeared from the account list are
-                // forgotten, so the next dialog load cannot notify twice.
-                val liveAccounts = ApiManager.accountState.value.accounts
-                    .mapTo(HashSet()) { account -> account.id }
-
-                // An account that was removed must not keep its last unread
-                // count alive; a later re-add starts from the current state.
-                if (liveAccounts.isNotEmpty()) {
-                    seenUnread.keys.removeAll { key ->
-                        key.substringBefore(':') !in liveAccounts
-                    }
-                    settingsCache.keys.removeAll { accountId -> accountId !in liveAccounts }
-                }
-
-                entries.forEach { entry ->
-                    val dialog = entry.dialog
-                    val key = "${entry.account.id}:${dialog.providerDialogId}"
-                    val unread = dialog.unreadCount
-                    val previous = seenUnread.put(key, unread)
-
-                    // Only a real increase can notify. Checking this first
-                    // keeps the provider's mute lookup off the hot path of
-                    // every dialog-list re-emission.
-                    if (previous == null || unread <= previous) return@forEach
-                    if (dialog.isSavedMessages) return@forEach
-
-                    val visible = VisibleChatTracker.isChatVisible(
-                        accountId = entry.account.id,
-                        providerDialogId = dialog.providerDialogId
+            // The listener must outlive a single failure. It used to die on
+            // the first exception (a provider call that timed out, a
+            // notification Android rejected), and nothing restarted it: the
+            // background service notification stayed in the shade while every
+            // later message stayed silent. `START_STICKY` and a fresh process
+            // do not help, because [ApiManager] is already initialized then.
+            while (isActive) {
+                try {
+                    ApiManager.dialogs.collect(::handleDialogs)
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    AppLog.error(
+                        "notifications",
+                        "The notification listener stopped; retrying",
+                        exception
                     )
 
-                    if (visible) return@forEach
-
-                    val scopeMuted = isScopeMuted(entry.account.id, dialog.kind) == true
-                    if (scopeMuted) return@forEach
-
-                    val dialogMuted = isDialogMuted(
-                        entry.account.id,
-                        dialog.providerDialogId
-                    )
-
-                    if (!shouldShowMessageNotification(
-                            previousUnread = previous,
-                            unread = unread,
-                            isSavedMessages = dialog.isSavedMessages,
-                            scopeMuted = scopeMuted,
-                            dialogMuted = dialogMuted,
-                            isVisible = visible
-                        )
-                    ) {
-                        return@forEach
-                    }
-
-                    // TDLib can publish the unread counter before the new
-                    // preview. Without this beat the notification would show
-                    // the previous message; every later emission only sees an
-                    // equal counter and never corrects it.
-                    delay(PreviewSettleMillis)
-
-                    val latest = ApiManager.dialogs.value
-                        .firstOrNull { candidate ->
-                            candidate.account.id == entry.account.id &&
-                                candidate.dialog.providerDialogId == dialog.providerDialogId
-                        }
-                        ?.dialog ?: dialog
-
-                    // The delay may have absorbed another message. Mark its
-                    // count as seen so the next emission does not announce it
-                    // a second time.
-                    seenUnread[key] = maxOf(
-                        seenUnread[key] ?: unread,
-                        latest.unreadCount
-                    )
-
-                    showDesktopNotification(
-                        title = latest.title,
-                        body = latest.preview.ifBlank { "New message" },
-                        accountId = entry.account.id,
-                        providerDialogId = dialog.providerDialogId,
-                        kind = latest.kind,
-                        senderName = latest.lastMessageSenderName,
-                        avatar = latest.lastMessageSenderAvatar ?: latest.avatar,
-                        unreadCount = latest.unreadCount,
-                        canReply = latest.canSendMessages,
-                        canMarkRead = ApiManager.session(entry.account.id)
-                            ?.supportsMarkDialogRead == true,
-                        onOpen = {
-                            showAppWindow()
-                            com.mrboomdev.scrollix.ChatOpenHandler.publish(
-                                accountId = entry.account.id,
-                                providerDialogId = dialog.providerDialogId
-                            )
-                        }
-                    )
+                    delay(RestartDelayMillis)
                 }
             }
         }
+    }
+
+    private suspend fun handleDialogs(entries: List<AccountDialogEntry>) {
+        // An empty provider refresh must not erase the seen counters. Only
+        // accounts that disappeared from the account list are forgotten, so
+        // the next dialog load cannot notify twice.
+        val liveAccounts = ApiManager.accountState.value.accounts
+            .mapTo(HashSet()) { account -> account.id }
+
+        // An account that was removed must not keep its last unread count
+        // alive; a later re-add starts from the current state.
+        if (liveAccounts.isNotEmpty()) {
+            seenUnread.keys.removeAll { key ->
+                key.substringBefore(':') !in liveAccounts
+            }
+            settingsCache.keys.removeAll { accountId -> accountId !in liveAccounts }
+        }
+
+        for (entry in entries) {
+            try {
+                handleDialog(entry)
+            } catch (exception: CancellationException) {
+                throw exception
+            } catch (exception: Exception) {
+                // One chat must not silence the others. The reason is kept on
+                // device so Diagnostics explains a missing notification.
+                AppLog.warning(
+                    "notifications",
+                    "Could not notify about ${entry.dialog.providerDialogId}: " +
+                        exception.message,
+                    exception
+                )
+            }
+        }
+    }
+
+    private suspend fun handleDialog(entry: AccountDialogEntry) {
+        val dialog = entry.dialog
+        val key = "${entry.account.id}:${dialog.providerDialogId}"
+        val unread = dialog.unreadCount
+        val previous = seenUnread.put(key, unread)
+
+        // Only a real increase can notify. Checking this first keeps the
+        // provider's mute lookup off the hot path of every dialog-list
+        // re-emission.
+        if (previous == null || unread <= previous) return
+        if (dialog.isSavedMessages) return
+
+        val visible = VisibleChatTracker.isChatVisible(
+            accountId = entry.account.id,
+            providerDialogId = dialog.providerDialogId
+        )
+
+        if (visible) {
+            AppLog.debug("notifications", "${dialog.title}: the chat is open")
+            return
+        }
+
+        val scopeMuted = isScopeMuted(entry.account.id, dialog.kind) == true
+
+        if (scopeMuted) {
+            AppLog.debug("notifications", "${dialog.title}: the category is muted")
+            return
+        }
+
+        val dialogMuted = isDialogMuted(
+            entry.account.id,
+            dialog.providerDialogId
+        )
+
+        if (!shouldShowMessageNotification(
+                previousUnread = previous,
+                unread = unread,
+                isSavedMessages = dialog.isSavedMessages,
+                scopeMuted = scopeMuted,
+                dialogMuted = dialogMuted,
+                isVisible = visible
+            )
+        ) {
+            AppLog.debug("notifications", "${dialog.title}: the chat is muted")
+            return
+        }
+
+        // TDLib can publish the unread counter before the new preview.
+        // Without this beat the notification would show the previous message;
+        // every later emission only sees an equal counter and never corrects
+        // it.
+        delay(PreviewSettleMillis)
+
+        val latest = ApiManager.dialogs.value
+            .firstOrNull { candidate ->
+                candidate.account.id == entry.account.id &&
+                    candidate.dialog.providerDialogId == dialog.providerDialogId
+            }
+            ?.dialog ?: dialog
+
+        val mediaImage = notificationMedia(entry.account.id, latest)
+
+        // The delay may have absorbed another message. Mark its count as seen
+        // so the next emission does not announce it a second time.
+        seenUnread[key] = maxOf(
+            seenUnread[key] ?: unread,
+            latest.unreadCount
+        )
+
+        showDesktopNotification(
+            title = latest.title,
+            body = latest.preview.ifBlank { "New message" },
+            accountId = entry.account.id,
+            providerDialogId = dialog.providerDialogId,
+            kind = latest.kind,
+            senderName = latest.lastMessageSenderName,
+            avatar = latest.lastMessageSenderAvatar ?: latest.avatar,
+            mediaImage = mediaImage,
+            unreadCount = latest.unreadCount,
+            canReply = latest.canSendMessages,
+            canMarkRead = ApiManager.session(entry.account.id)
+                ?.supportsMarkDialogRead == true,
+            onOpen = {
+                showAppWindow()
+                com.mrboomdev.scrollix.ChatOpenHandler.publish(
+                    accountId = entry.account.id,
+                    providerDialogId = dialog.providerDialogId
+                )
+            }
+        )
+
+        AppLog.info("notifications", "Notified about ${latest.title}")
     }
 
     fun stop() {
@@ -140,6 +197,40 @@ object NotificationCoordinator {
     fun forgetAccount(accountId: String) {
         seenUnread.keys.removeAll { key -> key.substringBefore(':') == accountId }
         settingsCache.remove(accountId)
+    }
+
+    /**
+     * Thumbnail of the last message's picture for the notification. A spoiler
+     * is dropped here, not by the platform: every client must agree that a
+     * hidden picture never reaches the lock screen. The preview is read from
+     * the media cache first; a download that takes too long falls back to the
+     * minithumbnail the dialog already holds, so a background notification
+     * never waits on the network for its picture.
+     */
+    private suspend fun notificationMedia(
+        accountId: String,
+        dialog: Dialog
+    ): ByteArray? {
+        val media = dialog.lastMessageMedia
+            ?.takeIf(MessageMedia::notificationPictureAllowed)
+            ?: return null
+
+        val session = ApiManager.session(accountId)
+        val hasPreview = media.previewFileId != null || media.previewUniqueId != null
+
+        val preview = if (session != null && hasPreview) {
+            withTimeoutOrNull(MediaTimeoutMillis) {
+                session.loadMediaBytes(
+                    fileId = media.previewFileId,
+                    uniqueId = media.previewUniqueId
+                )
+            }
+        } else {
+            null
+        }
+
+        return preview?.takeIf { bytes -> bytes.isNotEmpty() }
+            ?: media.minithumbnail?.takeIf { bytes -> bytes.isNotEmpty() }
     }
 
     private suspend fun isScopeMuted(
@@ -207,6 +298,26 @@ object NotificationCoordinator {
 
     private const val CacheLifetimeMillis = 60_000L
     private const val PreviewSettleMillis = 600L
+    private const val RestartDelayMillis = 5_000L
+    private const val MediaTimeoutMillis = 2_000L
+}
+
+/**
+ * Whether the last message's media belongs in the notification. Only a real
+ * picture is drawn: a spoiler must stay hidden, and a sticker, a voice note,
+ * an audio track or a file has nothing the notification shade can show.
+ */
+internal fun MessageMedia.notificationPictureAllowed(): Boolean {
+    if (isSpoiler) return false
+
+    return when (kind) {
+        MessageMediaKind.Photo,
+        MessageMediaKind.Video,
+        MessageMediaKind.Animation,
+        MessageMediaKind.VideoNote -> true
+
+        else -> false
+    }
 }
 
 /**

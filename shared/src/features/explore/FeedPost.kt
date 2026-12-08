@@ -3,7 +3,6 @@ package com.mrboomdev.scrollix.features.explore
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.*
-import androidx.compose.material3.LocalContentColor
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -336,7 +335,7 @@ private fun FeedPostPreview() {
 private fun FeedPostWithVotesPreview() {
 	val avatar = remember {
 		Avatar(
-			initials = "BO",
+			initials = "Mr",
 			colorSeed = 0
 		)
 	}

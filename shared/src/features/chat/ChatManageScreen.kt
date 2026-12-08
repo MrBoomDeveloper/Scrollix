@@ -248,7 +248,10 @@ fun ChatManageScreen(
         val result = session?.deleteChatForEveryone(providerDialogId)
         isDeleting = false
 
-        result?.onSuccess { onBack() }?.onFailure { message ->
+        result?.onSuccess {
+            session?.let { ApiManager.forgetDialog(it.accountId, providerDialogId) }
+            onBack()
+        }?.onFailure { message ->
             error = message.message
             showDeleteForEveryone = false
             deleteCountdown = null
@@ -386,7 +389,12 @@ fun ChatManageScreen(
                 confirmDelete = false
                 scope.launch {
                     session?.leaveChat(providerDialogId)
-                        ?.onSuccess { onBack() }
+                        ?.onSuccess {
+                            session?.let {
+                                ApiManager.forgetDialog(it.accountId, providerDialogId)
+                            }
+                            onBack()
+                        }
                         ?.onFailure { error = it.message }
                 }
             },

@@ -102,6 +102,7 @@ actual fun showDesktopNotification(
     kind: com.mrboomdev.scrollix.data.model.DialogKind?,
     senderName: String?,
     avatar: com.mrboomdev.scrollix.data.model.Avatar?,
+    mediaImage: ByteArray?,
     unreadCount: Int,
     canReply: Boolean,
     canMarkRead: Boolean,

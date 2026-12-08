@@ -25,6 +25,32 @@ import com.mrboomdev.scrollix.data.model.sessionExceptionFrom
  */
 internal fun UpdateDeleteMessages.affectsHistory(): Boolean = isPermanent
 
+/**
+ * `updateChatLastMessage` and `updateChatDraftMessage` carry the chat's new
+ * positions in the chat lists, but TDLib sends an empty list when they are not
+ * known (tdlib/td#3251). Replacing the known positions with it removed the chat
+ * from the list until the next `updateChatPosition` brought it back, which is
+ * what made the list shrink and regrow on a cold start. An empty update keeps
+ * the known positions; a position with order 0 drops just that list.
+ */
+internal fun List<ChatPosition>.withChatPositions(
+    updates: Array<ChatPosition>
+): List<ChatPosition> {
+    if (updates.isEmpty()) return this
+
+    val next = associateBy { position -> position.list }.toMutableMap()
+
+    updates.forEach { position ->
+        if (position.order == 0L) {
+            next.remove(position.list)
+        } else {
+            next[position.list] = position
+        }
+    }
+
+    return next.values.toList()
+}
+
 internal suspend fun TelegramSession.handleUpdate(update: Update) {
     AppLog.protocol("telegram", "in update", update.toString())
 
@@ -54,9 +80,7 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
             updateChat(update.chatId) {
                 it.copy(
                     lastMessage = update.lastMessage,
-                    positions = update.positions.filter { position ->
-                        position.order != 0L
-                    }
+                    positions = it.positions.withChatPositions(update.positions)
                 )
             }
         }
@@ -69,7 +93,8 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
                     draftText = (update.draftMessage?.content as? DraftMessageContentText)
                         ?.text
                         ?.text
-                        .orEmpty()
+                        .orEmpty(),
+                    positions = entry.positions.withChatPositions(update.positions)
                 )
             }
         }

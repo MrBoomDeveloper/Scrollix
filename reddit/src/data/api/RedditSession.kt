@@ -113,6 +113,10 @@ class RedditSession(
     private val _isLoadingDialogs = MutableStateFlow(false)
     override val isLoadingDialogs: StateFlow<Boolean> = _isLoadingDialogs.asStateFlow()
 
+    /** True once the subscriptions (or the anonymous empty list) loaded. */
+    private val _dialogsSynced = MutableStateFlow(false)
+    override val dialogsSynced: StateFlow<Boolean> = _dialogsSynced.asStateFlow()
+
     private val _downloads = MutableStateFlow<List<DownloadedFile>>(emptyList())
     override val downloads: StateFlow<List<DownloadedFile>> = _downloads.asStateFlow()
 
@@ -468,6 +472,7 @@ class RedditSession(
             val all = chats + direct + dialogs
 
             _dialogs.value = all
+            _dialogsSynced.value = true
             runCatching { CacheStore.saveDialogs(accountId, all) }
         } finally {
             _isLoadingDialogs.value = false
@@ -496,6 +501,10 @@ class RedditSession(
             _dialogs.value = emptyList()
             runCatching { CacheStore.saveDialogs(accountId, emptyList()) }
         }
+
+        // An anonymous reader cannot be subscribed to anything, so an empty
+        // list is the complete answer rather than a failed load.
+        _dialogsSynced.value = true
     }
 
     /** Loads the community list once before a page needs it. */

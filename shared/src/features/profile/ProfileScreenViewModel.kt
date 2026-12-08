@@ -161,6 +161,9 @@ internal class ProfileScreenViewModel(
 
         viewModelScope.launch {
             currentSession.leaveChat(providerDialogId).onSuccess {
+                // The chat must not return from the cached snapshot that
+                // protects the list until the next full sync.
+                ApiManager.forgetDialog(currentSession.accountId, providerDialogId)
                 onLeft()
             }.onFailure {
                 actionError = it.message ?: "Failed to leave the chat"

@@ -135,6 +135,10 @@ class VkSession(
     private val _isLoadingDialogs = MutableStateFlow(false)
     override val isLoadingDialogs: StateFlow<Boolean> = _isLoadingDialogs.asStateFlow()
 
+    /** The first successful conversation page of this run. */
+    private val _dialogsSynced = MutableStateFlow(false)
+    override val dialogsSynced: StateFlow<Boolean> = _dialogsSynced.asStateFlow()
+
     private val _downloads = MutableStateFlow<List<DownloadedFile>>(emptyList())
     override val downloads: StateFlow<List<DownloadedFile>> = _downloads.asStateFlow()
 
@@ -737,8 +741,28 @@ class VkSession(
                             .thenByDescending { dialog -> dialog.timestamp }
                     )
 
-                    _dialogs.value = mapped
+                    // The first response of a run may still be partial or miss
+                    // a chat the cached list already had, so it is merged over
+                    // the previous list. Once the load has completed a later
+                    // response is the server's truth and may remove rows.
+                    val merged = if (dialogsLoaded) {
+                        mapped
+                    } else {
+                        val mentioned = mapped.mapTo(HashSet()) { dialog ->
+                            dialog.providerDialogId
+                        }
+
+                        mapped + _dialogs.value.filterNot { dialog ->
+                            dialog.providerDialogId in mentioned
+                        }
+                    }
+
+                    _dialogs.value = merged.sortedWith(
+                        compareByDescending<Dialog> { dialog -> dialog.isPinned }
+                            .thenByDescending { dialog -> dialog.timestamp }
+                    )
                     dialogsLoaded = true
+                    _dialogsSynced.value = true
 
                     saveDialogsSoon()
                 } catch (exception: CancellationException) {

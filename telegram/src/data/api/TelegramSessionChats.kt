@@ -279,6 +279,7 @@ internal suspend fun TelegramSession.loadChatsForFolder(folderId: Int) {
 
 internal suspend fun TelegramSession.loadAllChats() {
     _isLoadingDialogs.value = true
+    var complete = false
 
     try {
         var loadAttempts = 0
@@ -306,6 +307,8 @@ internal suspend fun TelegramSession.loadAllChats() {
                         is TdlResult.Failure -> Unit
                     }
                 }
+
+                complete = true
             }
 
             is TdlResult.Failure -> {
@@ -324,10 +327,15 @@ internal suspend fun TelegramSession.loadAllChats() {
         }
     } finally {
         _isLoadingDialogs.value = false
-        dialogsSynced = true
 
-        // Drop cached entries TDLib no longer reports now that the list is complete.
-        emitDialogs()
+        // A failed or cancelled load is not a full sync: the cached snapshot
+        // keeps protecting the list until a later attempt succeeds.
+        if (complete) {
+            _dialogsSynced.value = true
+
+            // Drop cached entries TDLib no longer reports now that the list is complete.
+            emitDialogs()
+        }
     }
 }
 
@@ -624,7 +632,7 @@ internal fun TelegramSession.emitDialogs() {
     // Until the first full sync finishes, every partial emit is merged over
     // the cached snapshot instead of replacing it, otherwise the list is
     // wiped and then visibly fills in chat by chat.
-    _dialogs.value = if (!dialogsSynced && restoredDialogs.isNotEmpty()) {
+    _dialogs.value = if (!_dialogsSynced.value && restoredDialogs.isNotEmpty()) {
         mergeDialogs(restoredDialogs, dialogs)
     } else {
         dialogs

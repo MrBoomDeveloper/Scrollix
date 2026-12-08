@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.data.notifications
 
+import com.mrboomdev.scrollix.data.model.MessageMedia
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import kotlin.test.Test
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
@@ -59,6 +61,32 @@ class NotificationCoordinatorTest {
     fun `all conditions pass for a background chat`() {
         assertTrue(decision())
     }
+
+    @Test
+    fun `a spoiler picture never reaches the notification`() {
+        assertFalse(
+            media(kind = MessageMediaKind.Photo, isSpoiler = true)
+                .notificationPictureAllowed()
+        )
+    }
+
+    @Test
+    fun `only picture media is attached to the notification`() {
+        assertTrue(media(MessageMediaKind.Photo).notificationPictureAllowed())
+        assertTrue(media(MessageMediaKind.Video).notificationPictureAllowed())
+        assertTrue(media(MessageMediaKind.Animation).notificationPictureAllowed())
+        assertTrue(media(MessageMediaKind.VideoNote).notificationPictureAllowed())
+
+        assertFalse(media(MessageMediaKind.Sticker).notificationPictureAllowed())
+        assertFalse(media(MessageMediaKind.VoiceNote).notificationPictureAllowed())
+        assertFalse(media(MessageMediaKind.Audio).notificationPictureAllowed())
+        assertFalse(media(MessageMediaKind.File).notificationPictureAllowed())
+    }
+
+    private fun media(
+        kind: MessageMediaKind,
+        isSpoiler: Boolean = false
+    ): MessageMedia = MessageMedia(kind = kind, isSpoiler = isSpoiler)
 
     private fun decision(
         previous: Int? = 1,

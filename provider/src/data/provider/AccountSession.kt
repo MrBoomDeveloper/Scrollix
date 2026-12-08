@@ -56,6 +56,9 @@ private val AlwaysConnected = MutableStateFlow(true)
 /** Providers that do not report a star balance own none of it. */
 private val NoStars = MutableStateFlow(0L)
 
+/** Providers that emit their whole list at once are complete from the start. */
+private val AlwaysSyncedDialogs: StateFlow<Boolean> = MutableStateFlow(true)
+
 interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession, PaymentSession,
     BusinessSession {
     override val accountId: String
@@ -77,6 +80,13 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     val dialogs: StateFlow<List<Dialog>>
     val folders: StateFlow<List<DialogFolder>>
     val isLoadingDialogs: StateFlow<Boolean>
+
+    /**
+     * True once this session finished the first successful full dialog load.
+     * Until then the chat list keeps the cached rows that a partial live list
+     * does not mention, so a cold start cannot shrink what it already showed.
+     */
+    val dialogsSynced: StateFlow<Boolean> get() = AlwaysSyncedDialogs
     val downloads: StateFlow<List<DownloadedFile>>
 
     /**

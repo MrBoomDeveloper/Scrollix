@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix
 
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
@@ -15,7 +16,12 @@ import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Typeface
 import android.graphics.drawable.Icon
 import android.location.Location
 import android.location.LocationListener
@@ -376,6 +382,52 @@ private fun isGroupSummary(notification: Notification): Boolean {
     return notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
 }
 
+/** Edge of the fallback avatar drawn from a sender's initials, in pixels. */
+private const val AvatarSizePx = 192
+
+/**
+ * The sender's face as the notification's large icon. The picture is read
+ * from the avatar the dialog list already carries. Until that avatar has been
+ * downloaded (a fresh background process starts with an empty avatar cache),
+ * the initials are drawn instead, so a notification never shows up without
+ * the face it belongs to.
+ */
+private fun notificationAvatarBitmap(avatar: Avatar?): Bitmap? {
+    if (avatar == null) return null
+
+    avatar.image?.let { bytes ->
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }
+            .getOrNull()
+            ?.let { return it }
+    }
+
+    val initials = avatar.initials.takeIf { text -> text.isNotBlank() } ?: return null
+    val bitmap = Bitmap.createBitmap(AvatarSizePx, AvatarSizePx, Bitmap.Config.ARGB_8888)
+    val canvas = Canvas(bitmap)
+    val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+
+    paint.color = Color.HSVToColor(
+        floatArrayOf(
+            ((avatar.colorSeed % 360) + 360) % 360f,
+            0.45f,
+            0.62f
+        )
+    )
+    canvas.drawCircle(AvatarSizePx / 2f, AvatarSizePx / 2f, AvatarSizePx / 2f, paint)
+
+    paint.color = Color.WHITE
+    paint.textAlign = Paint.Align.CENTER
+    paint.textSize = AvatarSizePx * 0.42f
+    paint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
+
+    // Center the glyphs vertically by their own metrics, not by the box: a
+    // capital without a descender would otherwise sit too high.
+    val baseline = AvatarSizePx / 2f - (paint.descent() + paint.ascent()) / 2f
+    canvas.drawText(initials, AvatarSizePx / 2f, baseline, paint)
+
+    return bitmap
+}
+
 /**
  * Posts the silent summary that collapses the unread chats of one account into
  * a single stack entry. One chat needs no summary, so an existing one is
@@ -504,6 +556,7 @@ actual fun showDesktopNotification(
     kind: DialogKind?,
     senderName: String?,
     avatar: Avatar?,
+    mediaImage: ByteArray?,
     unreadCount: Int,
     canReply: Boolean,
     canMarkRead: Boolean,
@@ -553,7 +606,8 @@ actual fun showDesktopNotification(
 
     val groupKey = accountId?.let { id -> NotificationGroupPrefix + id }
 
-    val avatarBitmap = avatar?.image?.let { bytes ->
+    val avatarBitmap = notificationAvatarBitmap(avatar)
+    val mediaBitmap = mediaImage?.let { bytes ->
         runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
     }
 
@@ -578,14 +632,22 @@ actual fun showDesktopNotification(
         )
     )
 
-    val style = Notification.MessagingStyle(
-        Person.Builder().setName("You").build()
-    ).apply {
-        setConversationTitle(if (isGroup) title else null)
-        setGroupConversation(isGroup)
+    // The framework cannot combine the conversation style with a picture, so
+    // a picture message switches to the big picture style. The sender's
+    // avatar stays the collapsed large icon either way, and the conversation
+    // history keeps growing for the next text message of this chat.
+    val style: Notification.Style = if (mediaBitmap != null) {
+        Notification.BigPictureStyle().bigPicture(mediaBitmap)
+    } else {
+        Notification.MessagingStyle(
+            Person.Builder().setName("You").build()
+        ).apply {
+            setConversationTitle(if (isGroup) title else null)
+            setGroupConversation(isGroup)
 
-        history.forEach { entry ->
-            addMessage(entry.text, entry.timestamp, entry.person)
+            history.forEach { entry ->
+                addMessage(entry.text, entry.timestamp, entry.person)
+            }
         }
     }
 
@@ -652,12 +714,21 @@ actual fun showDesktopNotification(
 
     contentIntent?.let(builder::setContentIntent)
 
-    runCatching {
+    try {
         manager.notify(notificationId, builder.build())
 
         if (groupKey != null) {
             updateAccountSummary(context, manager, groupKey)
         }
+    } catch (exception: Exception) {
+        // Swallowing this left the background service looking healthy while
+        // Android refused every message notification (a disabled channel, a
+        // blocked app). Keep the reason on device so Diagnostics shows it.
+        AppLog.warning(
+            "notifications",
+            "Android rejected the notification for $providerDialogId",
+            exception
+        )
     }
 }
 

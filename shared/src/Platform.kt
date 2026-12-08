@@ -46,6 +46,8 @@ expect fun openDialer(phoneNumber: String)
  * notification can open it again. [kind] picks the notification channel and
  * whether the chat is a group conversation, [senderName] and [avatar] label
  * the message inside it, and [unreadCount] is the chat's badge.
+ * [mediaImage] is a thumbnail of the last message's picture, already omitted
+ * for a spoiler: a notification must never reveal what the sender hid.
  * [canReply] hides the reply action in a chat this account cannot write to.
  * [canMarkRead] hides the read action when the provider cannot clear a chat
  * without an open dialog.
@@ -58,6 +60,7 @@ expect fun showDesktopNotification(
     kind: DialogKind? = null,
     senderName: String? = null,
     avatar: Avatar? = null,
+    mediaImage: ByteArray? = null,
     unreadCount: Int = 0,
     canReply: Boolean = true,
     canMarkRead: Boolean = false,
