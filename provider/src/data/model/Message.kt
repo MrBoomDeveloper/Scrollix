@@ -58,6 +58,7 @@ data class MessageVideoQuality(
         get() = if (height > 0) "${height}p" else "${width}×${height}"
 }
 
+@Stable
 @Serializable
 data class MessageMedia(
     val kind: MessageMediaKind,
@@ -133,6 +134,8 @@ data class MessageReactionReactor(
 data class MessageReactionInfo(
     val emoji: String,
     val count: Int,
+    /** Telegram's paid Star reaction; it is always shown first on a channel post. */
+    val isPaid: Boolean = false,
     val isChosen: Boolean = false,
     val reactorIds: List<Long> = emptyList(),
     val reactorAvatars: List<Avatar> = emptyList(),
@@ -143,6 +146,20 @@ data class MessageReactionInfo(
      */
     val reactors: List<MessageReactionReactor> = emptyList(),
     val customEmojiId: Long? = null
+)
+
+/**
+ * Media a channel sells for Stars. Until the post is bought Telegram sends only
+ * a tiny preview, so the UI can blur it and offer the unlock action.
+ */
+@Serializable
+data class MessagePaidMediaInfo(
+    val starCount: Long,
+    val caption: String = "",
+    val isPurchased: Boolean = false,
+    val preview: MessageMedia? = null,
+    val media: MessageMedia? = null,
+    val showCaptionAboveMedia: Boolean = false
 )
 
 @Serializable
@@ -247,6 +264,7 @@ data class MessageServiceUser(
 )
 
 /** Extra content of a service message beyond its plain label. */
+@Stable
 @Serializable
 data class MessageServiceInfo(
     val users: List<MessageServiceUser> = emptyList()
@@ -419,6 +437,7 @@ data class StickerSetInfo(
     val kind: StickerPackKind = StickerPackKind.Sticker
 )
 
+@Stable
 @Serializable
 data class ChatMessage(
     val providerId: String,
@@ -496,6 +515,8 @@ data class ChatMessage(
      * uses the newest message that has one, so it outlives the message itself.
      */
     val replyKeyboard: MessageReplyKeyboard? = null,
+    /** Set when the post's photos or videos are sold for Telegram Stars. */
+    val paidMedia: MessagePaidMediaInfo? = null,
     val reactions: List<MessageReactionInfo> = emptyList(),
     val viewCount: Int = 0,
     val shareCount: Int = 0,

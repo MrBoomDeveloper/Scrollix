@@ -54,18 +54,30 @@ internal fun DialogList(
     onReorderPinned: () -> Unit,
     customMergedChats: List<com.mrboomdev.scrollix.data.storage.MergedChatGroup> = emptyList(),
     separatedMergedChats: Set<String> = emptySet(),
+    /** Locally pinned chats, in display order. */
+    pinnedChats: List<String> = emptyList(),
+    onTogglePinned: (List<AccountDialogEntry>) -> Unit = {},
     onMergeChat: (AccountDialogEntry) -> Unit = {},
     onSeparateChat: (AccountDialogEntry) -> Unit = {},
     /** Incremented by a second tap on the Home tab. */
     scrollToTopSignal: Int = 0,
     modifier: Modifier = Modifier
 ) {
-	val rows = remember(entries, mergeDuplicates, customMergedChats, separatedMergedChats) {
-        groupDialogs(
-            entries = entries,
-            mergeDuplicates = mergeDuplicates,
-            customGroups = customMergedChats,
-            separated = separatedMergedChats
+	val rows = remember(
+        entries,
+        mergeDuplicates,
+        customMergedChats,
+        separatedMergedChats,
+        pinnedChats
+    ) {
+        sortDialogRows(
+            rows = groupDialogs(
+                entries = entries,
+                mergeDuplicates = mergeDuplicates,
+                customGroups = customMergedChats,
+                separated = separatedMergedChats
+            ),
+            pinnedChats = pinnedChats
         ).map { row -> row.toImmutableList() }.toImmutableList()
     }
 	val listState = rememberLazyListState()
@@ -106,6 +118,8 @@ internal fun DialogList(
                     isSelected = isSelected,
 					onClick = { onOpenDialog(entry) },
                     onReorderPinned = onReorderPinned,
+                    isPinned = row.isPinnedRow(pinnedChats),
+                    onTogglePin = { onTogglePinned(row) },
                     isMerged = customMergedChats.containing(entry.mergedKey()) != null,
                     onMerge = { onMergeChat(entry) },
                     onSeparate = { onSeparateChat(entry) }
@@ -114,6 +128,8 @@ internal fun DialogList(
                 MergedDialogItem(
                     entries = row,
                     isSelected = isSelected,
+                    isPinned = row.isPinnedRow(pinnedChats),
+                    onTogglePin = { onTogglePinned(row) },
                     onOpenDialog = onOpenDialog,
                     onMerge = onMergeChat,
                     onSeparate = onSeparateChat

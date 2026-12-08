@@ -92,8 +92,48 @@ internal fun groupDialogs(
         }
     }
 
+    // A stale group entry or a duplicate key must never hide a chat:
+    // anything not emitted above still gets its own row.
+    val missing = entries.filter { entry -> entry.mergedKey() !in used }
+    if (missing.isNotEmpty()) {
+        rows += missing.map { entry -> listOf(entry) }
+    }
+
     return rows
 }
 
 internal fun List<MergedChatGroup>.containing(key: String): MergedChatGroup? =
     firstOrNull { group -> key in group.members }
+
+/** A row is pinned only when every copy in it is pinned locally. */
+internal fun List<AccountDialogEntry>.isPinnedRow(pinnedChats: Collection<String>): Boolean =
+    isNotEmpty() && all { entry -> entry.mergedKey() in pinnedChats }
+
+/**
+ * Moves locally pinned rows to the top in their saved order. Pinning a merge
+ * pins all of its copies, so one group can occupy several slots in
+ * [pinnedChats]; the earliest one is the group's rank. Unpinned rows keep the
+ * last-message order they were grouped in.
+ */
+internal fun sortDialogRows(
+    rows: List<List<AccountDialogEntry>>,
+    pinnedChats: List<String>
+): List<List<AccountDialogEntry>> {
+    if (pinnedChats.isEmpty()) return rows
+
+    val ranks = pinnedChats
+        .withIndex()
+        .associate { (index, key) -> key to index }
+
+    return rows.sortedWith(
+        compareByDescending<List<AccountDialogEntry>> { row ->
+            row.isPinnedRow(ranks.keys)
+        }
+            .thenBy { row ->
+                row.minOfOrNull { entry -> ranks[entry.mergedKey()] ?: Int.MAX_VALUE }
+                    ?: Int.MAX_VALUE
+            }
+            .thenByDescending { row -> row.maxOf { entry -> entry.dialog.timestamp } }
+            .thenBy { row -> row.minOf { entry -> entry.mergedKey() } }
+    )
+}

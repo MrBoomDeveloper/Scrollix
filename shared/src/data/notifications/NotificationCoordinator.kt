@@ -109,6 +109,13 @@ object NotificationCoordinator {
                         body = latest.preview.ifBlank { "New message" },
                         accountId = entry.account.id,
                         providerDialogId = dialog.providerDialogId,
+                        kind = latest.kind,
+                        senderName = latest.lastMessageSenderName,
+                        avatar = latest.lastMessageSenderAvatar ?: latest.avatar,
+                        unreadCount = latest.unreadCount,
+                        canReply = latest.canSendMessages,
+                        canMarkRead = ApiManager.session(entry.account.id)
+                            ?.supportsMarkDialogRead == true,
                         onOpen = {
                             showAppWindow()
                             com.mrboomdev.scrollix.ChatOpenHandler.publish(

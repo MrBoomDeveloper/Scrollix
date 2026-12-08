@@ -1,20 +1,16 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import androidx.compose.foundation.ScrollState
-import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.*
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -642,6 +638,16 @@ fun MessageBubble(
                                         }
                                     }
 
+                                    // The comment action belongs above the
+                                    // reaction footer. For media Telegram draws
+                                    // that footer itself, so the action cannot
+                                    // come from the shared extras block.
+                                    ChannelCommentsAction(
+                                        message = message,
+                                        dialogKind = dialogKind,
+                                        onOpenThread = onOpenThread
+                                    )
+
                                     if (footerBelowArtwork) {
                                         // Chips first, then the time, flush
                                         // with the artwork's leading edge for
@@ -724,6 +730,37 @@ fun MessageBubble(
                                 isTranslationHidden = isTranslationHidden
                             )
 
+                            // A plain text bubble keeps the time on the last
+                            // line instead of spending a whole row below it,
+                            // the same way the newer bubble does. Rich blocks
+                            // still use the footer: their content cannot carry
+                            // an inline placeholder, and reactions need the
+                            // shared footer row in any case.
+                            val hasContentBelowText =
+                                message.linkPreview?.showAboveText == false ||
+                                    message.invoice != null ||
+                                    message.gift != null ||
+                                    message.location != null ||
+                                    message.poll != null ||
+                                    message.checklist != null ||
+                                    message.keyboard.isNotEmpty() ||
+                                    message.paidMedia?.isPurchased == false ||
+                                    message.autoDeleteAt > 0 ||
+                                    (
+                                        dialogKind == DialogKind.Channel &&
+                                            (
+                                                message.canOpenComments ||
+                                                    (message.commentsCount
+                                                        ?: message.replyCount) > 0
+                                                )
+                                        )
+
+                            val inlineStatus = !isMediaOnly &&
+                                !hasContentBelowText &&
+                                message.reactions.isEmpty() &&
+                                (message.richBlocks.isEmpty() || shownTranslation != null) &&
+                                (shownTranslation != null || message.text.isNotBlank())
+
                             // A message taller than half the window scrolls
                             // inside its own bubble: the chat keeps its own
                             // scroll, and a long post is read without leaving
@@ -756,6 +793,7 @@ fun MessageBubble(
                                     modifier = Modifier
                                         .heightIn(max = textMaxHeight)
                                         .verticalScroll(textScroll)
+										.fillMaxWidth()
                                 ) {
                                     CustomEmojiMessageText(
                                         modifier = Modifier.padding(bottom = 2.dp),
@@ -791,13 +829,38 @@ fun MessageBubble(
                                         } else {
                                             null
                                         },
-                                        // The time never rides along inside
-                                        // the text: a wrapped line left it in
-                                        // the middle of the bubble. It is drawn
-                                        // below the content, against the right
-                                        // edge of the message.
-                                        trailingContent = null
+                                        // The placeholder reserves room at
+                                        // the end of the last line; the status
+                                        // is drawn there instead of on its own
+                                        // row. Nothing is reserved when the
+                                        // footer below keeps the status.
+                                        trailingContent = if (inlineStatus) {
+                                            {
+                                                MessageStatusRow(
+													modifier = Modifier
+														.alpha(0f)
+														.padding(start = 8.dp),
+                                                    message = message,
+                                                    isChannel = dialogKind == DialogKind.Channel,
+                                                    onRetrySend = onRetrySend
+                                                )
+                                            }
+                                        } else {
+                                            null
+                                        }
                                     )
+
+									if(inlineStatus) {
+										MessageStatusRow(
+											modifier = Modifier
+												.align(Alignment.BottomEnd)
+												.offset(y = 2.dp),
+											message = message,
+											isChannel = dialogKind == DialogKind.Channel,
+											onRetrySend = onRetrySend,
+											isInline = true
+										)
+									}
                                 }
                             }
 
@@ -816,10 +879,12 @@ fun MessageBubble(
                                 onOpenWebApp = onOpenWebApp,
                                 onBotButton = onBotButton,
                                 onOpenThread = onOpenThread,
-                                onOpenInvoice = onOpenInvoice
+                                onOpenInvoice = onOpenInvoice,
+                                session = session,
+                                showChannelComments = !isMediaOnly
                             )
 
-                            if (!isMediaOnly) {
+                            if (!isMediaOnly && !inlineStatus) {
                                 MessageFooter(
                                     message = message,
                                     isChannel = dialogKind == DialogKind.Channel,

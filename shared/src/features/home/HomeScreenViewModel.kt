@@ -102,23 +102,15 @@ internal class HomeScreenViewModel : ViewModel() {
     }
 
     /**
-     * Telegram has no reorder call, so every pinned chat of an account is
-     * re-pinned in the requested order. Keys are `accountId:providerDialogId`.
+     * Pins live only in this install, so reordering writes the new key order to
+     * the settings and never touches the provider. Keys are
+     * `accountId:providerDialogId`.
      */
     fun applyPinnedOrder(keys: List<String>) {
         showPinnedOrderDialog = false
 
-        val byAccount = keys.mapNotNull { key ->
-            val separator = key.indexOf(':')
-            if (separator <= 0) return@mapNotNull null
-
-            key.substring(0, separator) to key.substring(separator + 1)
-        }.groupBy({ it.first }, { it.second })
-
-        viewModelScope.launch {
-            byAccount.forEach { (accountId, dialogIds) ->
-                ApiManager.session(accountId)?.reorderPinnedDialogs(dialogIds)
-            }
+        AppSettingsStore.update { current ->
+            current.copy(pinnedChats = keys)
         }
     }
 }

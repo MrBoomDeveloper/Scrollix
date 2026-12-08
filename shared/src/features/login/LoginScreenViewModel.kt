@@ -7,6 +7,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.AuthAction
 import com.mrboomdev.scrollix.data.model.AuthCaptchaValueId
 import com.mrboomdev.scrollix.data.model.AuthChallenge
@@ -120,7 +121,13 @@ internal class LoginScreenViewModel(accountId: String) : ViewModel() {
         val activeSession = session ?: return
 
         viewModelScope.launch {
-            activeSession.handleAuthRedirect(url)
+            val handled = activeSession.handleAuthRedirect(url)
+
+            if (!handled) {
+                AppLog.warning("auth", "OAuth redirect ${url.substringBefore('#')} was not handled")
+                captchaError = "The sign-in page returned no access token. " +
+                    "Try again, or sign in with a token."
+            }
         }
     }
 

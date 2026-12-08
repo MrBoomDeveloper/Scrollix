@@ -35,13 +35,12 @@ object DialogAggregator {
                 )
             }
             .sortedWith(
-                compareByDescending<AccountDialogEntry> {
-                    if (it.dialog.isPinned) 1 else 0
-                }
-                    // `order` is provider-specific (TDLib uses a huge sort key,
-                    // MAX stores the last event time), so mixed account lists
-                    // have to compare the shared last message timestamp.
-                    .thenByDescending { it.dialog.timestamp }
+                // `order` is provider-specific (TDLib uses a huge sort key,
+                // MAX stores the last event time), so mixed account lists have
+                // to compare the shared last message timestamp. Pins are a
+                // local preference and are applied by the chat list itself;
+                // a provider-side pin does not move a row here.
+                compareByDescending<AccountDialogEntry> { it.dialog.timestamp }
                     .thenBy { it.dialog.title.lowercase() }
             )
     }

@@ -1,6 +1,7 @@
 package com.mrboomdev.scrollix.data.outbox
 
 import com.mrboomdev.scrollix.data.api.ApiManager
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.MessageReplyQuote
@@ -336,6 +337,12 @@ object OutboxManager {
         )
 
         if (error.retryable) {
+            AppLog.warning(
+                "outbox",
+                "Retrying ${entry.kind} ${entry.accountId}/${entry.providerDialogId} " +
+                    "after attempt ${attempted.attempts}: ${error.message}"
+            )
+
             requeue(
                 attempted.copy(
                     lastError = error.message,
@@ -355,6 +362,16 @@ object OutboxManager {
                     attemptHistory = history
                 )
             }
+
+            // A permanent failure leaves the row failed instead of retrying,
+            // so this is the only place that explains why it never arrived.
+            AppLog.error(
+                "outbox",
+                "Gave up on ${entry.kind} ${entry.accountId}/${entry.providerDialogId} " +
+                    "after ${attempted.attempts} attempts: ${error.message}",
+                error
+            )
+
             Result.failure(error)
         }
     }

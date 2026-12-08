@@ -414,6 +414,21 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray)
 
     /**
+     * Marks every unread message of [providerDialogId] as read. Used by the
+     * notification action, which has no open chat and therefore no message
+     * ids to pass to [markMessagesRead].
+     */
+    suspend fun markDialogRead(providerDialogId: String): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Marking a chat read is not supported by this provider"
+        )
+    )
+
+    /** Whether [markDialogRead] works here, so its notification action is hidden otherwise. */
+    val supportsMarkDialogRead: Boolean get() = false
+
+    /**
      * Restores the server-side draft of a chat, if it has one. [threadId] is
      * the provider's topic/thread id, or 0 for the chat itself.
      */
@@ -669,6 +684,43 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         messageId: Long,
         optionIds: List<String>
     ): Result<Unit>
+
+    /** Whether channel posts accept Telegram Star reactions. */
+    val supportsPaidReactions: Boolean
+        get() = false
+
+    /**
+     * Sends a paid Star reaction worth [starCount] to a channel post. The
+     * provider charges the account; the caller must confirm the amount first.
+     */
+    suspend fun sendPaidReaction(
+        providerDialogId: String,
+        messageId: Long,
+        starCount: Long
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Paid reactions are not supported"
+        )
+    )
+
+    /** Whether [purchasePaidMedia] can buy a channel post's hidden media. */
+    val supportsPaidMedia: Boolean
+        get() = false
+
+    /**
+     * Buys access to the media of [messageId] with the price the provider
+     * reports. The caller must confirm the purchase first.
+     */
+    suspend fun purchasePaidMedia(
+        providerDialogId: String,
+        messageId: Long
+    ): Result<Unit> = Result.failure(
+        com.mrboomdev.scrollix.data.model.SessionException(
+            com.mrboomdev.scrollix.data.model.SessionErrorCode.Unsupported,
+            "Paid media is not supported"
+        )
+    )
 
     /** Whether [stopPoll] can close an open poll. */
     val supportsPollClosing: Boolean

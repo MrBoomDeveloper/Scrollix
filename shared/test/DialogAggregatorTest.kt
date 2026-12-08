@@ -12,7 +12,7 @@ import kotlin.test.assertTrue
 
 class DialogAggregatorTest {
     @Test
-    fun `sorts pinned first then activity and marks duplicates`() {
+    fun `sorts by activity and marks duplicates`() {
         val first = account("first")
         val second = account("second")
 
@@ -30,8 +30,9 @@ class DialogAggregatorTest {
             )
         )
 
+        // Provider-side pins do not reorder the list: pins are local.
         assertEquals(
-            listOf("B", "D", "C", "A"),
+            listOf("D", "B", "C", "A"),
             entries.map { it.dialog.title }
         )
 

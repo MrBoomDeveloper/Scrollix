@@ -46,8 +46,18 @@ actual fun OAuthBrowser(
                     @SuppressLint("SetJavaScriptEnabled")
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
+                    settings.databaseEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = false
                     settings.setSupportMultipleWindows(false)
+
+                    // VK ID signs in across id.vk.ru and vk.com and serves a
+                    // captcha to a browser it identifies as an embedded one.
+                    // A regular Chrome mobile UA and third-party cookies keep
+                    // the normal web flow instead of the robot check.
+                    settings.userAgentString = OAuthUserAgent
+                    CookieManager.getInstance()
+                        .setAcceptThirdPartyCookies(this, true)
+
                     setBackgroundColor(Color.TRANSPARENT)
 
                     webViewClient = object : WebViewClient() {
@@ -95,6 +105,15 @@ actual fun OAuthBrowser(
                             isReload: Boolean
                         ) {
                             super.doUpdateVisitedHistory(view, url, isReload)
+
+                            // VK and Reddit both finish some sign-ins with a
+                            // fragment-only change, which creates no new
+                            // document and never reaches onPageStarted.
+                            if (redirect(url)) {
+                                view?.stopLoading()
+                                return
+                            }
+
                             deliverCookies(url, latestOnCookies)
                         }
 
@@ -120,6 +139,11 @@ actual fun OAuthBrowser(
         )
     }
 }
+
+/** A regular Chrome mobile UA; VK shows captchas to the default WebView one. */
+private const val OAuthUserAgent =
+    "Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 " +
+        "(KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"
 
 /** Reports the cookies of a loaded page, which is what a web sign-in leaves behind. */
 private fun deliverCookies(

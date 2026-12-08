@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.MessageTextFormat
 import com.mrboomdev.scrollix.data.model.OutgoingAttachment
@@ -283,10 +284,17 @@ internal fun TopicComposer(
             }
 
             result.onSuccess {
-                recorder.release(recorded)
+                // TDLib reads the local file while it uploads the note, so a
+                // sent recording is kept and pruned by the recorder later.
                 recordedMedia = null
                 onSent()
             }.onFailure { failure ->
+                AppLog.error(
+                    "send",
+                    "Could not send a topic ${recorded.kind} to $providerDialogId: " +
+                        (failure.message ?: "unknown error"),
+                    failure
+                )
                 error = failure.message ?: "Failed to send the recording"
             }
 

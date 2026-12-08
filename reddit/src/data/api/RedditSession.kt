@@ -549,7 +549,7 @@ class RedditSession(
     }
 
     /** Clears the badge of a chat that was just marked read on the server. */
-    internal fun markDialogRead(providerDialogId: String) {
+    internal fun clearDialogBadge(providerDialogId: String) {
         _dialogs.update { dialogs ->
             dialogs.map { dialog ->
                 if (dialog.providerDialogId == providerDialogId) {
@@ -1047,7 +1047,7 @@ class RedditSession(
                 ?: return
 
             runCatching { matrix.markRead(providerDialogId, eventId) }
-                .onSuccess { markDialogRead(providerDialogId) }
+                .onSuccess { clearDialogBadge(providerDialogId) }
             return
         }
 

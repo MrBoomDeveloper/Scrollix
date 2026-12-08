@@ -1,5 +1,8 @@
 package com.mrboomdev.scrollix
 
+import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.model.DialogKind
+
 interface Platform {
     val name: String
 }
@@ -40,13 +43,24 @@ expect fun openDialer(phoneNumber: String)
  * platforms without a notification service.
  *
  * [accountId] and [providerDialogId] identify the chat so a tap on the
- * notification can open it again.
+ * notification can open it again. [kind] picks the notification channel and
+ * whether the chat is a group conversation, [senderName] and [avatar] label
+ * the message inside it, and [unreadCount] is the chat's badge.
+ * [canReply] hides the reply action in a chat this account cannot write to.
+ * [canMarkRead] hides the read action when the provider cannot clear a chat
+ * without an open dialog.
  */
 expect fun showDesktopNotification(
     title: String,
     body: String,
     accountId: String? = null,
     providerDialogId: String? = null,
+    kind: DialogKind? = null,
+    senderName: String? = null,
+    avatar: Avatar? = null,
+    unreadCount: Int = 0,
+    canReply: Boolean = true,
+    canMarkRead: Boolean = false,
     onOpen: (() -> Unit)? = null
 )
 

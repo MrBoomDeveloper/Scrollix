@@ -3,7 +3,6 @@ package com.mrboomdev.scrollix.features.home
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -14,6 +13,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.*
@@ -23,8 +23,8 @@ import com.mrboomdev.scrollix.features.dialog.bots.MainMiniAppDialog
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.icons.*
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
@@ -164,12 +164,13 @@ internal fun DialogItem(
 	isSelected: Boolean,
 	onClick: () -> Unit,
 	onReorderPinned: () -> Unit,
+	isPinned: Boolean = false,
+	onTogglePin: () -> Unit = {},
 	isMerged: Boolean = false,
 	onMerge: () -> Unit = {},
 	onSeparate: () -> Unit = {}
 ) {
 	val dialog = entry.dialog
-	val isPinned = dialog.isPinned
 
 	// The same chat can be open on more than one account (and every account
 	// has its own "Saved messages"). Such rows carry the account avatar on the
@@ -347,44 +348,60 @@ internal fun DialogItem(
 						)
 					}
 
-					if(dialog.unreadCount > 0) {
-						val textStyle = MaterialTheme.typography.labelMedium
-						val textSizeDp = with(LocalDensity.current) { textStyle.fontSize.toDp() }
+					Row(
+						horizontalArrangement = Arrangement.spacedBy(4.dp),
+						verticalAlignment = Alignment.CenterVertically
+					) {
+						if(isPinned) {
+							Icon(
+								modifier = Modifier.size(16.dp),
+								tint = MaterialTheme.colorScheme.secondary,
+								imageVector = keep_icon,
+								contentDescription = "Pinned"
+							)
+						}
 
-						Box(
-							modifier = Modifier
-								.background(
-									MaterialTheme.colorScheme.primary, RoundedCornerShape(textSizeDp)
+						if(dialog.unreadCount > 0) {
+							val textStyle = MaterialTheme.typography.labelMedium
+							val textSizeDp = with(LocalDensity.current) { textStyle.fontSize.toDp() }
+
+							Box(
+								modifier = Modifier
+									.background(
+										MaterialTheme.colorScheme.primary, RoundedCornerShape(textSizeDp)
+									)
+									.padding(vertical = 2.dp, horizontal = 4.dp)
+									.widthIn(min = textSizeDp),
+								contentAlignment = Alignment.Center
+							) {
+								Text(
+									style = textStyle,
+									fontWeight = FontWeight.Bold,
+									color = MaterialTheme.colorScheme.onPrimary,
+									text = dialog.unreadCount.toString()
 								)
-								.padding(vertical = 2.dp, horizontal = 4.dp)
-								.widthIn(min = textSizeDp),
-							contentAlignment = Alignment.Center
-						) {
-							Text(
-								style = textStyle,
-								fontWeight = FontWeight.Bold,
-								color = MaterialTheme.colorScheme.onPrimary,
-								text = dialog.unreadCount.toString()
-							)
+							}
 						}
-					}
 
-					if(dialog.kind == DialogKind.Bot && dialog.hasMainWebApp) {
-						TextButton(
-							modifier = Modifier.heightIn(min = 24.dp), onClick = { showMainWebApp = true }) {
-							Text(
-								text = "Open", style = MaterialTheme.typography.labelMedium
-							)
+						if(dialog.kind == DialogKind.Bot && dialog.hasMainWebApp) {
+							CompositionLocalProvider(
+								LocalMinimumInteractiveComponentSize provides Dp.Unspecified
+							) {
+								Button(
+									modifier = Modifier.heightIn(min = 24.dp),
+									contentPadding = PaddingValues(),
+
+									onClick = {
+										showMainWebApp = true
+									}
+								) {
+									Text(
+										text = "Open",
+										style = MaterialTheme.typography.labelMedium
+									)
+								}
+							}
 						}
-					}
-
-					if(isPinned) {
-						Icon(
-							modifier = Modifier.size(16.dp),
-							tint = MaterialTheme.colorScheme.secondary,
-							imageVector = keep_icon,
-							contentDescription = "Pinned"
-						)
 					}
 				}
 			}
@@ -441,14 +458,7 @@ internal fun DialogItem(
 
 				onClick = {
 					menuExpanded = false
-
-					scope.launch {
-						ApiManager.setDialogPinned(
-							accountId = entry.account.id,
-							providerDialogId = dialog.providerDialogId,
-							isPinned = !isPinned
-						)
-					}
+					onTogglePin()
 				})
 
 			DropdownMenuItem(
@@ -574,23 +584,16 @@ internal fun DialogItem(
 internal fun AccountDialogEntry.key(): String = "${account.id}:${dialog.providerDialogId}"
 
 /**
- * Pinned chats stay on top in their provider pin order, and every unpinned
- * chat is mixed across accounts by its last message time. `Dialog.order`
- * itself cannot be compared across providers: TDLib uses a huge int64 sort
- * key while MAX stores the last event time there.
+ * Mixes chats of every account by their last message time. Pins are applied
+ * after grouping, by [sortDialogRows], because pinning belongs to this install
+ * and not to the provider. `Dialog.order` cannot be compared across providers:
+ * TDLib uses a huge int64 sort key while MAX stores the last event time there.
  */
 internal fun sortDialogs(entries: List<AccountDialogEntry>): ImmutableList<AccountDialogEntry> {
-	val pinRanks =
-		entries.filter { entry -> entry.dialog.isPinned }.groupBy { entry -> entry.account.id }.flatMap { (_, pinned) ->
-				pinned.sortedByDescending { entry -> entry.dialog.order }
-					.mapIndexed { index, entry -> entry.key() to index }
-			}.toMap()
-
-	return entries.sortedWith(compareByDescending<AccountDialogEntry> { entry -> entry.dialog.isPinned }.thenBy { entry ->
-			pinRanks[entry.key()] ?: 0
-		}
-		.thenByDescending { entry -> entry.dialog.timestamp } // A stable tail keeps two chats that share a timestamp (or a
-		// title) from swapping places between updates.
-		.thenBy { entry -> entry.key() })
-		.toImmutableList()
+	return entries.sortedWith(
+		compareByDescending<AccountDialogEntry> { entry -> entry.dialog.timestamp }
+			// A stable tail keeps two chats that share a timestamp (or a title)
+			// from swapping places between updates.
+			.thenBy { entry -> entry.key() }
+	).toImmutableList()
 }

@@ -48,6 +48,11 @@
                 android:name=".UploadActionReceiver"
                 android:exported="false"/>
 
+        <!-- Inline reply and mark-as-read actions of message notifications. -->
+        <receiver
+                android:name=".NotificationActionReceiver"
+                android:exported="false"/>
+
         <receiver
             android:name=".NotificationServiceBootReceiver"
             android:enabled="true"

@@ -4,6 +4,7 @@ import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
 import com.mrboomdev.scrollix.data.model.MessageScheduling
 import com.mrboomdev.scrollix.data.outbox.OutboxAttachment
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.outbox.OutboxManager
 import com.mrboomdev.scrollix.data.outbox.photoKeepsPhotoForm
 import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
@@ -319,10 +320,20 @@ internal fun DialogScreenViewModel.sendRecordedMedia(recording: RecordedMedia) {
         isSendingRecording = false
 
         result.onSuccess {
-            activeRecorder?.release(recording)
+            // The recording's file is deliberately kept: `sendMessage` only
+            // queues the upload, so deleting the local file here made TDLib
+            // drop a voice note or a circle before it reached the server.
+            // Old recordings are pruned by the recorder on its next start.
             recordedMedia = null
             scrollRequest = ScrollRequest.Latest
         }.onFailure { failure ->
+            AppLog.error(
+                "send",
+                "Could not send a ${recording.kind} to $providerDialogId: " +
+                    (failure.message ?: "unknown error"),
+                failure
+            )
+
             // Keep the review dialog open so the note can be retried.
             recordingError = failure.message ?: "Failed to send the recording"
             recordedMedia = recording

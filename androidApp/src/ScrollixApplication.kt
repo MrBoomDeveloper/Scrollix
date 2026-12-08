@@ -7,6 +7,7 @@ import androidx.work.NetworkType
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.mrboomdev.scrollix.data.diagnostics.CrashReports
+import com.mrboomdev.scrollix.data.diagnostics.installAndroidLogcatLogger
 import com.mrboomdev.scrollix.data.max.MaxIntegration
 import com.mrboomdev.scrollix.data.reddit.RedditIntegration
 import com.mrboomdev.scrollix.data.storage.AndroidAppContext
@@ -18,6 +19,8 @@ class ScrollixApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         AndroidAppContext.context = this
+
+        installAndroidLogcatLogger()
         createNotificationChannels()
         TelegramIntegration.init()
         MaxIntegration.init()

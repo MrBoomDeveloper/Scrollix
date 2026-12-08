@@ -9,6 +9,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
+import com.mrboomdev.scrollix.data.diagnostics.AppLog
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.model.OutgoingAttachment
@@ -334,11 +335,23 @@ internal suspend fun VkSession.loadUser(client: VkApi, expectedId: Long): VkUser
 }
 
 internal fun VkSession.readStoredSession(): StoredVkSession? {
-    val text = EncryptedTextStore.read(storage, sessionPath) ?: return null
-    val root = runCatching { json.parseToJsonElement(text).jsonObject }.getOrNull()
+    val text = EncryptedTextStore.read(storage, sessionPath)
         ?: return null
 
-    val token = root.string("token")?.takeIf(String::isNotBlank) ?: return null
+    val root = runCatching { json.parseToJsonElement(text).jsonObject }
+        .onFailure { failure ->
+            AppLog.error("vk", "The stored VK session is unreadable", failure)
+        }
+        .getOrNull()
+        ?: return null
+
+    val token = root.string("token")?.takeIf(String::isNotBlank)
+
+    if (token == null) {
+        AppLog.warning("vk", "The stored VK session has no token")
+        return null
+    }
+
     val userId = root.long("userId") ?: 0L
     return StoredVkSession(token, userId)
 }
@@ -353,6 +366,10 @@ internal fun VkSession.persistSession(token: String, userId: Long) {
                 put("userId", userId)
             }.toString()
         )
+    }.onFailure { failure ->
+        // A token that cannot be stored signs in for one run and then asks
+        // again, which looks like "the token was not accepted".
+        AppLog.error("vk", "Could not persist the VK session", failure)
     }
 }
 

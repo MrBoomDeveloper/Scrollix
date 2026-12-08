@@ -354,6 +354,25 @@ internal fun HomeScreen(
                 onReorderPinned = viewModel::openPinnedOrder,
                 customMergedChats = settings.customMergedChats,
                 separatedMergedChats = settings.separatedMergedChats,
+                pinnedChats = settings.pinnedChats,
+                onTogglePinned = { row ->
+                    val keys = row.map { entry -> entry.mergedKey() }
+
+                    AppSettingsStore.update { current ->
+                        val pinned = current.pinnedChats
+                        val isPinned = keys.all { key -> key in pinned }
+
+                        current.copy(
+                            pinnedChats = if (isPinned) {
+                                pinned.filterNot { key -> key in keys }
+                            } else {
+                                // Pinning a merge pins every copy in it; the
+                                // earliest key decides the row's order.
+                                keys + pinned.filterNot { key -> key in keys }
+                            }
+                        )
+                    }
+                },
                 onMergeChat = { entry -> mergeBase = entry },
                 onSeparateChat = { entry -> separateBase = entry },
                 scrollToTopSignal = com.mrboomdev.scrollix.ui.navigation.TabReselect.home,
@@ -390,15 +409,25 @@ internal fun HomeScreen(
                     }
                     val inherited = affected.flatMap { group -> group.members }
 
+                    val mergedMembers = (inherited + members).distinct()
+                    val wasPinned = mergedMembers.any { key ->
+                        key in current.pinnedChats
+                    }
+
                     current.copy(
                         customMergedChats = current.customMergedChats
                             .filterNot { group -> group in affected }
-                            .plus(
-                                MergedChatGroup(
-                                    members = (inherited + members).distinct()
-                                )
-                            ),
-                        separatedMergedChats = current.separatedMergedChats - members.toSet()
+                            .plus(MergedChatGroup(members = mergedMembers)),
+                        separatedMergedChats = current.separatedMergedChats - members.toSet(),
+                        // A merge that contains a pinned chat stays pinned as
+                        // a whole, so adding a new copy does not unpin it.
+                        pinnedChats = if (wasPinned) {
+                            mergedMembers + current.pinnedChats.filterNot { key ->
+                                key in mergedMembers
+                            }
+                        } else {
+                            current.pinnedChats
+                        }
                     )
                 }
             }
@@ -435,7 +464,9 @@ internal fun HomeScreen(
     }
 
     if (viewModel.showPinnedOrderDialog) {
-        val pinnedEntries = entries.filter { entry -> entry.dialog.isPinned }
+        val pinnedEntries = entries
+            .filter { entry -> entry.mergedKey() in settings.pinnedChats }
+            .sortedBy { entry -> settings.pinnedChats.indexOf(entry.mergedKey()) }
 
         ReorderDialog(
             title = "Reorder pinned chats",

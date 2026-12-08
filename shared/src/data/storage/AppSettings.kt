@@ -142,6 +142,12 @@ data class AppSettings(
     val customMergedChats: List<MergedChatGroup> = emptyList(),
     /** Copies the user removed from a merge, so they stay separate forever. */
     val separatedMergedChats: Set<String> = emptySet(),
+    /**
+     * Locally pinned chats in display order, keyed by
+     * [mergedChatKey]. Pins are this install's choice and are never written
+     * to the provider; a chat pinned elsewhere is not pinned here.
+     */
+    val pinnedChats: List<String> = emptyList(),
     /** Last topic opened in each forum, keyed by account and chat. */
     val forumTopicSelection: Map<String, Long> = emptyMap(),
     /** Camera a circle video message starts with on this device. */

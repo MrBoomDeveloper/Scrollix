@@ -128,6 +128,8 @@ object AppLog {
     private val log = DiagnosticsLog()
     private var sink: DiagnosticsLogSink? = null
     private var nonFatalHandler: ((tag: String, message: String, throwable: Throwable) -> Unit)? = null
+    private var platformLogger:
+        ((level: LogLevel, tag: String, message: String, throwable: Throwable?) -> Unit)? = null
 
     /**
      * Set from the persisted diagnostics setting at startup. Protocol frames
@@ -141,6 +143,17 @@ object AppLog {
     /** Installs or removes the persistence sink; the last one wins. */
     fun attachSink(sink: DiagnosticsLogSink?) {
         this.sink = sink
+    }
+
+    /**
+     * Mirrors entries to the platform log as well. Android installs Logcat
+     * here, so a handled send failure is visible to `adb logcat` without
+     * opening Diagnostics. The sink and this logger are independent.
+     */
+    fun attachPlatformLogger(
+        logger: ((level: LogLevel, tag: String, message: String, throwable: Throwable?) -> Unit)?
+    ) {
+        platformLogger = logger
     }
 
     /**
@@ -201,7 +214,7 @@ object AppLog {
         // desktop terminal or an attached debugger sees it without the
         // diagnostics screen. The file log stays the durable copy.
         runCatching { println(formatLogEntry(entry)) }
-
+        runCatching { platformLogger?.invoke(level, tag, message, throwable) }
         runCatching { sink?.onEntry(entry) }
     }
 }

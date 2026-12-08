@@ -511,16 +511,29 @@ class VkSession(
      * client ids for third-party clients.
      */
     override suspend fun handleAuthRedirect(url: String): Boolean {
+        // Implicit OAuth returns everything after `#`; some VK ID pages put
+        // the answer in the query string instead. Accept both, with the
+        // fragment winning because that is where the token is.
         val fragment = url.substringAfter('#', missingDelimiterValue = "")
-        if (fragment.isBlank()) return false
+        val query = url.substringAfter('?', missingDelimiterValue = "")
+            .substringBefore('#')
+        val raw = fragment.ifBlank { query }
 
-        val params = fragment.split('&').mapNotNull { part ->
+        if (raw.isBlank()) return false
+
+        val params = raw.split('&').mapNotNull { part ->
             val separator = part.indexOf('=')
             if (separator <= 0) return@mapNotNull null
 
             part.substring(0, separator) to
                 java.net.URLDecoder.decode(part.substring(separator + 1), "UTF-8")
         }.toMap()
+
+        AppLog.protocol(
+            "vk",
+            "oauth redirect host=${url.substringAfter("://").substringBefore('/')}",
+            "keys=${params.keys.joinToString(",")}"
+        )
 
         // VK reports a denied authorization in the same fragment. Without this
         // branch the page closed and the screen simply stayed as it was.
@@ -534,7 +547,16 @@ class VkSession(
             return true
         }
 
-        val token = params["access_token"]?.takeIf { it.isNotBlank() } ?: return false
+        val token = params["access_token"]?.takeIf { it.isNotBlank() }
+
+        if (token == null) {
+            AppLog.warning(
+                "vk",
+                "The VK redirect carried no access token (keys=${params.keys})"
+            )
+            return false
+        }
+
         submitToken(token)
         return true
     }

@@ -77,6 +77,7 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
     val isChannel = (_chats.value[message.chatId]?.type as? ChatTypeSupergroup)
         ?.isChannel == true
     val forward = forwardOrigin(message.forwardInfo?.origin)
+    val paidMedia = mapPaidMedia(message.content)
 
     return ChatMessage(
         providerId = providerId,
@@ -116,7 +117,7 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
             senderId = message.senderId,
             isOutgoing = message.isOutgoing
         ),
-        media = mapMedia(message.content),
+        media = mapMedia(message.content) ?: paidMedia?.media,
         mediaAlbumId = message.mediaAlbumId.takeIf { it != 0L },
         poll = mapPoll(message.content),
         checklist = mapChecklistWithNames(message.content),
@@ -147,6 +148,7 @@ internal fun TelegramSession.mapMessage(message: Message): ChatMessage {
         canOpenComments = message.interactionInfo?.replyInfo != null,
         keyboard = mapKeyboard(message.replyMarkup, message.senderId),
         replyKeyboard = mapReplyKeyboard(message.replyMarkup, message.senderId),
+        paidMedia = paidMedia,
         reactions = mapReactions(message.interactionInfo),
         viewCount = message.interactionInfo?.viewCount ?: 0,
         shareCount = message.interactionInfo?.forwardCount ?: 0,
@@ -868,6 +870,7 @@ internal fun TelegramSession.messageText(
     return when (content) {
         is MessageText -> content.text.text
         is MessagePhoto -> content.caption.text
+        is MessagePaidMedia -> content.caption.text
         is MessageDocument -> content.caption.text
         is MessageVideo -> content.caption.text
         is MessageSticker -> ""
@@ -939,6 +942,7 @@ internal fun TelegramSession.isServiceContent(content: MessageContent): Boolean 
     return when (content) {
         is MessageText,
         is MessagePhoto,
+        is MessagePaidMedia,
         is MessageDocument,
         is MessageVideo,
         is MessageSticker,
@@ -1074,6 +1078,7 @@ internal fun TelegramSession.mapReactions(reactions: Array<out MessageReaction>)
     val users = _users.value
 
     return reactions.mapNotNull { reaction ->
+        val isPaid = reaction.type is ReactionTypePaid
         val emoji = when (val type = reaction.type) {
             is ReactionTypeEmoji -> type.emoji
             is ReactionTypePaid -> "⭐"
@@ -1092,6 +1097,7 @@ internal fun TelegramSession.mapReactions(reactions: Array<out MessageReaction>)
             emoji = emoji,
             customEmojiId = customEmojiId,
             count = reaction.totalCount,
+            isPaid = isPaid,
             isChosen = reaction.isChosen,
             reactorIds = reactorIds,
             reactorAvatars = reactorIds.mapNotNull { userId ->
@@ -1107,7 +1113,9 @@ internal fun TelegramSession.mapReactions(reactions: Array<out MessageReaction>)
                 )
             }
         )
-    }
+        // The Star reaction is always the first chip, matching the channel
+        // designer's intent even if Telegram listed it elsewhere.
+    }.sortedByDescending { info -> info.isPaid }
 }
 
 /** Returns the signed in user id, asking TDLib if it isn't cached yet. */

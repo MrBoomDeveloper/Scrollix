@@ -6,6 +6,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import com.mrboomdev.scrollix.data.model.CustomEmojiSpan
 import com.mrboomdev.scrollix.data.model.MessageMedia
+import com.mrboomdev.scrollix.data.model.MessagePaidMediaInfo
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.MessageTextBlock
 import com.mrboomdev.scrollix.data.model.MessageTextFormat
@@ -678,3 +679,72 @@ internal fun TelegramSession.messageBody(content: MessageContent): String {
     }
 }
 
+
+/**
+ * A channel's paid post: Telegram sends only a minithumbnail-sized preview
+ * until the Stars payment succeeds, then replaces [MessagePaidMedia.media]
+ * with the real photo or video.
+ */
+internal fun TelegramSession.mapPaidMedia(content: MessageContent): MessagePaidMediaInfo? {
+    val paid = content as? MessagePaidMedia ?: return null
+    val preview = paid.media.filterIsInstance<PaidMediaPreview>().firstOrNull()
+    val media = when (val item = paid.media.firstOrNull()) {
+        is PaidMediaPhoto -> mapPaidPhoto(item.photo)
+        is PaidMediaVideo -> mapPaidVideo(item.video, item.cover)
+        else -> null
+    }
+
+    return MessagePaidMediaInfo(
+        starCount = paid.starCount,
+        caption = paid.caption.text,
+        isPurchased = media != null,
+        preview = preview?.let { item ->
+            MessageMedia(
+                kind = MessageMediaKind.Photo,
+                minithumbnail = item.minithumbnail?.data,
+                width = item.width,
+                height = item.height,
+                durationSeconds = item.duration,
+                fileName = "Paid media preview"
+            )
+        },
+        media = media,
+        showCaptionAboveMedia = paid.showCaptionAboveMedia
+    )
+}
+
+private fun mapPaidPhoto(photo: Photo): MessageMedia {
+    val size = photo.previewSize()
+    val full = photo.sizes.maxByOrNull { item -> item.photo.size }
+
+    return MessageMedia(
+        kind = MessageMediaKind.Photo,
+        previewFileId = size?.photo?.id,
+        previewUniqueId = size?.photo?.remote?.uniqueId,
+        fileId = full?.photo?.id,
+        fileUniqueId = full?.photo?.remote?.uniqueId,
+        fileName = "Photo",
+        mimeType = "image/jpeg",
+        size = full?.photo?.size ?: 0,
+        width = size?.width ?: 0,
+        height = size?.height ?: 0,
+        minithumbnail = photo.minithumbnail?.data
+    )
+}
+
+private fun mapPaidVideo(video: Video, cover: Photo?): MessageMedia {
+    return MessageMedia(
+        kind = MessageMediaKind.Video,
+        previewFileId = cover?.previewSize()?.photo?.id ?: video.thumbnail?.file?.id,
+        previewUniqueId = cover?.previewSize()?.photo?.remote?.uniqueId
+            ?: video.thumbnail?.file?.remote?.uniqueId,
+        fileId = video.video.id,
+        fileUniqueId = video.video.remote.uniqueId,
+        fileName = video.fileName,
+        mimeType = video.mimeType,
+        size = video.video.size,
+        width = video.width,
+        height = video.height,
+        minithumbnail = video.minithumbnail?.data
+    )
+}

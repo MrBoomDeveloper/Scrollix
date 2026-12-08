@@ -4,6 +4,38 @@ import dev.g000sha256.tdl.TdlResult
 import kotlinx.coroutines.CancellationException
 
 /**
+ * Marks one chat read up to its newest message. The dialog list only carries
+ * the unread counter, so the newest message id comes from `getChat`.
+ */
+internal suspend fun TelegramSession.markDialogReadImpl(
+    providerDialogId: String
+): Result<Unit> {
+    val chatId = providerDialogId.toLongOrNull()
+        ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
+
+    return try {
+        val lastMessageId = when (val result = client.getChat(chatId)) {
+            is TdlResult.Success -> result.result.lastMessage?.id ?: 0L
+            is TdlResult.Failure -> return Result.failure(result.toSessionException())
+        }
+
+        if (lastMessageId <= 0) return Result.success(Unit)
+
+        client.viewMessages(
+            chatId = chatId,
+            messageIds = longArrayOf(lastMessageId),
+            forceRead = true
+        )
+
+        Result.success(Unit)
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        Result.failure(exception)
+    }
+}
+
+/**
  * Marks every unread chat of this account as read. TDLib has no "read all"
  * call, so each unread chat is read up to its newest message with
  * `viewMessages`. A chat that fails does not stop the rest: a partial clear is

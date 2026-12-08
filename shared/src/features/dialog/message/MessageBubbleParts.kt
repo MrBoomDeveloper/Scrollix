@@ -14,6 +14,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.mrboomdev.scrollix.data.model.*
@@ -22,6 +23,7 @@ import com.mrboomdev.scrollix.features.dialog.formatAutoDeleteRemaining
 import com.mrboomdev.scrollix.features.home.FolderEmojiImage
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.icons.*
+import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
 import kotlin.time.Instant
@@ -54,7 +56,11 @@ internal fun MessageFooter(
     /** False when the reactions are drawn separately, under the artwork. */
     showReactions: Boolean = true
 ) {
-    val hasReactions = showReactions && message.reactions.isNotEmpty()
+    var paidReactionOpen by remember(message.messageId) { mutableStateOf(false) }
+    val paidReactionsEnabled = showReactions && isChannel &&
+        session?.supportsPaidReactions == true
+    val hasReactions = showReactions &&
+        (message.reactions.isNotEmpty() || paidReactionsEnabled)
 
     Row(
         modifier = modifier,
@@ -67,8 +73,8 @@ internal fun MessageFooter(
         if (hasReactions) {
             MessageReactionsRow(
                 modifier = Modifier
-                    .weight(1f)
-                    .padding(top = 4.dp),
+					.weight(1f)
+					.padding(top = 4.dp),
                 reactions = message.reactions,
                 isOutgoing = message.isOutgoing,
                 onMedia = onMedia,
@@ -77,7 +83,9 @@ internal fun MessageFooter(
                 customEmojiAdaptive = customEmojiAdaptive,
                 session = session,
                 onReaction = onReaction,
-                onShowReactions = onShowReactions
+                onShowReactions = onShowReactions,
+                showPaidReaction = paidReactionsEnabled,
+                onPaidReaction = { paidReactionOpen = true }
             )
         }
         
@@ -86,6 +94,14 @@ internal fun MessageFooter(
             onMedia = onMedia,
             isChannel = isChannel,
             onRetrySend = onRetrySend
+        )
+    }
+
+    if (paidReactionOpen && session != null) {
+        PaidReactionDialog(
+            message = message,
+            session = session,
+            onDismiss = { paidReactionOpen = false }
         )
     }
 }
@@ -102,7 +118,10 @@ internal fun MessageReactionsRow(
     customEmojiAdaptive: Set<Long> = emptySet(),
     session: AccountSession? = null,
     onReaction: ((MessageReactionOption) -> Unit)? = null,
-    onShowReactions: ((MessageReactionInfo) -> Unit)? = null
+    onShowReactions: ((MessageReactionInfo) -> Unit)? = null,
+    /** Adds the empty Star chip to a channel post that has no paid reaction yet. */
+    showPaidReaction: Boolean = false,
+    onPaidReaction: (() -> Unit)? = null
 ) {
     // An incoming chip that this account has not chosen is a neutral
     // surface, not the accent color. Only a chosen reaction (and any chip on
@@ -121,7 +140,15 @@ internal fun MessageReactionsRow(
             wrap(FlexWrap.Wrap)
         }
     ) {
-        reactions.forEach { reaction ->
+        val visibleReactions = if (
+            showPaidReaction && reactions.none { reaction -> reaction.isPaid }
+        ) {
+            listOf(MessageReactionInfo(emoji = "⭐", count = 0, isPaid = true)) + reactions
+        } else {
+            reactions
+        }
+
+        visibleReactions.forEach { reaction ->
             val chipColor = when {
                 onMedia -> Color.Black.copy(alpha = if (reaction.isChosen) 0.55f else 0.35f)
                 isOutgoing -> MaterialTheme.colorScheme.onPrimary.copy(
@@ -139,14 +166,21 @@ internal fun MessageReactionsRow(
 
             Surface(
                 modifier = when {
-                    onReaction != null || onShowReactions != null -> Modifier.combinedClickable(
+                    onReaction != null || onShowReactions != null ||
+                        (reaction.isPaid && onPaidReaction != null) -> Modifier.combinedClickable(
                         onClick = {
-                            onReaction?.invoke(
-                                MessageReactionOption(
-                                    emoji = reaction.emoji,
-                                    customEmojiId = reaction.customEmojiId
+                            if (reaction.isPaid) {
+                                // A Star chip opens the amount dialog; it must
+                                // never be sent as an ordinary emoji reaction.
+                                onPaidReaction?.invoke()
+                            } else {
+                                onReaction?.invoke(
+                                    MessageReactionOption(
+                                        emoji = reaction.emoji,
+                                        customEmojiId = reaction.customEmojiId
+                                    )
                                 )
-                            )
+                            }
                         },
                         onLongClick = { onShowReactions?.invoke(reaction) }
                     )
@@ -169,7 +203,10 @@ internal fun MessageReactionsRow(
                         session = session
                     )
 
-                    if (showAvatars && reaction.reactorAvatars.isNotEmpty()) {
+                    if (reaction.isPaid && reaction.count <= 0) {
+                        // An enabled-but-empty Star reaction: a star without
+                        // a misleading zero.
+                    } else if (showAvatars && reaction.reactorAvatars.isNotEmpty()) {
                         Row(
                             horizontalArrangement = Arrangement.spacedBy((-4).dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -202,7 +239,8 @@ internal fun ReactionGlyph(
     data: Map<Long, ByteArray>,
     adaptiveEmojis: Set<Long> = emptySet(),
     color: Color,
-    session: AccountSession?
+    session: AccountSession?,
+	size: Dp = 20.dp
 ) {
     val emojiId = reaction.customEmojiId
     val cached = emojiId?.let(data::get)
@@ -233,14 +271,14 @@ internal fun ReactionGlyph(
                     customEmojiModel(emojiId, bytes, needsRepainting)
                 },
                 animate = true,
-                size = 20.dp,
+                size = size,
                 color = Color.Unspecified,
-                contentModifier = Modifier.size(20.dp)
+                contentModifier = Modifier.size(size)
             )
         } else if (!loadFinished) {
             // Keep the chip size stable while the custom emoji sticker is being fetched.
             Box(
-                modifier = Modifier.size(20.dp),
+                modifier = Modifier.size(size),
                 contentAlignment = Alignment.Center
             ) {
                 CircularProgressIndicator(
@@ -271,23 +309,28 @@ internal fun MessageStatusRow(
     modifier: Modifier = Modifier,
     onMedia: Boolean = false,
     isChannel: Boolean = false,
-    onRetrySend: (() -> Unit)? = null
+    onRetrySend: (() -> Unit)? = null,
+	isInline: Boolean = false
 ) {
-    val contentColor = if (onMedia) Color.White else Color.Unspecified
+    val contentColor = if((isInline || !onMedia) && !message.isOutgoing) {
+	    MaterialTheme.colorScheme.secondary
+    } else if (onMedia) {
+	    Color.White
+    } else Color.Unspecified
 
     Row(
         modifier = modifier
-            .then(
-                if (onMedia) {
-                    Modifier
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(Color.Black.copy(alpha = 0.5f))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                } else {
-                    Modifier
-                }
-            )
-            .heightIn(min = 16.dp),
+			.then(
+				if(onMedia) {
+					Modifier
+						.clip(RoundedCornerShape(16.dp))
+						.background(Color.Black.copy(alpha = 0.5f))
+						.padding(horizontal = 6.dp, vertical = 2.dp)
+				} else {
+					Modifier
+				}
+			)
+			.heightIn(min = 16.dp),
         horizontalArrangement = Arrangement.spacedBy(10.dp, Alignment.End),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -620,6 +663,87 @@ internal fun AutoDeleteCountdown(
             MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.8f)
         } else {
             MaterialTheme.colorScheme.secondary
+        }
+    )
+}
+/**
+ * Asks for the amount before a Star reaction is sent. The reaction is charged
+ * immediately, so the dialog is the confirmation step and cannot be skipped by
+ * tapping the chip twice.
+ */
+@Composable
+private fun PaidReactionDialog(
+    message: ChatMessage,
+    session: AccountSession,
+    onDismiss: () -> Unit
+) {
+    val balance by session.starBalance.collectAsState()
+    val scope = rememberCoroutineScope()
+    var amountText by remember { mutableStateOf("1") }
+    var sending by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val amount = amountText.filter(Char::isDigit).toLongOrNull()
+    val canSend = amount != null && amount > 0 && !sending
+
+    AlertDialog(
+        onDismissRequest = { if (!sending) onDismiss() },
+        title = { Text("Send Stars") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    "How many Stars do you want to send to this post? " +
+                        "Your balance: $balance ★."
+                )
+
+                OutlinedTextField(
+                    modifier = Modifier.fillMaxWidth(),
+                    value = amountText,
+                    onValueChange = { value ->
+                        amountText = value.filter(Char::isDigit).take(9)
+                        error = null
+                    },
+                    label = { Text("Stars") },
+                    singleLine = true,
+                    enabled = !sending,
+                    isError = error != null
+                )
+
+                error?.let { message -> Text(message) }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                enabled = canSend,
+                onClick = {
+                    val stars = amount ?: return@TextButton
+                    sending = true
+                    error = null
+
+                    scope.launch {
+                        session.sendPaidReaction(
+                            providerDialogId = message.providerDialogId,
+                            messageId = message.messageId,
+                            starCount = stars
+                        ).onSuccess {
+                            onDismiss()
+                        }.onFailure { failure ->
+                            error = failure.message ?: "Could not send the reaction"
+                            sending = false
+                        }
+                    }
+                }
+            ) {
+                Text(
+                    when {
+                        sending -> "Sending…"
+                        amount != null -> "Send $amount ★"
+                        else -> "Send"
+                    }
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(enabled = !sending, onClick = onDismiss) { Text("Cancel") }
         }
     )
 }

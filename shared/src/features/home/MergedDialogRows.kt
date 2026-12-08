@@ -4,12 +4,7 @@ import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
@@ -25,15 +20,9 @@ import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
-import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-import com.mrboomdev.scrollix.ui.icons.check_icon
-import com.mrboomdev.scrollix.ui.icons.close_icon
-import com.mrboomdev.scrollix.ui.icons.merge_icon
-import com.mrboomdev.scrollix.ui.icons.ProviderLogoIcon
-import com.mrboomdev.scrollix.ui.icons.done_all_icon
-import com.mrboomdev.scrollix.ui.icons.verified_icon
+import com.mrboomdev.scrollix.ui.components.avatarShape
+import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.collections.immutable.ImmutableList
 
 /**
@@ -49,6 +38,8 @@ import kotlinx.collections.immutable.ImmutableList
 internal fun MergedDialogItem(
     entries: ImmutableList<AccountDialogEntry>,
     isSelected: Boolean,
+    isPinned: Boolean = false,
+    onTogglePin: () -> Unit = {},
     onOpenDialog: (AccountDialogEntry) -> Unit,
     onMerge: (AccountDialogEntry) -> Unit = {},
     onSeparate: (AccountDialogEntry) -> Unit = {}
@@ -63,20 +54,27 @@ internal fun MergedDialogItem(
     var expanded by rememberSaveable { mutableStateOf(false) }
 
     Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .combinedClickable(
-                onClick = { expanded = !expanded },
-                onLongClick = { expanded = !expanded }
-            )
-            .onSecondaryClick { expanded = !expanded },
+        modifier = Modifier.fillMaxWidth(),
         color = when {
             isSelected -> MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
             else -> Color.Transparent
         }
     ) {
         Column {
-            Row(modifier = Modifier.padding(8.dp)) {
+            // The toggle lives on the summary row, not on the whole group:
+            // a right click or a long press on an expanded child belongs to
+            // that child's menu. Handling it on the parent used to fold the
+            // group and dispose the menu in the same press.
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .combinedClickable(
+                        onClick = { expanded = !expanded },
+                        onLongClick = { expanded = !expanded }
+                    )
+                    .onSecondaryClick { expanded = !expanded }
+                    .padding(8.dp)
+            ) {
                 Row(
                     modifier = Modifier.padding(end = 2.dp),
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
@@ -171,22 +169,34 @@ internal fun MergedDialogItem(
                         color = MaterialTheme.colorScheme.secondary
                     )
 
-                    val unread = entries.sumOf { entry -> entry.dialog.unreadCount }
+					Row(
+						horizontalArrangement = Arrangement.spacedBy(4.dp),
+						verticalAlignment = Alignment.CenterVertically
+					) {
+						val unread = entries.sumOf { entry -> entry.dialog.unreadCount }
 
-                    if (unread > 0) {
-                        UnreadCountBadge(count = unread, selected = isSelected)
-                    }
+						Icon(
+							modifier = Modifier
+								.size(16.dp)
+								.rotate(if (expanded) 90f else -90f),
+							tint = MaterialTheme.colorScheme.secondary,
+							imageVector = arrow_back_icon,
+							contentDescription = if (expanded) "Collapse" else "Expand"
+						)
 
-                    // The chevron points down while folded and up once the
-                    // copies are listed, like the group expanders in Telegram.
-                    Icon(
-                        modifier = Modifier
-                            .size(16.dp)
-                            .rotate(if (expanded) 90f else -90f),
-                        tint = MaterialTheme.colorScheme.secondary,
-                        imageVector = arrow_back_icon,
-                        contentDescription = if (expanded) "Collapse" else "Expand"
-                    )
+						if(isPinned) {
+							Icon(
+								modifier = Modifier.size(16.dp),
+								tint = MaterialTheme.colorScheme.primary,
+								imageVector = keep_icon,
+								contentDescription = "Pinned merge"
+							)
+						}
+
+						if (unread > 0) {
+							UnreadCountBadge(count = unread, selected = isSelected)
+						}
+					}
                 }
             }
 

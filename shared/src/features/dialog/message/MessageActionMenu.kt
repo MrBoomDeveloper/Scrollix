@@ -1,84 +1,17 @@
 package com.mrboomdev.scrollix.features.dialog.message
 
-import com.mrboomdev.scrollix.data.model.ChatMessage
-import com.mrboomdev.scrollix.data.model.Dialog
-import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.data.model.MessageMediaKind
-import com.mrboomdev.scrollix.data.model.MessageReactionOption
-import com.mrboomdev.scrollix.data.model.MessageSendState
-import com.mrboomdev.scrollix.data.outbox.OutboxManager
-import com.mrboomdev.scrollix.data.provider.AccountSession
-import com.mrboomdev.scrollix.data.storage.currentTimeMillis
-import com.mrboomdev.scrollix.data.storage.AppSettings
-import com.mrboomdev.scrollix.data.storage.DefaultReactionBar
-import com.mrboomdev.scrollix.features.dialog.canBeEdited
-import com.mrboomdev.scrollix.features.dialog.canReportMessages
-import com.mrboomdev.scrollix.features.dialog.viewmodel.DialogScreenViewModel
-import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
-import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
-import com.mrboomdev.scrollix.features.dialog.viewmodel.cancelPendingMessage
-import com.mrboomdev.scrollix.features.dialog.viewmodel.messageLink
-import com.mrboomdev.scrollix.features.dialog.viewmodel.openForwardPicker
-import com.mrboomdev.scrollix.features.dialog.viewmodel.pinMessage
-import com.mrboomdev.scrollix.features.dialog.viewmodel.requestDelete
-import com.mrboomdev.scrollix.features.dialog.viewmodel.startEditing
-import com.mrboomdev.scrollix.features.dialog.viewmodel.toggleTranslation
-import com.mrboomdev.scrollix.ui.icons.arrow_back_icon
-import com.mrboomdev.scrollix.ui.icons.close_icon
-import com.mrboomdev.scrollix.ui.icons.content_copy_icon
-import com.mrboomdev.scrollix.ui.icons.delete_icon
-import com.mrboomdev.scrollix.ui.icons.edit_icon
-import com.mrboomdev.scrollix.ui.icons.forward_icon
-import com.mrboomdev.scrollix.ui.icons.info_icon
-import com.mrboomdev.scrollix.ui.icons.link_icon
-import com.mrboomdev.scrollix.ui.icons.push_pin_icon
-import com.mrboomdev.scrollix.ui.icons.reply_icon
-import com.mrboomdev.scrollix.ui.icons.select_check_box_icon
-import com.mrboomdev.scrollix.ui.icons.translate_icon
-
-import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.*
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.scaleIn
-import androidx.compose.animation.scaleOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.asPaddingValues
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.offset
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawing
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
@@ -93,11 +26,23 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.mrboomdev.scrollix.data.model.*
+import com.mrboomdev.scrollix.data.outbox.OutboxManager
+import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.storage.AppSettings
+import com.mrboomdev.scrollix.data.storage.DefaultReactionBar
+import com.mrboomdev.scrollix.data.storage.currentTimeMillis
+import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
+import com.mrboomdev.scrollix.features.dialog.canBeEdited
+import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
+import com.mrboomdev.scrollix.features.dialog.viewmodel.*
+import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
 import kotlinx.datetime.toLocalDateTime
@@ -275,7 +220,7 @@ private fun MessageActionOverlay(
 
             if (dialog?.canSendMessages != false) {
                 add(
-                    OverlayAction("Reply", reply_icon) {
+                    OverlayAction("Reply", reply_icon, inline = true) {
                         dismissThen {
                             ui.replyQuote = null
                             ui.replyingTo = message
@@ -286,30 +231,12 @@ private fun MessageActionOverlay(
 
             if (message.canBeForwarded) {
                 add(
-                    OverlayAction("Forward", forward_icon) {
+                    OverlayAction("Forward", forward_icon, inline = true) {
                         dismissThen {
                             // The picker gets its targets when it opens; a bare
                             // id list left it with "No chats to forward to".
                             ui.openForwardPicker(message.allMessageIds.toLongArray())
                         }
-                    }
-                )
-            }
-
-            if (message.text.isNotBlank() && !message.isService) {
-                add(
-                    OverlayAction("Copy", content_copy_icon) {
-                        clipboard.setText(AnnotatedString(message.text))
-                        onDismiss()
-                    }
-                )
-
-                // Characters are selected in a dialog, not by dragging the
-                // live bubble: the chat stays scrollable and a long press
-                // still opens this menu.
-                add(
-                    OverlayAction("Select text", select_check_box_icon) {
-                        dismissThen { ui.selectTextMessage = message }
                     }
                 )
             }
@@ -355,6 +282,32 @@ private fun MessageActionOverlay(
                 )
             }
 
+			if (message.text.isNotBlank() && !message.isService) {
+				if (session?.supportsTranslation == true) {
+					add(
+						OverlayAction("Translate", translate_icon) {
+							dismissThen { ui.toggleTranslation(message) }
+						}
+					)
+				}
+
+				add(
+					OverlayAction("Copy", content_copy_icon, inline = true) {
+						clipboard.setText(AnnotatedString(message.text))
+						onDismiss()
+					}
+				)
+
+				// Characters are selected in a dialog, not by dragging the
+				// live bubble: the chat stays scrollable and a long press
+				// still opens this menu.
+				add(
+					OverlayAction("Select text", select_check_box_icon) {
+						dismissThen { ui.selectTextMessage = message }
+					}
+				)
+			}
+
             add(
                 OverlayAction("Select", select_check_box_icon) {
                     dismissThen {
@@ -363,27 +316,15 @@ private fun MessageActionOverlay(
                 }
             )
 
-            if (
-                session?.supportsTranslation == true &&
-                message.text.isNotBlank() &&
-                !message.isService
-            ) {
-                add(
-                    OverlayAction("Translate", translate_icon) {
-                        dismissThen { ui.toggleTranslation(message) }
-                    }
-                )
-            }
-
-            add(
-                OverlayAction("Message details", info_icon) {
-                    dismissThen { ui.detailsMessage = message }
-                }
-            )
+//            add(
+//                OverlayAction("Message details", info_icon) {
+//                    dismissThen { ui.detailsMessage = message }
+//                }
+//            )
 
             if (session?.supportsMessageLinks == true && message.messageId > 0) {
                 add(
-                    OverlayAction("Copy link", link_icon) {
+                    OverlayAction("Copy link", link_icon, inline = true) {
                         dismissThen {
                             scope.launch {
                                 val link = ui.messageLink(message.messageId)
@@ -407,21 +348,19 @@ private fun MessageActionOverlay(
                 )
             }
 
-            // Telegram refuses reports for chats this account owns or
-            // administers; the row must not be offered there.
-            if (
-                !message.isService &&
-                canReportMessages(
-                    dialog = dialog,
-                    supportsReporting = session?.supportsReporting == true
-                )
-            ) {
-                add(
-                    OverlayAction("Report", info_icon) {
-                        dismissThen { ui.reportMessage = message }
-                    }
-                )
-            }
+//            if (
+//                !message.isService &&
+//                canReportMessages(
+//                    dialog = dialog,
+//                    supportsReporting = session?.supportsReporting == true
+//                )
+//            ) {
+//                add(
+//                    OverlayAction("Report", info_icon) {
+//                        dismissThen { ui.reportMessage = message }
+//                    }
+//                )
+//            }
         }
     }
 
@@ -609,34 +548,34 @@ private fun MessageActionOverlay(
                 .pointerInput(Unit) { detectTapGestures { } }
                 .onSizeChanged { size -> bottomSize = size }
         ) {
-            if (message.editDate > 0) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (message.isOutgoing) {
-                        Arrangement.End
-                    } else {
-                        Arrangement.Start
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
-                ) {
-                    Icon(
-                        modifier = Modifier.size(14.dp),
-                        imageVector = edit_icon,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
-                    )
-
-                    Spacer(Modifier.width(6.dp))
-
-                    Text(
-                        text = formatEditedLabel(message.editDate),
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
-                    )
-                }
-            }
+//            if (message.editDate > 0) {
+//                Row(
+//                    verticalAlignment = Alignment.CenterVertically,
+//                    horizontalArrangement = if (message.isOutgoing) {
+//                        Arrangement.End
+//                    } else {
+//                        Arrangement.Start
+//                    },
+//                    modifier = Modifier
+//                        .fillMaxWidth()
+//                        .padding(horizontal = 4.dp, vertical = 2.dp)
+//                ) {
+//                    Icon(
+//                        modifier = Modifier.size(14.dp),
+//                        imageVector = edit_icon,
+//                        contentDescription = null,
+//                        tint = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+//                    )
+//
+//                    Spacer(Modifier.width(6.dp))
+//
+//                    Text(
+//                        text = formatEditedLabel(message.editDate),
+//                        style = MaterialTheme.typography.labelMedium,
+//                        color = MaterialTheme.colorScheme.secondary.copy(alpha = 0.85f)
+//                    )
+//                }
+//            }
 
             ActionCard(actions = actions)
         }
@@ -660,6 +599,7 @@ private data class OverlayAction(
     val label: String,
     val icon: ImageVector,
     val destructive: Boolean = false,
+	val inline: Boolean = false,
     val onClick: () -> Unit
 )
 
@@ -699,7 +639,7 @@ private fun QuickReactionCapsule(
             // A down chevron without adding another glyph: the back arrow
             // rotated a quarter turn reads as "expand".
             IconButton(
-                modifier = Modifier.size(36.dp),
+                modifier = Modifier.size(40.dp),
                 onClick = onExpand
             ) {
                 Icon(
@@ -837,7 +777,52 @@ private fun ActionCard(actions: List<OverlayAction>) {
         shadowElevation = 12.dp
     ) {
         Column(modifier = Modifier.padding(vertical = 6.dp)) {
+			Row(
+				modifier = Modifier.fillMaxWidth()
+			) {
+				actions.forEach { action ->
+					if(!action.inline) return@forEach
+
+					Column(
+						modifier = Modifier
+							.clickable(onClick = action.onClick)
+							.width(0.dp)
+							.weight(1f)
+							.fillMaxHeight()
+							.padding(vertical = 11.dp),
+						verticalArrangement = Arrangement.Center,
+						horizontalAlignment = Alignment.CenterHorizontally
+					) {
+						Icon(
+							modifier = Modifier.size(21.dp),
+							imageVector = action.icon,
+							contentDescription = null,
+							tint = if (action.destructive) {
+								MaterialTheme.colorScheme.error
+							} else {
+								MaterialTheme.colorScheme.onSurfaceVariant
+							}
+						)
+
+						Spacer(Modifier.width(14.dp))
+
+						Text(
+							text = action.label,
+							style = MaterialTheme.typography.bodySmall,
+							textAlign = TextAlign.Center,
+							color = if (action.destructive) {
+								MaterialTheme.colorScheme.error
+							} else {
+								MaterialTheme.colorScheme.onSurface
+							}
+						)
+					}
+				}
+			}
+
             actions.forEach { action ->
+				if(action.inline) return@forEach
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()

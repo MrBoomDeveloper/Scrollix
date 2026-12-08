@@ -707,6 +707,27 @@ class TelegramSession(
         }
     }
 
+    override val supportsPaidReactions: Boolean = true
+    override val supportsPaidMedia: Boolean = true
+
+    override suspend fun sendPaidReaction(
+        providerDialogId: String,
+        messageId: Long,
+        starCount: Long
+    ) = sendPaidReactionImpl(
+        providerDialogId = providerDialogId,
+        messageId = messageId,
+        starCount = starCount
+    )
+
+    override suspend fun purchasePaidMedia(
+        providerDialogId: String,
+        messageId: Long
+    ) = purchasePaidMediaImpl(
+        providerDialogId = providerDialogId,
+        messageId = messageId
+    )
+
     override suspend fun loadAvailableReactions(
         providerDialogId: String,
         messageId: Long
@@ -1037,6 +1058,8 @@ class TelegramSession(
     override val supportsMessageSearchPaging: Boolean get() = true
     override suspend fun loadMessage(providerDialogId: String, messageId: Long): Result<ChatMessage?> = loadMessageImpl(providerDialogId, messageId)
     override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) = markMessagesReadImpl(providerDialogId, messageIds)
+    override suspend fun markDialogRead(providerDialogId: String): Result<Unit> = markDialogReadImpl(providerDialogId)
+    override val supportsMarkDialogRead: Boolean get() = true
     override suspend fun loadDraft(providerDialogId: String, threadId: Long): Result<MessageDraft> = loadDraftImpl(providerDialogId, threadId)
     override suspend fun saveDraft(providerDialogId: String, text: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, threadId: Long): Result<Unit> = saveDraftImpl(providerDialogId, text, customEmojis, formatting, threadId)
 

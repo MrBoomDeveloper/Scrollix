@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix
 
+import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
 import com.mrboomdev.scrollix.data.storage.AndroidAppContext
 
@@ -8,9 +10,13 @@ import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.app.Person
+import android.app.RemoteInput
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.BitmapFactory
+import android.graphics.drawable.Icon
 import android.location.Location
 import android.location.LocationListener
 import android.location.LocationManager
@@ -332,7 +338,14 @@ actual fun openDialer(phoneNumber: String) {
 
 private const val MessagesChannelId = "messages"
 private const val MessagesChannelName = "Messages"
+private const val GroupsChannelId = "messages_groups"
+private const val GroupsChannelName = "Groups"
+private const val ChannelsChannelId = "messages_channels"
+private const val ChannelsChannelName = "Channels"
 private const val NotificationGroupPrefix = "scrollix.account."
+
+/** How many messages one notification keeps in its conversation history. */
+private const val MaxNotificationHistory = 6
 
 /** Tracks whether a visible activity is in front, so background messages only notify. */
 @Volatile
@@ -419,22 +432,58 @@ private fun cancelStaleNotificationSummaries() {
     }
 }
 
-/** Creates the notification channel. Safe to call on every application start. */
+/** Creates the notification channels. Safe to call on every application start. */
 fun createNotificationChannels() {
     val context = AndroidAppContext.context
     val manager = context.getSystemService(NotificationManager::class.java) ?: return
 
-    if (manager.getNotificationChannel(MessagesChannelId) != null) return
+    // Direct chats keep the original channel id, so a user who already tuned
+    // it keeps their choice; groups and channels get their own switches.
+    createNotificationChannel(
+        manager = manager,
+        id = MessagesChannelId,
+        name = MessagesChannelName,
+        description = "New messages from your chats",
+        importance = NotificationManager.IMPORTANCE_HIGH
+    )
 
-    val channel = NotificationChannel(
-        MessagesChannelId,
-        MessagesChannelName,
-        NotificationManager.IMPORTANCE_HIGH
-    ).apply {
-        description = "New messages from your chats"
-    }
+    createNotificationChannel(
+        manager = manager,
+        id = GroupsChannelId,
+        name = GroupsChannelName,
+        description = "New messages in groups",
+        importance = NotificationManager.IMPORTANCE_HIGH
+    )
 
-    manager.createNotificationChannel(channel)
+    createNotificationChannel(
+        manager = manager,
+        id = ChannelsChannelId,
+        name = ChannelsChannelName,
+        description = "New channel posts",
+        importance = NotificationManager.IMPORTANCE_DEFAULT
+    )
+}
+
+private fun createNotificationChannel(
+    manager: NotificationManager,
+    id: String,
+    name: String,
+    description: String,
+    importance: Int
+) {
+    if (manager.getNotificationChannel(id) != null) return
+
+    manager.createNotificationChannel(
+        NotificationChannel(id, name, importance).apply {
+            this.description = description
+        }
+    )
+}
+
+private fun notificationChannelId(kind: DialogKind?): String = when (kind) {
+    DialogKind.Group -> GroupsChannelId
+    DialogKind.Channel -> ChannelsChannelId
+    else -> MessagesChannelId
 }
 
 actual fun showDesktopNotification(
@@ -442,6 +491,12 @@ actual fun showDesktopNotification(
     body: String,
     accountId: String?,
     providerDialogId: String?,
+    kind: DialogKind?,
+    senderName: String?,
+    avatar: Avatar?,
+    unreadCount: Int,
+    canReply: Boolean,
+    canMarkRead: Boolean,
     onOpen: (() -> Unit)?
 ) {
     // The shared coordinator already suppresses the chat that is actually
@@ -488,15 +543,80 @@ actual fun showDesktopNotification(
 
     val groupKey = accountId?.let { id -> NotificationGroupPrefix + id }
 
-    val builder = Notification.Builder(context, MessagesChannelId)
+    val avatarBitmap = avatar?.image?.let { bytes ->
+        runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull()
+    }
+
+    val senderIcon = avatarBitmap?.let { bitmap -> Icon.createWithBitmap(bitmap) }
+
+    val sender = Person.Builder()
+        .setName(senderName?.takeIf { name -> name.isNotBlank() } ?: title)
+        .apply { if (senderIcon != null) setIcon(senderIcon) }
+        .build()
+
+    val isGroup = kind == DialogKind.Group || kind == DialogKind.Channel
+
+    // The framework does not expose the messages of an active notification,
+    // so the last few messages of this chat are kept beside it. The entry is
+    // dropped when the notification is answered, marked read or swiped away.
+    val history = rememberNotificationMessage(
+        notificationId = notificationId,
+        entry = NotificationHistoryEntry(
+            text = body,
+            timestamp = System.currentTimeMillis(),
+            person = sender
+        )
+    )
+
+    val style = Notification.MessagingStyle(
+        Person.Builder().setName("You").build()
+    ).apply {
+        setConversationTitle(if (isGroup) title else null)
+        setGroupConversation(isGroup)
+
+        history.forEach { entry ->
+            addMessage(entry.text, entry.timestamp, entry.person)
+        }
+    }
+
+    val builder = Notification.Builder(context, notificationChannelId(kind))
         .setSmallIcon(android.R.drawable.sym_action_chat)
         .setContentTitle(title)
         .setContentText(body)
-        .setStyle(Notification.BigTextStyle().bigText(body))
         .setCategory(Notification.CATEGORY_MESSAGE)
         .setAutoCancel(true)
         .setWhen(System.currentTimeMillis())
         .setShowWhen(true)
+        .setNumber(unreadCount)
+        .setStyle(style)
+
+    if (avatarBitmap != null) {
+        builder.setLargeIcon(avatarBitmap)
+    }
+
+    if (accountId != null && providerDialogId != null) {
+        if (canReply) {
+            builder.addAction(
+                replyAction(
+                    context = context,
+                    notificationId = notificationId,
+                    accountId = accountId,
+                    providerDialogId = providerDialogId
+                )
+            )
+        }
+
+        if (canMarkRead) {
+            builder.addAction(
+                markReadAction(
+                    context = context,
+                    notificationId = notificationId,
+                    accountId = accountId,
+                    providerDialogId = providerDialogId
+                )
+            )
+        }
+    }
 
     if (groupKey != null) {
         // One group per account, so chats of different accounts never stack
@@ -505,6 +625,20 @@ actual fun showDesktopNotification(
             .setGroup(groupKey)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
     }
+
+    // Swiping a chat notification away also forgets its history, so a later
+    // message never brings back an already dismissed conversation.
+    builder.setDeleteIntent(
+        actionPendingIntent(
+            context = context,
+            requestCode = notificationId xor 0x44454c,
+            intent = Intent(context, NotificationActionReceiver::class.java).apply {
+                action = NotificationActionReceiver.ActionDismiss
+                putExtra(NotificationActionReceiver.ExtraNotificationId, notificationId)
+            },
+            mutable = false
+        )
+    )
 
     contentIntent?.let(builder::setContentIntent)
 
@@ -515,6 +649,122 @@ actual fun showDesktopNotification(
             updateAccountSummary(context, manager, groupKey)
         }
     }
+}
+
+/** One message kept in a notification's conversation history. */
+private data class NotificationHistoryEntry(
+    val text: String,
+    val timestamp: Long,
+    val person: Person
+)
+
+/** Conversation history of the notifications that are currently posted. */
+private val notificationHistory = mutableMapOf<Int, MutableList<NotificationHistoryEntry>>()
+
+/**
+ * Adds one message to a notification's history and returns a snapshot for the
+ * style. Posting and the reply receiver run on different threads, so the map
+ * and its lists are guarded together.
+ */
+private fun rememberNotificationMessage(
+    notificationId: Int,
+    entry: NotificationHistoryEntry
+): List<NotificationHistoryEntry> = synchronized(notificationHistory) {
+    val history = notificationHistory.getOrPut(notificationId) { mutableListOf() }
+
+    history += entry
+
+    while (history.size > MaxNotificationHistory) {
+        history.removeAt(0)
+    }
+
+    history.toList()
+}
+
+internal fun forgetNotificationHistory(notificationId: Int) {
+    synchronized(notificationHistory) {
+        notificationHistory.remove(notificationId)
+    }
+}
+
+/** Cancels one chat notification and drops a summary left without children. */
+internal fun dismissMessageNotification(notificationId: Int) {
+    val context = AndroidAppContext.context
+    val manager = context.getSystemService(NotificationManager::class.java) ?: return
+
+    manager.cancel(notificationId)
+    forgetNotificationHistory(notificationId)
+    cancelStaleNotificationSummaries()
+}
+
+private fun replyAction(
+    context: Context,
+    notificationId: Int,
+    accountId: String,
+    providerDialogId: String
+): Notification.Action {
+    val remoteInput = RemoteInput.Builder(NotificationReplyKey)
+        .setLabel("Reply")
+        .build()
+
+    val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+        action = NotificationActionReceiver.ActionReply
+        putExtra(NotificationExtras.AccountId, accountId)
+        putExtra(NotificationExtras.ProviderDialogId, providerDialogId)
+        putExtra(NotificationActionReceiver.ExtraNotificationId, notificationId)
+    }
+
+    return Notification.Action.Builder(
+        Icon.createWithResource(context, android.R.drawable.ic_menu_send),
+        "Reply",
+        actionPendingIntent(context, notificationId, intent, mutable = true)
+    )
+        .addRemoteInput(remoteInput)
+        .build()
+}
+
+private fun markReadAction(
+    context: Context,
+    notificationId: Int,
+    accountId: String,
+    providerDialogId: String
+): Notification.Action {
+    val intent = Intent(context, NotificationActionReceiver::class.java).apply {
+        action = NotificationActionReceiver.ActionMarkRead
+        putExtra(NotificationExtras.AccountId, accountId)
+        putExtra(NotificationExtras.ProviderDialogId, providerDialogId)
+        putExtra(NotificationActionReceiver.ExtraNotificationId, notificationId)
+    }
+
+    return Notification.Action.Builder(
+        Icon.createWithResource(context, android.R.drawable.ic_menu_view),
+        "Mark as read",
+        actionPendingIntent(
+            context = context,
+            requestCode = notificationId xor 0x4d41524b,
+            intent = intent,
+            mutable = false
+        )
+    ).build()
+}
+
+/**
+ * A reply action needs a mutable [PendingIntent] since Android 12, because the
+ * system fills in the text. Every other action stays immutable.
+ */
+private fun actionPendingIntent(
+    context: Context,
+    requestCode: Int,
+    intent: Intent,
+    mutable: Boolean
+): PendingIntent {
+    val flags = PendingIntent.FLAG_UPDATE_CURRENT or when {
+        mutable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> PendingIntent.FLAG_MUTABLE
+        !mutable -> PendingIntent.FLAG_IMMUTABLE
+        else -> 0
+    }
+
+    return PendingIntent.getBroadcast(context, requestCode, intent, flags)
 }
 
 actual fun isAppInForeground(): Boolean = appInForeground

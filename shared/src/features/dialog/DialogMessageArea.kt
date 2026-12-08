@@ -962,15 +962,11 @@ internal fun ColumnScope.DialogMessageArea(
                             }
                         }
                     }
-                    val showUnreadJump = unreadAnchorId != null &&
-                        !unreadJumpDismissed &&
-                        !messageListState.hasNewMessages &&
-                        !isUnreadAnchorVisible
-
                     // The chip counts what is still below the top edge: while
                     // the reader scrolls down through the unread tail the
                     // number shrinks instead of staying at the count the chat
-                    // was opened with.
+                    // was opened with. Rows passed above the viewport are
+                    // subtracted, and outgoing/service rows never count.
                     val unreadRemaining by remember(
                         listState,
                         visibleMessages,
@@ -978,26 +974,29 @@ internal fun ColumnScope.DialogMessageArea(
                         unreadAtOpen
                     ) {
                         derivedStateOf {
-                            val opened = unreadAtOpen ?: 0
                             val anchorIndex = unreadRowId?.let { anchor ->
                                 visibleMessages.indexOfFirst { message ->
                                     message.rowId == anchor
                                 }
                             } ?: -1
 
-                            if (anchorIndex < 0) {
-                                return@derivedStateOf opened
-                            }
-
-                            val firstIndex = listState.firstVisibleItemIndex
-                            if (firstIndex <= anchorIndex) {
-                                opened
-                            } else {
-                                (visibleMessages.size - firstIndex)
-                                    .coerceIn(0, opened)
-                            }
+                            unreadRemaining(
+                                messages = visibleMessages,
+                                anchorRowIndex = anchorIndex,
+                                firstVisibleIndex = listState.firstVisibleItemIndex,
+                                unreadAtOpen = unreadAtOpen ?: 0
+                            )
                         }
                     }
+
+                    // Once every unread row is above the viewport there is
+                    // nothing left to jump to, so the chip goes away instead
+                    // of staying with a zero count.
+                    val showUnreadJump = unreadAnchorId != null &&
+                        unreadRemaining > 0 &&
+                        !unreadJumpDismissed &&
+                        !messageListState.hasNewMessages &&
+                        !isUnreadAnchorVisible
 
                     if (messageListState.isJumpingToFirst) {
                         FirstMessageJumpOverlay(

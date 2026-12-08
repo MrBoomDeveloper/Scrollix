@@ -113,6 +113,7 @@ private class AndroidMediaRecordingController(
 
     override fun start(kind: MediaRecordingKind): Boolean {
         cancel()
+        pruneOldRecordings()
 
         if (!hasPermissions(kind)) {
             requestPermissions()
@@ -466,6 +467,22 @@ private class AndroidMediaRecordingController(
         runCatching { File(recording.path).delete() }
     }
 
+    /**
+     * Removes recordings that were sent a day ago or longer. A sent note is
+     * kept until TDLib has read its local file; deleting it on the send call
+     * made the upload fail and the message disappear.
+     */
+    private fun pruneOldRecordings() {
+        val cutoff = System.currentTimeMillis() - RecordingRetentionMillis
+
+        context.cacheDir.listFiles { file ->
+            (file.name.startsWith("voice-") ||
+                file.name.startsWith("video-note-")) &&
+                file.isFile &&
+                file.lastModified() < cutoff
+        }?.forEach { file -> runCatching { file.delete() } }
+    }
+
     override fun requestPermissions() {
         permissionRequester?.invoke()
     }
@@ -482,6 +499,9 @@ private class AndroidMediaRecordingController(
 }
 
 private const val MaxVideoNoteDurationMs = 60_000L
+
+/** How long a sent recording is kept for TDLib to finish uploading it. */
+private const val RecordingRetentionMillis = 24L * 60L * 60L * 1000L
 
 private fun CircleVideoCamera.toFacing(): CameraFacing? = when (this) {
     CircleVideoCamera.Ask -> null

@@ -95,6 +95,12 @@ actual fun showDesktopNotification(
     body: String,
     accountId: String?,
     providerDialogId: String?,
+    kind: com.mrboomdev.scrollix.data.model.DialogKind?,
+    senderName: String?,
+    avatar: com.mrboomdev.scrollix.data.model.Avatar?,
+    unreadCount: Int,
+    canReply: Boolean,
+    canMarkRead: Boolean,
     onOpen: (() -> Unit)?
 ) {
     // Linux desktops implement the freedesktop notification spec through
