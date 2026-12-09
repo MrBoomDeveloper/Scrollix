@@ -22,6 +22,7 @@ import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.formatTime
+import com.mrboomdev.scrollix.data.workspaces.canMoveToWorkspace
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.SavedMessagesAvatar
@@ -49,6 +50,7 @@ internal fun MergedDialogItem(
     onOpenDialog: (AccountDialogEntry) -> Unit,
     onMerge: (AccountDialogEntry) -> Unit = {},
     onSeparate: (AccountDialogEntry) -> Unit = {},
+    onMoveToWorkspace: () -> Unit = {},
     /** Replaces the tap and context gestures while the pinned order is edited. */
     reorderHandle: Modifier? = null
 ) {
@@ -241,6 +243,19 @@ internal fun MergedDialogItem(
                         onTogglePin()
                     }
                 )
+
+                if (settings.canMoveToWorkspace(entries, settings.activeWorkspaceId)) {
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(imageVector = folder_icon, contentDescription = null)
+                        },
+                        text = { Text("Move to another workspace") },
+                        onClick = {
+                            menuExpanded = false
+                            onMoveToWorkspace()
+                        }
+                    )
+                }
 
                 // Only a pinned merge can start a pinned-order edit.
                 if(isPinned) {

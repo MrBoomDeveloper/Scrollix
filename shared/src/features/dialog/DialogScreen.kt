@@ -300,7 +300,6 @@ internal fun DialogScreen(
                 ForumTopicRail(
                     topics = forumTopics,
                     activeTopicId = activeForumTopic?.id,
-                    compact = isMobileLayout,
                     isLoading = isForumLoading,
                     session = session,
                     onSelect = { topic ->

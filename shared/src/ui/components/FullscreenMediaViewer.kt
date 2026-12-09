@@ -3,7 +3,9 @@ package com.mrboomdev.scrollix.ui.components
 import com.mrboomdev.scrollix.clickableNoIndication
 import com.mrboomdev.scrollix.data.storage.saveFileToDevice
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
+import com.mrboomdev.scrollix.platform.clipboard.copyImageToClipboard
 import com.mrboomdev.scrollix.ui.icons.close_icon
+import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -132,6 +134,8 @@ fun FullscreenMediaViewerHost() {
     var isZoomed by remember { mutableStateOf(false) }
     var isSaving by remember(entry) { mutableStateOf(false) }
     var saved by remember(entry) { mutableStateOf(false) }
+    var isCopying by remember(entry) { mutableStateOf(false) }
+    var copied by remember(entry) { mutableStateOf(false) }
 
     val scope = rememberCoroutineScope()
 
@@ -198,8 +202,40 @@ fun FullscreenMediaViewerHost() {
             verticalAlignment = Alignment.CenterVertically
         ) {
             entry.saveBytes?.let { loadBytes ->
+                if (!entry.isVideo) {
+                    TextButton(
+                        enabled = !isCopying && !isSaving,
+                        onClick = {
+                            scope.launch {
+                                isCopying = true
+
+                                val bytes = loadBytes()
+                                val success = bytes != null && copyImageToClipboard(bytes)
+
+                                copied = success
+                                isCopying = false
+
+                                if (success) {
+                                    NoticeCenter.info("Image copied to the clipboard")
+                                } else {
+                                    NoticeCenter.error("Could not copy the image")
+                                }
+                            }
+                        }
+                    ) {
+                        Text(
+                            color = Color.White,
+                            text = when {
+                                isCopying -> "Copying…"
+                                copied -> "Copied"
+                                else -> "Copy"
+                            }
+                        )
+                    }
+                }
+
                 TextButton(
-                    enabled = !isSaving,
+                    enabled = !isSaving && !isCopying,
                     onClick = {
                         scope.launch {
                             isSaving = true

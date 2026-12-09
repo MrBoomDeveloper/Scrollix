@@ -51,6 +51,11 @@ object NoticeCenter {
         _queue.update { current -> current + notice }
     }
 
+    /** Shows a short neutral confirmation. */
+    fun info(message: String) {
+        post(AppNotice(message = message))
+    }
+
     /** Shows a failure with an optional retry. */
     fun error(message: String, retry: (() -> Unit)? = null) {
         post(

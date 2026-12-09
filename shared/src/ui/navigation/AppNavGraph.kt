@@ -22,6 +22,7 @@ import com.mrboomdev.scrollix.features.explore.ExploreScreenViewModel
 import com.mrboomdev.scrollix.features.explore.FeedCommentsScreen
 import com.mrboomdev.scrollix.features.explore.FeedProfileScreen
 import com.mrboomdev.scrollix.data.model.FeedTarget
+import com.mrboomdev.scrollix.data.workspaces.activateWorkspaceForDialog
 import com.mrboomdev.scrollix.features.home.HomeScreen
 import com.mrboomdev.scrollix.features.login.LoginScreen
 import com.mrboomdev.scrollix.features.profile.ProfileScreen
@@ -295,6 +296,7 @@ internal fun rememberAppEntryProvider(
                     )
                 },
                 onOpenDialog = { providerDialogId ->
+                    activateWorkspaceForDialog(route.accountId, providerDialogId)
                     backStack += Route.Dialog(
                         accountId = route.accountId,
                         providerDialogId = providerDialogId
@@ -313,6 +315,7 @@ internal fun rememberAppEntryProvider(
                 accountId = route.accountId,
                 onBack = { backStack.removeLastOrNull() },
                 onCreated = { providerDialogId ->
+                    activateWorkspaceForDialog(route.accountId, providerDialogId)
                     backStack -= route
                     backStack += Route.Dialog(
                         accountId = route.accountId,
@@ -334,6 +337,7 @@ internal fun rememberAppEntryProvider(
                     )
                 },
                 onOpenChat = { providerDialogId ->
+                    activateWorkspaceForDialog(route.accountId, providerDialogId)
                     backStack += Route.Dialog(
                         accountId = route.accountId,
                         providerDialogId = providerDialogId
@@ -360,6 +364,8 @@ internal fun rememberAppEntryProvider(
                     backStack.removeLastOrNull()
                 },
                 onOpenDialog = { accountId, providerDialogId, messageId ->
+                    activateWorkspaceForDialog(accountId, providerDialogId)
+
                     val target = Route.Dialog(
                         accountId = accountId,
                         providerDialogId = providerDialogId,
@@ -379,6 +385,8 @@ internal fun rememberAppEntryProvider(
                 selectedDialogProviderDialogId = currentSelection?.providerDialogId,
                 selectedDialogMessageId = currentSelection?.messageId,
                 onSelectDialog = { accountId, providerDialogId, messageId ->
+                    activateWorkspaceForDialog(accountId, providerDialogId)
+
                     onSelectDialog(
                         Route.Dialog(
                             accountId = accountId,
@@ -411,6 +419,8 @@ internal fun rememberAppEntryProvider(
                     backStack.removeLastOrNull()
                 },
                 onOpenDialog = { accountId, providerDialogId ->
+                    activateWorkspaceForDialog(accountId, providerDialogId)
+
                     val target = Route.Dialog(
                         accountId = accountId,
                         providerDialogId = providerDialogId
@@ -492,6 +502,8 @@ internal fun rememberAppEntryProvider(
             // channel or a group in common – lands in the chat itself, so the
             // profile of that chat is never pushed on top of itself.
             val openChat: (String) -> Unit = { targetDialogId ->
+                activateWorkspaceForDialog(route.accountId, targetDialogId)
+
                 val target = Route.Dialog(
                     accountId = route.accountId,
                     providerDialogId = targetDialogId
@@ -514,6 +526,8 @@ internal fun rememberAppEntryProvider(
                 userId = route.userId,
                 onMessage = openChat,
                 onOpenMessage = { messageId ->
+                    activateWorkspaceForDialog(route.accountId, route.providerDialogId)
+
                     val target = Route.Dialog(
                         accountId = route.accountId,
                         providerDialogId = route.providerDialogId,
@@ -625,6 +639,8 @@ private fun NavBackStack<NavKey>.pushIfNew(route: Route) {
 private fun androidx.navigation3.runtime.NavBackStack<NavKey>.openDialog(
     route: Route.Dialog
 ) {
+    activateWorkspaceForDialog(route.accountId, route.providerDialogId)
+
     val current = lastOrNull()
 
     if (current is Route.Dialog) {

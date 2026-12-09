@@ -19,3 +19,5 @@ xcuserdata
 *.apks
 *.aab
 keystore.properties
+# Workspace icon catalog generator cache
+.cache/

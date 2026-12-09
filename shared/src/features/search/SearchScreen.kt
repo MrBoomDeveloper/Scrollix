@@ -8,7 +8,10 @@ import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.PostSearchQuota
 import com.mrboomdev.scrollix.data.model.PublicChatSearchKind
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.DeviceDownloadedFile
+import com.mrboomdev.scrollix.data.workspaces.effectiveWorkspaceId
+import com.mrboomdev.scrollix.data.workspaces.workspaceDialogKey
 import com.mrboomdev.scrollix.features.dialog.DialogScreen
 import com.mrboomdev.scrollix.features.dialog.search.DialogSearchFilter
 import com.mrboomdev.scrollix.features.home.key
@@ -111,13 +114,51 @@ internal fun SearchScreen(
     val isTwoPane = isTwoPaneLayout()
     val entries by ApiManager.dialogs.collectAsState()
     val accountState by ApiManager.accountState.collectAsState()
+    val settings by AppSettingsStore.state.collectAsState()
+
+    val activeWorkspaceId = settings.activeWorkspaceId
+    val workspaceEntries = remember(
+        entries,
+        settings.workspaces,
+        settings.dialogWorkspaces,
+        activeWorkspaceId
+    ) {
+        entries.filter { entry ->
+            settings.effectiveWorkspaceId(entry) == activeWorkspaceId
+        }
+    }
+
+    val remoteEntries = remember(
+        viewModel.remoteEntries,
+        settings.workspaces,
+        settings.dialogWorkspaces,
+        activeWorkspaceId
+    ) {
+        viewModel.remoteEntries.filter { entry ->
+            settings.effectiveWorkspaceId(entry) == activeWorkspaceId
+        }
+    }
 
     val accountOptions = remember(accountState.accounts) {
         accountState.accounts.map { account -> account.id to account.displayName }
     }
 
+    val messageResults = remember(
+        viewModel.visibleMessageResults,
+        settings.workspaces,
+        settings.dialogWorkspaces,
+        activeWorkspaceId
+    ) {
+        viewModel.visibleMessageResults.filter { message ->
+            settings.effectiveWorkspaceId(
+                accountId = message.accountId,
+                dialogKey = workspaceDialogKey(message.accountId, message.providerDialogId)
+            ) == activeWorkspaceId
+        }
+    }
+
     val messageSearchState = MessageSearchState(
-        results = viewModel.visibleMessageResults,
+        results = messageResults,
         accountOptions = accountOptions,
         hasSearched = viewModel.messageSearched,
         isSearching = viewModel.isSearchingMessages,
@@ -158,7 +199,6 @@ internal fun SearchScreen(
         )
     }
 
-    val remoteEntries = viewModel.remoteEntries
     val isSearchingChats = viewModel.isSearchingChats
     val postResults = viewModel.postResults
     val postResultDialogs = viewModel.postResultDialogs
@@ -183,7 +223,7 @@ internal fun SearchScreen(
             selectedTab = selectedTab,
             onSelectTab = { viewModel.selectTab(it) },
             onBack = onBack,
-            entries = entries,
+            entries = workspaceEntries,
             remoteEntries = remoteEntries,
             isSearchingChats = isSearchingChats,
             deviceDownloads = deviceDownloads,
@@ -247,7 +287,7 @@ internal fun SearchScreen(
                 selectedTab = selectedTab,
                 onSelectTab = { viewModel.selectTab(it) },
                 onBack = onBack,
-                entries = entries,
+                entries = workspaceEntries,
                 remoteEntries = remoteEntries,
                 isSearchingChats = isSearchingChats,
                 deviceDownloads = deviceDownloads,

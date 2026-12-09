@@ -23,15 +23,21 @@ import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.MergedChatGroup
+import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.storage.mergedChatKey
+import com.mrboomdev.scrollix.data.workspaces.*
+import com.mrboomdev.scrollix.features.home.workspaces.MoveToWorkspaceDialog
+import com.mrboomdev.scrollix.features.home.workspaces.WorkspaceEditorDialog
+import com.mrboomdev.scrollix.features.home.workspaces.WorkspaceHeader
 import com.mrboomdev.scrollix.ui.AdaptiveLayoutSize
 import com.mrboomdev.scrollix.ui.components.AppMenuItem
 import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
-import com.mrboomdev.scrollix.ui.components.ScrollixLogo
 import com.mrboomdev.scrollix.ui.components.appMenuItems
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
+import com.mrboomdev.scrollix.ui.notice.NoticeCenter
+import kotlin.random.Random
 
 internal const val TAB_ALL = 0
 internal const val TAB_DIRECT = 1
@@ -60,6 +66,11 @@ internal fun HomeScreen(
     val isMergeDuplicateDialogs = settings.mergeDuplicateDialogs
     var mergeBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
     var separateBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
+    var editorWorkspace by remember { mutableStateOf<Workspace?>(null) }
+    var isEditorOpen by remember { mutableStateOf(false) }
+    var workspaceToDelete by remember { mutableStateOf<Workspace?>(null) }
+    var pendingAccountPlan by remember { mutableStateOf<AccountWorkspacePlan?>(null) }
+    var moveEntries by remember { mutableStateOf<List<AccountDialogEntry>?>(null) }
     val isReorderingPinned = viewModel.isReorderingPinned
 
     // Chip geometry backs "scroll the selected tab into view".
@@ -73,6 +84,27 @@ internal fun HomeScreen(
     val sessionStates by ApiManager.sessionStates.collectAsState()
     val loadingDialogs by ApiManager.dialogsLoading.collectAsState()
     val entries by ApiManager.dialogs.collectAsState()
+
+    val activeWorkspace = settings.workspaceById(settings.activeWorkspaceId)
+        ?: settings.workspaces.firstOrNull()
+        ?: return
+
+    val workspaceEntries = remember(
+        entries,
+        settings.workspaces,
+        settings.dialogWorkspaces,
+        settings.activeWorkspaceId
+    ) {
+        settings.entriesForWorkspace(entries, settings.activeWorkspaceId)
+    }
+
+    val workspaceUnread = remember(
+        entries,
+        settings.workspaces,
+        settings.dialogWorkspaces
+    ) {
+        settings.workspaceUnreadCounts(entries)
+    }
 
     // Every chip gets a swipeable page, so the list can be switched by
     // dragging it horizontally as well as by tapping a chip.
@@ -151,7 +183,7 @@ internal fun HomeScreen(
         }
     }
 
-    val unreadCounts = remember(entries) { homeUnreadCounts(entries) }
+    val unreadCounts = remember(workspaceEntries) { homeUnreadCounts(workspaceEntries) }
 
     val isConnecting = accountState.accounts.any { account ->
         val state = sessionStates[account.id]
@@ -173,7 +205,7 @@ internal fun HomeScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(8.dp, 8.dp, 8.dp, 0.dp)
+                        .padding(8.dp, 8.dp, 0.dp)
                         .windowInsetsPadding(
                             WindowInsets.safeDrawing.only(
                                 WindowInsetsSides.Top + WindowInsetsSides.Horizontal
@@ -181,9 +213,35 @@ internal fun HomeScreen(
                         ),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    ScrollixLogo()
-
-                    Spacer(Modifier.weight(1f))
+                    WorkspaceHeader(
+                        modifier = Modifier.weight(1f),
+                        workspace = activeWorkspace,
+                        unreadTotal = workspaceUnread.total,
+                        workspaces = settings.workspaces,
+                        unreadByWorkspace = workspaceUnread.byWorkspace,
+                        onSelect = { workspaceId ->
+                            if (workspaceId != settings.activeWorkspaceId) {
+                                AppSettingsStore.update { current ->
+                                    current.copy(activeWorkspaceId = workspaceId)
+                                }
+                                viewModel.resetToDefaultTab(AppSettingsStore.state.value)
+                            }
+                        },
+                        onCreate = {
+                            editorWorkspace = null
+                            isEditorOpen = true
+                        },
+                        onRename = { workspace ->
+                            editorWorkspace = workspace
+                            isEditorOpen = true
+                        },
+                        onToggleNotifications = { workspaceId ->
+                            AppSettingsStore.update { current ->
+                                current.toggleWorkspaceNotifications(workspaceId)
+                            }
+                        },
+                        onDelete = { workspace -> workspaceToDelete = workspace }
+                    )
 
                     // While the pins are being reordered the bar offers the
                     // way out instead of the app menu; nothing else should
@@ -272,9 +330,8 @@ internal fun HomeScreen(
                             page.orderKey()
                         }
 
-                        folderPages.map { page -> page.orderKey() }.forEach { flowKey ->
-                            val page = pageByKey[flowKey] ?: return@forEach
-
+                        folderPages.map { page -> page.orderKey() }.forEachIndexed { index, flowKey ->
+                            val page = pageByKey[flowKey] ?: return@forEachIndexed
                             val chipKey = page.orderKey()
 
                             val chipModifierForPage = chipModifier
@@ -293,7 +350,11 @@ internal fun HomeScreen(
 
                             when (page) {
                                 HomePage.All -> HomeTab(
-                                    modifier = chipModifierForPage,
+                                    modifier = chipModifierForPage.let {
+										if(isSingleRowFilters) return@let it
+										it.width(0.dp)
+									},
+
                                     selected = selectedTab == TAB_ALL,
                                     label = "All",
                                     icon = home_icon,
@@ -302,7 +363,11 @@ internal fun HomeScreen(
                                 )
 
                                 is HomePage.Tab -> HomeTab(
-                                    modifier = chipModifierForPage,
+                                    modifier = chipModifierForPage.let {
+										if(isSingleRowFilters) return@let it
+										it.width(0.dp)
+									},
+
                                     selected = selectedTab == page.index,
                                     label = page.chipTitle(),
                                     icon = when (page.index) {
@@ -345,8 +410,12 @@ internal fun HomeScreen(
                 .weight(1f)
         ) { pageIndex ->
             val page = folderPages.getOrNull(pageIndex)
-            val pageEntries = remember(entries, page) {
-                entriesForPage(page, entries)
+            val pageEntries = remember(workspaceEntries, page) {
+                entriesForPage(page, workspaceEntries)
+            }
+
+            val workspaceAccount = activeWorkspace.accountId?.let { accountId ->
+                accountState.accounts.firstOrNull { account -> account.id == accountId }
             }
 
             DialogList(
@@ -360,6 +429,7 @@ internal fun HomeScreen(
                 selectedDialogProviderDialogId = selectedDialogProviderDialogId,
                 onOpenAccountsScreen = onOpenAccountsScreen,
                 onOpenDialog = onOpenDialog,
+                onMoveToWorkspace = { rowEntries -> moveEntries = rowEntries },
                 onReorderPinned = { viewModel.beginPinnedOrder(settings.pinnedChats) },
                 customMergedChats = settings.customMergedChats,
                 separatedMergedChats = settings.separatedMergedChats,
@@ -390,6 +460,32 @@ internal fun HomeScreen(
                 },
                 onMergeChat = { entry -> mergeBase = entry },
                 onSeparateChat = { entry -> separateBase = entry },
+                emptyTitle = when {
+                    activeWorkspace.id == HomeWorkspaceId -> null
+                    activeWorkspace.type == WorkspaceType.Account -> "No chats yet"
+                    else -> "No chats in this workspace"
+                },
+                emptyMessage = when {
+                    activeWorkspace.id == HomeWorkspaceId -> null
+                    activeWorkspace.type == WorkspaceType.Account ->
+                        "Chats from ${workspaceAccount?.displayName ?: "this account"} will appear here."
+                    else -> "Move chats here from their menu, or switch to Home."
+                },
+                emptyActionLabel = if (
+                    activeWorkspace.id != HomeWorkspaceId &&
+                    activeWorkspace.type == WorkspaceType.Normal
+                ) {
+                    "Switch to Home"
+                } else {
+                    null
+                },
+                onEmptyAction = {
+                    AppSettingsStore.update { current ->
+                        current.copy(activeWorkspaceId = HomeWorkspaceId)
+                    }
+                    viewModel.resetToDefaultTab(AppSettingsStore.state.value)
+                },
+                resetScrollKey = activeWorkspace.id,
                 scrollToTopSignal = com.mrboomdev.scrollix.ui.navigation.TabReselect.home,
                 modifier = Modifier.fillMaxSize()
             )
@@ -398,8 +494,8 @@ internal fun HomeScreen(
 
     mergeBase?.let { base ->
         val page = folderPages.getOrNull(folderPagerState.currentPage)
-        val candidates = remember(entries, page) {
-            entriesForPage(page, entries)
+        val candidates = remember(workspaceEntries, page) {
+            entriesForPage(page, workspaceEntries)
         }
 
         MergeChatsDialog(
@@ -478,4 +574,157 @@ internal fun HomeScreen(
         )
     }
 
+    if (isEditorOpen) {
+        WorkspaceEditorDialog(
+            settings = settings,
+            initial = editorWorkspace,
+            onDismiss = { isEditorOpen = false },
+            onSave = { name, type, accountId, iconName ->
+                val editing = editorWorkspace
+
+                if (editing != null) {
+                    AppSettingsStore.update { current ->
+                        current.renameWorkspace(
+                            workspaceId = editing.id,
+                            name = name,
+                            iconName = iconName
+                        )
+                    }
+                } else if (type == WorkspaceType.Normal) {
+                    AppSettingsStore.update { current ->
+                        current.createNormalWorkspace(
+                            id = newWorkspaceId(),
+                            name = name,
+                            iconName = iconName
+                        )
+                    }
+
+                    NoticeCenter.info("Workspace created")
+                } else {
+                    val resolvedAccountId = accountId
+
+                    if (resolvedAccountId == null) {
+                        NoticeCenter.error("Choose an account for this workspace")
+                    } else {
+                        val existing = settings.accountWorkspaceFor(resolvedAccountId)
+
+                        if (existing != null) {
+                            NoticeCenter.error(
+                                "${workspaceAccountName(resolvedAccountId)} already has " +
+                                    "the workspace \"${existing.name}\""
+                            )
+                        } else {
+                            val plan = settings.planAccountWorkspace(
+                                id = newWorkspaceId(),
+                                name = name,
+                                iconName = iconName,
+                                accountId = resolvedAccountId
+                            )
+
+                            if (plan.needsConfirmation) {
+                                pendingAccountPlan = plan
+                            } else {
+                                AppSettingsStore.update { current ->
+                                    current.applyAccountWorkspace(plan)
+                                }
+
+                                NoticeCenter.info("Workspace created")
+                            }
+                        }
+                    }
+                }
+            }
+        )
+    }
+
+    workspaceToDelete?.let { workspace ->
+        ConfirmDeleteDialog(
+            title = "Delete \"${workspace.name}\"?",
+            message = "Its chats will move to Home.",
+            onConfirm = {
+                val wasActive = workspace.id == settings.activeWorkspaceId
+
+                AppSettingsStore.update { current ->
+                    current.deleteWorkspace(workspace.id)
+                }
+                workspaceToDelete = null
+
+                if (wasActive) {
+                    viewModel.resetToDefaultTab(AppSettingsStore.state.value)
+                }
+            },
+            onDismiss = { workspaceToDelete = null }
+        )
+    }
+
+    pendingAccountPlan?.let { plan ->
+        AlertDialog(
+            onDismissRequest = { pendingAccountPlan = null },
+            containerColor = MaterialTheme.colorScheme.surfaceContainer,
+            title = { Text("Create \"${plan.workspace.name}\"?") },
+            text = {
+                Text(
+                    if (plan.assignedDialogCount == 1) {
+                        "1 chat will move out of another workspace into " +
+                            "\"${plan.workspace.name}\". It will only be shown there."
+                    } else {
+                        "${plan.assignedDialogCount} chats will move out of other " +
+                            "workspaces into \"${plan.workspace.name}\". They will only " +
+                            "be shown there."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        AppSettingsStore.update { current ->
+                            current.applyAccountWorkspace(plan)
+                        }
+                        pendingAccountPlan = null
+                        NoticeCenter.info("Workspace created")
+                    }
+                ) {
+                    Text("Create")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingAccountPlan = null }) {
+                    Text("Cancel")
+                }
+            }
+        )
+    }
+
+    moveEntries?.let { rowEntries ->
+        MoveToWorkspaceDialog(
+            entries = rowEntries,
+            onDismiss = { moveEntries = null },
+            onMove = { targetId ->
+                val keys = rowEntries.map { entry ->
+                    workspaceDialogKey(entry.account.id, entry.dialog.providerDialogId)
+                }
+
+                AppSettingsStore.update { current ->
+                    current.moveDialogsToWorkspace(keys, targetId)
+                }
+
+                val targetName = AppSettingsStore.state.value
+                    .workspaceById(targetId)
+                    ?.name
+                    ?: "workspace"
+
+                NoticeCenter.info("Moved to \"$targetName\"")
+                moveEntries = null
+            }
+        )
+    }
 }
+
+private fun newWorkspaceId(): String =
+    "ws-${currentTimeMillis().toString(36)}-${Random.nextInt().toString(36)}"
+
+private fun workspaceAccountName(accountId: String): String =
+    ApiManager.accountState.value.accounts
+        .firstOrNull { account -> account.id == accountId }
+        ?.displayName
+        ?: "This account"

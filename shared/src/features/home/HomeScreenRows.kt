@@ -20,6 +20,7 @@ import com.mrboomdev.scrollix.data.model.*
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.formatTime
+import com.mrboomdev.scrollix.data.workspaces.canMoveToWorkspace
 import com.mrboomdev.scrollix.features.dialog.bots.MainMiniAppDialog
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
 import com.mrboomdev.scrollix.onSecondaryClick
@@ -170,10 +171,11 @@ internal fun DialogItem(
 	onReorderPinned: () -> Unit,
 	isPinned: Boolean = false,
 	onTogglePin: () -> Unit = {},
-	isMerged: Boolean = false,
-	onMerge: () -> Unit = {},
-	onSeparate: () -> Unit = {},
-	/** Replaces the tap and context gestures while the pinned order is edited. */
+	    isMerged: Boolean = false,
+    onMerge: () -> Unit = {},
+    onSeparate: () -> Unit = {},
+    onMoveToWorkspace: () -> Unit = {},
+    /** Replaces the tap and context gestures while the pinned order is edited. */
 	reorderHandle: Modifier? = null
 ) {
 	val dialog = entry.dialog
@@ -475,10 +477,26 @@ internal fun DialogItem(
 					)
 				},
 
-				onClick = {
+				                onClick = {
 					menuExpanded = false
 					onTogglePin()
 				})
+
+            if (settings.canMoveToWorkspace(listOf(entry), settings.activeWorkspaceId)) {
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(
+                            imageVector = folder_icon,
+                            contentDescription = null
+                        )
+                    },
+                    text = { Text("Move to another workspace") },
+                    onClick = {
+                        menuExpanded = false
+                        onMoveToWorkspace()
+                    }
+                )
+            }
 
 			DropdownMenuItem(
 				leadingIcon = {

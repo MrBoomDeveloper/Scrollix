@@ -55,6 +55,7 @@ internal fun DialogList(
     selectedDialogProviderDialogId: String?,
     onOpenAccountsScreen: () -> Unit,
     onOpenDialog: (AccountDialogEntry) -> Unit,
+    onMoveToWorkspace: (List<AccountDialogEntry>) -> Unit = {},
     onReorderPinned: () -> Unit,
     customMergedChats: List<com.mrboomdev.scrollix.data.storage.MergedChatGroup> = emptyList(),
     separatedMergedChats: Set<String> = emptySet(),
@@ -66,6 +67,12 @@ internal fun DialogList(
     /** While true only pinned rows are shown and dragging owns their order. */
     isReorderingPinned: Boolean = false,
     onMovePinned: (fromRowKey: String, toRowKey: String) -> Unit = { _, _ -> },
+    emptyTitle: String? = null,
+    emptyMessage: String? = null,
+    emptyActionLabel: String? = null,
+    onEmptyAction: (() -> Unit)? = null,
+    /** Changing this resets the list to the top, used by workspace switches. */
+    resetScrollKey: Any? = null,
     /** Incremented by a second tap on the Home tab. */
     scrollToTopSignal: Int = 0,
     modifier: Modifier = Modifier
@@ -98,11 +105,15 @@ internal fun DialogList(
 		onMovePinned(from.key.toString(), to.key.toString())
 	}
 
-	LaunchedEffect(scrollToTopSignal) {
+	    LaunchedEffect(scrollToTopSignal) {
 		if (scrollToTopSignal > 0) {
 			listState.animateScrollToItem(0)
 		}
 	}
+
+    LaunchedEffect(resetScrollKey) {
+        listState.scrollToItem(0)
+    }
 
     LazyColumn(modifier = modifier, state = listState) {
         items(
@@ -142,6 +153,7 @@ internal fun DialogList(
                     isMerged = customMergedChats.containing(entry.mergedKey()) != null,
                     onMerge = { onMergeChat(entry) },
                     onSeparate = { onSeparateChat(entry) },
+                    onMoveToWorkspace = { onMoveToWorkspace(listOf(entry)) },
                     // A plain modifier replaces the tap and long-press gestures,
                     // so a drag never opens the chat or its menu.
                     reorderHandle = if (isReorderingPinned) Modifier else null
@@ -157,6 +169,7 @@ internal fun DialogList(
                     onOpenDialog = onOpenDialog,
                     onMerge = onMergeChat,
                     onSeparate = onSeparateChat,
+                    onMoveToWorkspace = { onMoveToWorkspace(row) },
                     reorderHandle = if (isReorderingPinned) Modifier else null
                 )
             }
@@ -195,17 +208,27 @@ internal fun DialogList(
                         rows = 8
                     )
                 } else if (hasAccounts) {
-                    // Home holds only the communities this account subscribed
-                    // to, so a fresh or anonymous account starts empty.
-                    EmptyState(
-                        title = "No dialogs yet",
-                        message = "The communities you follow on Reddit appear " +
-                            "here. Sign in from Accounts to load your " +
-                            "subscriptions.",
-                        icon = chat_bubble_icon,
-                        actionLabel = "Manage accounts",
-                        onAction = onOpenAccountsScreen
-                    )
+                    if (emptyTitle != null) {
+                        EmptyState(
+                            title = emptyTitle,
+                            message = emptyMessage.orEmpty(),
+                            icon = chat_bubble_icon,
+                            actionLabel = emptyActionLabel,
+                            onAction = onEmptyAction
+                        )
+                    } else {
+                        // Home holds only the communities this account subscribed
+                        // to, so a fresh or anonymous account starts empty.
+                        EmptyState(
+                            title = "No dialogs yet",
+                            message = "The communities you follow on Reddit appear " +
+                                "here. Sign in from Accounts to load your " +
+                                "subscriptions.",
+                            icon = chat_bubble_icon,
+                            actionLabel = "Manage accounts",
+                            onAction = onOpenAccountsScreen
+                        )
+                    }
                 } else {
                     EmptyState(
                         title = "No accounts yet",

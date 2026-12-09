@@ -67,13 +67,23 @@ internal class HomeScreenViewModel : ViewModel() {
             return
         }
 
-        select(when (settings.defaultHomeTab) {
-            "direct" -> TAB_DIRECT
-            "groups" -> TAB_GROUPS
-            "channels" -> TAB_CHANNELS
-            "bots" -> TAB_BOTS
-            else -> if (settings.showAllChatsTab) TAB_ALL else TAB_DIRECT
-        })
+        select(defaultTabFor(settings))
+    }
+
+    /**
+     * A workspace switch deliberately forgets the previous chip: each workspace
+     * starts on the configured default tab at the top of the list.
+     */
+    fun resetToDefaultTab(settings: AppSettings) {
+        select(defaultTabFor(settings))
+    }
+
+    private fun defaultTabFor(settings: AppSettings): Int = when (settings.defaultHomeTab) {
+        "direct" -> TAB_DIRECT
+        "groups" -> TAB_GROUPS
+        "channels" -> TAB_CHANNELS
+        "bots" -> TAB_BOTS
+        else -> if (settings.showAllChatsTab) TAB_ALL else TAB_DIRECT
     }
 
     fun selectAll() = select(TAB_ALL)

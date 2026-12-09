@@ -1,5 +1,8 @@
 package com.mrboomdev.scrollix.data.storage
 
+import com.mrboomdev.scrollix.data.workspaces.HomeWorkspaceId
+import com.mrboomdev.scrollix.data.workspaces.Workspace
+import com.mrboomdev.scrollix.data.workspaces.WorkspaceType
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -71,6 +74,50 @@ class SettingsMigrationTest {
 
         assertEquals(DefaultReactionBar, migrated.reactionBar)
         assertEquals(CurrentSettingsVersion, migrated.settingsVersion)
+    }
+
+    @Test
+    fun `a version three file gains Home and keeps its chats there`() {
+        val legacy = Json { ignoreUnknownKeys = true }
+            .decodeFromString<AppSettings>("""{"settingsVersion":3,"defaultHomeTab":"groups"}""")
+
+        val migrated = migrateSettings(legacy)
+
+        assertEquals(CurrentSettingsVersion, migrated.settingsVersion)
+        assertEquals(HomeWorkspaceId, migrated.workspaces.first().id)
+        assertEquals(HomeWorkspaceId, migrated.activeWorkspaceId)
+        assertTrue(migrated.dialogWorkspaces.isEmpty())
+    }
+
+    @Test
+    fun `a restored current file is normalized instead of trusted`() {
+        val current = AppSettings(
+            settingsVersion = CurrentSettingsVersion,
+            workspaces = listOf(
+                Workspace(id = "work", name = "Work"),
+                Workspace(
+                    id = "a",
+                    name = "A",
+                    type = WorkspaceType.Account,
+                    accountId = "tg1"
+                ),
+                Workspace(
+                    id = "b",
+                    name = "B",
+                    type = WorkspaceType.Account,
+                    accountId = "tg1"
+                )
+            ),
+            dialogWorkspaces = mapOf("tg1:1" to "missing"),
+            activeWorkspaceId = "missing"
+        )
+
+        val migrated = migrateSettings(current)
+
+        assertEquals(HomeWorkspaceId, migrated.workspaces.first().id)
+        assertEquals(listOf("work", "a"), migrated.workspaces.drop(1).map { it.id })
+        assertEquals(HomeWorkspaceId, migrated.activeWorkspaceId)
+        assertTrue(migrated.dialogWorkspaces.isEmpty())
     }
 
     @Test

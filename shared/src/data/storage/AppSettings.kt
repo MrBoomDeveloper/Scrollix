@@ -1,5 +1,9 @@
 package com.mrboomdev.scrollix.data.storage
 
+import com.mrboomdev.scrollix.data.workspaces.HomeWorkspaceId
+import com.mrboomdev.scrollix.data.workspaces.Workspace
+import com.mrboomdev.scrollix.data.workspaces.defaultWorkspaces
+import com.mrboomdev.scrollix.data.workspaces.normalizeWorkspaces
 import com.mrboomdev.scrollix.features.home.key
 
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -153,6 +157,18 @@ data class AppSettings(
      * to the provider; a chat pinned elsewhere is not pinned here.
      */
     val pinnedChats: List<String> = emptyList(),
+    /**
+     * Chat-list scopes. Home is always first and cannot be deleted; account
+     * workspaces mirror one account live; the rest receive chats explicitly.
+     */
+    val workspaces: List<Workspace> = defaultWorkspaces(),
+    /**
+     * Explicit memberships of normal workspaces, keyed by
+     * `accountId:providerDialogId`. A missing key is Home.
+     */
+    val dialogWorkspaces: Map<String, String> = emptyMap(),
+    /** The workspace restored on launch; always resolves to an existing one. */
+    val activeWorkspaceId: String = HomeWorkspaceId,
     /** Last topic opened in each forum, keyed by account and chat. */
     val forumTopicSelection: Map<String, Long> = emptyMap(),
     /** Camera a circle video message starts with on this device. */
@@ -243,14 +259,17 @@ data class AppSettings(
 fun keepMediaKey(accountId: String, providerDialogId: String): String =
     "$accountId:$providerDialogId"
 
-internal const val CurrentSettingsVersion = 3
+internal const val CurrentSettingsVersion = 4
 
 /**
  * Upgrades settings written by an older build. Pure so every migration step is
  * covered by tests and can be applied to imported backups as well.
  */
 internal fun migrateSettings(settings: AppSettings): AppSettings {
-    if (settings.settingsVersion >= CurrentSettingsVersion) return settings
+    // A file written by a newer build is never rewritten, but a current file
+    // still passes through normalization so a hand-edited or restored backup
+    // is repaired instead of crashing the workspace list.
+    if (settings.settingsVersion > CurrentSettingsVersion) return settings
 
     var migrated = settings
 
@@ -293,6 +312,19 @@ internal fun migrateSettings(settings: AppSettings): AppSettings {
             emojiPackOrders = emptyMap()
         )
     }
+
+    if (migrated.settingsVersion < 4) {
+        // Workspaces are new. Home catches every existing chat and old builds
+        // simply had no explicit memberships.
+        migrated = migrated.copy(
+            workspaces = migrated.workspaces.takeIf { list -> list.isNotEmpty() }
+                ?: defaultWorkspaces(),
+            dialogWorkspaces = migrated.dialogWorkspaces,
+            activeWorkspaceId = HomeWorkspaceId
+        )
+    }
+
+    migrated = normalizeWorkspaces(migrated)
 
     return migrated.copy(settingsVersion = CurrentSettingsVersion)
 }

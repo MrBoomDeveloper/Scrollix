@@ -16,7 +16,9 @@ import com.mrboomdev.scrollix.data.model.MessageMedia
 import com.mrboomdev.scrollix.data.model.MessageMediaKind
 import com.mrboomdev.scrollix.data.model.NotificationScope
 import com.mrboomdev.scrollix.data.model.NotificationSettings
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
+import com.mrboomdev.scrollix.data.workspaces.isWorkspaceMuted
 import com.mrboomdev.scrollix.showAppWindow
 import com.mrboomdev.scrollix.showDesktopNotification
 
@@ -133,6 +135,14 @@ object NotificationCoordinator {
 
         if (visible) {
             AppLog.debug("notifications", "${dialog.title}: the chat is open")
+            return
+        }
+
+        // The workspace switch is local and must never touch provider settings.
+        // It wins over an explicitly unmuted dialog and silences every event
+        // kind: messages, reactions and replies.
+        if (AppSettingsStore.state.value.isWorkspaceMuted(entry.account.id, key)) {
+            AppLog.debug("notifications", "${dialog.title}: the workspace is muted")
             return
         }
 

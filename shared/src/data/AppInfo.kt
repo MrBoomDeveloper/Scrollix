@@ -34,7 +34,8 @@ object AppInfo {
         ThirdPartyComponent("OkHttp", "Apache-2.0"),
         ThirdPartyComponent("Lottie", "Apache-2.0"),
         ThirdPartyComponent("ZXing core", "Apache-2.0"),
-        ThirdPartyComponent("Haze", "Apache-2.0")
+        ThirdPartyComponent("Haze", "Apache-2.0"),
+        ThirdPartyComponent("Google Material Symbols", "Apache-2.0")
     )
 }
 

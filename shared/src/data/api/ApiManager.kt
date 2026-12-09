@@ -30,6 +30,7 @@ import com.mrboomdev.scrollix.data.storage.PlatformStorage
 import com.mrboomdev.scrollix.data.storage.createPlatformStorage
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.storage.randomId
+import com.mrboomdev.scrollix.data.workspaces.removeAccountWorkspaces
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 
 import kotlinx.coroutines.CoroutineScope
@@ -340,6 +341,10 @@ object ApiManager {
 
         hiddenDialogKeys.update { keys ->
             keys.filterNot { key -> key.startsWith("$accountId:") }.toSet()
+        }
+
+        AppSettingsStore.update { settings ->
+            settings.removeAccountWorkspaces(accountId)
         }
 
         _sessions.update { it - accountId }

@@ -34,6 +34,7 @@ import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.notifications.VisibleChatTracker
 import com.mrboomdev.scrollix.data.provider.TelegramLinkTarget
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.workspaces.activateWorkspaceForDialog
 import com.mrboomdev.scrollix.features.dialog.bots.WebAppLinkDialog
 import com.mrboomdev.scrollix.features.home.adjacentDialogEntry
 import com.mrboomdev.scrollix.features.home.firstUnreadEntry
@@ -327,6 +328,7 @@ fun App() {
         }
 
         ChatOpenHandler.consume()
+        activateWorkspaceForDialog(request.accountId, request.providerDialogId)
         selectedDialog.value = null
         currentTab = AppTab.Home
         homeStack += Route.Dialog(
@@ -412,6 +414,7 @@ fun App() {
 
         when (target) {
             is TelegramLinkTarget.Dialog -> {
+                activateWorkspaceForDialog(accountId, target.providerDialogId)
                 selectedDialog.value = null
                 currentTab = AppTab.Home
                 homeStack += Route.Dialog(
@@ -539,6 +542,11 @@ fun App() {
                         )
                     }
                 } else {
+                    activateWorkspaceForDialog(
+                        target.account.id,
+                        target.dialog.providerDialogId
+                    )
+
                     val route = Route.Dialog(
                         accountId = target.account.id,
                         providerDialogId = target.dialog.providerDialogId

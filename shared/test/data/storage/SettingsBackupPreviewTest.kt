@@ -1,5 +1,6 @@
 package com.mrboomdev.scrollix.data.storage
 
+import com.mrboomdev.scrollix.data.workspaces.Workspace
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -92,6 +93,28 @@ class SettingsBackupPreviewTest {
 
         assertEquals(
             listOf("Media cache limit: 512 MB → Unlimited"),
+            ready.changes
+        )
+    }
+
+    @Test
+    fun `workspace counts are part of the preview`() {
+        val current = AppSettings()
+        val imported = current.copy(
+            settingsVersion = CurrentSettingsVersion,
+            workspaces = current.workspaces + Workspace(id = "work", name = "Work"),
+            dialogWorkspaces = mapOf("tg1:1" to "work")
+        )
+
+        val ready = assertIs<SettingsImportPreview.Ready>(
+            previewSettingsBackup(json, encode(imported), current)
+        )
+
+        assertEquals(
+            listOf(
+                "Workspaces: 1 → 2",
+                "Chats assigned to workspaces: 0 → 1"
+            ),
             ready.changes
         )
     }

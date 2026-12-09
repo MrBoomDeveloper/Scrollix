@@ -15,6 +15,8 @@ import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.workspaces.effectiveWorkspaceId
 import com.mrboomdev.scrollix.ui.components.AvatarImage
 import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.LoadingContent
@@ -36,11 +38,14 @@ fun NotificationCenterScreen(
 ) {
     val entries by ApiManager.dialogs.collectAsState()
     val loading by ApiManager.dialogsLoading.collectAsState()
+    val settings by AppSettingsStore.state.collectAsState()
 
     val events = entries.filter { entry ->
-        entry.dialog.unreadMentionCount > 0 ||
-            entry.dialog.unreadReactionCount > 0 ||
-            entry.dialog.unreadReplyCount > 0
+        settings.effectiveWorkspaceId(entry) == settings.activeWorkspaceId && (
+            entry.dialog.unreadMentionCount > 0 ||
+                entry.dialog.unreadReactionCount > 0 ||
+                entry.dialog.unreadReplyCount > 0
+        )
     }
     val accountIds = entries.map { entry -> entry.account.id }.toSet()
 

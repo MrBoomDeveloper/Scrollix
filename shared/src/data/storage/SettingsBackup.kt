@@ -91,6 +91,12 @@ internal fun settingsChanges(current: AppSettings, imported: AppSettings): List<
     )
     compareCount("Sticker pack order", current.stickerPackOrder.size, imported.stickerPackOrder.size)
     compareCount("Emoji pack order", current.emojiPackOrder.size, imported.emojiPackOrder.size)
+    compareCount("Workspaces", current.workspaces.size, imported.workspaces.size)
+    compareCount(
+        "Chats assigned to workspaces",
+        current.dialogWorkspaces.size,
+        imported.dialogWorkspaces.size
+    )
     compare(
         "Media cache limit",
         formatBackupSize(current.mediaCacheLimitBytes),

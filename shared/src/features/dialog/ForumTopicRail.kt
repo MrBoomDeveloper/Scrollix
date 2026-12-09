@@ -2,28 +2,16 @@ package com.mrboomdev.scrollix.features.dialog
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -42,51 +30,34 @@ import com.mrboomdev.scrollix.ui.icons.settings_icon
 internal fun ForumTopicRail(
     topics: List<ChatTopic>,
     activeTopicId: Long?,
-    compact: Boolean,
     isLoading: Boolean,
     session: AccountSession?,
     onSelect: (ChatTopic) -> Unit,
     onManage: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val width = if (compact) 72.dp else 220.dp
-
     Surface(
         modifier = modifier
-            .width(width)
+            .width(80.dp)
             .fillMaxHeight(),
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+        color = MaterialTheme.colorScheme.surface
     ) {
-        Column(Modifier.fillMaxHeight()) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = if (compact) 4.dp else 12.dp, vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
-                if (!compact) {
-                    Text(
-                        modifier = Modifier.weight(1f),
-                        text = "Topics",
-                        style = MaterialTheme.typography.titleSmall,
-                        maxLines = 1
-                    )
-                }
+        Column(
+			modifier = Modifier.fillMaxHeight(),
+			horizontalAlignment = Alignment.CenterHorizontally
+		) {
+			Spacer(modifier = Modifier.height(8.dp))
 
-                IconButton(
-                    modifier = Modifier.size(32.dp),
-                    onClick = onManage
-                ) {
-                    Icon(
-                        modifier = Modifier.size(18.dp),
-                        imageVector = settings_icon,
-                        contentDescription = "Manage topics"
-                    )
-                }
-            }
-
-            HorizontalDivider(color = MaterialTheme.colorScheme.surfaceContainer)
+			IconButton(
+				onClick = onManage
+			) {
+				Icon(
+					modifier = Modifier.size(20.dp),
+					tint = MaterialTheme.colorScheme.secondary,
+					imageVector = settings_icon,
+					contentDescription = "Manage topics"
+				)
+			}
 
             if (isLoading && topics.isEmpty()) {
                 Box(
@@ -112,14 +83,12 @@ internal fun ForumTopicRail(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+							.clip(MaterialTheme.shapes.small)
                             .padding(horizontal = 4.dp)
                             .background(
                                 color = if (selected) {
                                     MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
-                                } else {
-                                    MaterialTheme.colorScheme.surfaceContainerLow
-                                },
-                                shape = RoundedCornerShape(12.dp)
+                                } else Color.Transparent,
                             )
                             .clickable { onSelect(topic) }
                             .padding(horizontal = 6.dp, vertical = 8.dp),
@@ -170,9 +139,9 @@ internal fun ForumTopicRail(
                         Text(
                             text = topic.title,
                             style = MaterialTheme.typography.labelSmall,
-                            fontSize = if (compact) 9.sp else 11.sp,
+                            fontSize = 9.sp,
+							lineHeight = 11.sp,
                             textAlign = TextAlign.Center,
-                            maxLines = if (compact) 2 else 1,
                             overflow = TextOverflow.Ellipsis
                         )
 
