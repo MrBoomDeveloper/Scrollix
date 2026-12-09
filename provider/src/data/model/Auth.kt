@@ -1,5 +1,7 @@
 package com.mrboomdev.scrollix.data.model
 
+import androidx.compose.runtime.Stable
+
 sealed interface AuthState {
     data object Initializing : AuthState
     data object Ready : AuthState
@@ -8,6 +10,7 @@ sealed interface AuthState {
     data object Closed : AuthState
 }
 
+@Stable
 data class AuthChallenge(
     val id: String,
     val title: String,

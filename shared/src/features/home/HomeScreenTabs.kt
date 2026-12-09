@@ -1,7 +1,9 @@
 package com.mrboomdev.scrollix.features.home
 
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
@@ -21,8 +23,11 @@ import com.mrboomdev.scrollix.data.model.DialogKind
 import com.mrboomdev.scrollix.ui.components.EmptyState
 import com.mrboomdev.scrollix.ui.components.SkeletonList
 import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
+import com.mrboomdev.scrollix.ui.icons.keep_icon
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
+import sh.calvin.reorderable.ReorderableItem
+import sh.calvin.reorderable.rememberReorderableLazyListState
 
 internal fun HomePage.orderKey(): String = when (this) {
     HomePage.All -> "all"
@@ -58,6 +63,9 @@ internal fun DialogList(
     onTogglePinned: (List<AccountDialogEntry>) -> Unit = {},
     onMergeChat: (AccountDialogEntry) -> Unit = {},
     onSeparateChat: (AccountDialogEntry) -> Unit = {},
+    /** While true only pinned rows are shown and dragging owns their order. */
+    isReorderingPinned: Boolean = false,
+    onMovePinned: (fromRowKey: String, toRowKey: String) -> Unit = { _, _ -> },
     /** Incremented by a second tap on the Home tab. */
     scrollToTopSignal: Int = 0,
     modifier: Modifier = Modifier
@@ -79,7 +87,16 @@ internal fun DialogList(
             pinnedChats = pinnedChats
         ).map { row -> row.toImmutableList() }.toImmutableList()
     }
+	// Unpinned chats step aside so the drag deals only with the pins.
+	val shownRows = if (isReorderingPinned) {
+		rows.filter { row -> row.isPinnedRow(pinnedChats) }
+	} else rows
+
 	val listState = rememberLazyListState()
+
+	val reorderState = rememberReorderableLazyListState(listState) { from, to ->
+		onMovePinned(from.key.toString(), to.key.toString())
+	}
 
 	LaunchedEffect(scrollToTopSignal) {
 		if (scrollToTopSignal > 0) {
@@ -89,7 +106,7 @@ internal fun DialogList(
 
     LazyColumn(modifier = modifier, state = listState) {
         items(
-            items = rows,
+            items = shownRows,
 
             key = { row ->
                 row.joinToString("|") { entry ->
@@ -104,6 +121,7 @@ internal fun DialogList(
 				}
 			}
         ) { row ->
+            val rowContent: @Composable () -> Unit = {
             val selectedEntry = row.firstOrNull { entry ->
                 entry.account.id == selectedDialogAccountId &&
                     entry.dialog.providerDialogId == selectedDialogProviderDialogId
@@ -132,14 +150,40 @@ internal fun DialogList(
                     isSelected = isSelected,
                     isPinned = row.isPinnedRow(pinnedChats),
                     onTogglePin = { onTogglePinned(row) },
+                    onReorderPinned = onReorderPinned,
                     onOpenDialog = onOpenDialog,
                     onMerge = onMergeChat,
                     onSeparate = onSeparateChat
                 )
             }
+            }
+
+            if (isReorderingPinned) {
+                // The library only moves rows along the list's axis, so the
+                // drag is vertical by construction.
+                ReorderableItem(reorderState, key = row.pinnedRowKey()) {
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .longPressDraggableHandle()
+                    ) {
+                        rowContent()
+                    }
+                }
+            } else {
+                rowContent()
+            }
         }
 
-        if (entries.isEmpty()) {
+        if (isReorderingPinned && shownRows.isEmpty()) {
+            item {
+                EmptyState(
+                    title = "Nothing pinned",
+                    message = "Pin a chat from its menu, then drag the pinned chats here.",
+                    icon = keep_icon
+                )
+            }
+        } else if (entries.isEmpty()) {
             item {
                 if (isDialogsLoading) {
                     SkeletonList(
@@ -172,6 +216,12 @@ internal fun DialogList(
         }
     }
 }
+
+/** Key of one row in the chat list, shared with the drag-reorder state. */
+internal fun List<AccountDialogEntry>.pinnedRowKey(): String =
+    joinToString("|") { entry ->
+        "${entry.account.id}:${entry.dialog.providerDialogId}"
+    }
 
 internal sealed interface HomePage {
     data object All : HomePage

@@ -44,9 +44,12 @@ internal fun MergedDialogItem(
     isSelected: Boolean,
     isPinned: Boolean = false,
     onTogglePin: () -> Unit = {},
+    onReorderPinned: () -> Unit = {},
     onOpenDialog: (AccountDialogEntry) -> Unit,
     onMerge: (AccountDialogEntry) -> Unit = {},
-    onSeparate: (AccountDialogEntry) -> Unit = {}
+    onSeparate: (AccountDialogEntry) -> Unit = {},
+    /** Replaces the tap and context gestures while the pinned order is edited. */
+    reorderHandle: Modifier? = null
 ) {
     val latest = remember(entries) {
         entries.maxByOrNull { entry -> entry.dialog.timestamp } ?: entries.first()
@@ -56,6 +59,7 @@ internal fun MergedDialogItem(
     // Not keyed on the entries: that list changes on every new message, and
     // keying on it folded a row the user had just opened.
     var expanded by rememberSaveable { mutableStateOf(false) }
+    var menuExpanded by rememberSaveable { mutableStateOf(false) }
 
     Surface(
         modifier = Modifier
@@ -73,18 +77,22 @@ internal fun MergedDialogItem(
         color = Color.Transparent
     ) {
         Column {
-            // The toggle lives on the summary row, not on the whole group:
-            // a right click or a long press on an expanded child belongs to
-            // that child's menu. Handling it on the parent used to fold the
-            // group and dispose the menu in the same press.
+            // A tap folds the group open; a long press or a right click opens
+            // the group's own menu (pin, reorder). The click handling stays on
+            // the summary row, not on the whole group: a right click on an
+            // expanded child belongs to that child's menu.
+            Box {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .combinedClickable(
-                        onClick = { expanded = !expanded },
-                        onLongClick = { expanded = !expanded }
+                    .then(
+                        reorderHandle ?: Modifier
+                            .combinedClickable(
+                                onClick = { expanded = !expanded },
+                                onLongClick = { menuExpanded = true }
+                            )
+                            .onSecondaryClick { menuExpanded = true }
                     )
-                    .onSecondaryClick { expanded = !expanded }
                     .padding(8.dp)
             ) {
                 Row(
@@ -208,8 +216,41 @@ internal fun MergedDialogItem(
 						if (unread > 0) {
 							UnreadCountBadge(count = unread, selected = isSelected)
 						}
-					}
+					                    }
                 }
+            }
+
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false },
+                shape = MaterialTheme.shapes.extraLarge
+            ) {
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(imageVector = keep_icon, contentDescription = null)
+                    },
+                    text = {
+                        Text(text = if(isPinned) "Unpin chat" else "Pin chat")
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onTogglePin()
+                    }
+                )
+
+                DropdownMenuItem(
+                    leadingIcon = {
+                        Icon(imageVector = view_list_icon, contentDescription = null)
+                    },
+                    text = {
+                        Text(text = "Reorder pinned")
+                    },
+                    onClick = {
+                        menuExpanded = false
+                        onReorderPinned()
+                    }
+                )
+            }
             }
 
             AnimatedVisibility(

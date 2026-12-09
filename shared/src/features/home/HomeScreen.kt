@@ -30,10 +30,9 @@ import com.mrboomdev.scrollix.ui.components.AppOverflowMenu
 import com.mrboomdev.scrollix.ui.components.ScrollixLogo
 import com.mrboomdev.scrollix.ui.components.appMenuItems
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
-import com.mrboomdev.scrollix.ui.components.dialog.ReorderDialog
-import com.mrboomdev.scrollix.ui.components.dialog.ReorderItem
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
+import kotlinx.collections.immutable.toImmutableList
 
 internal const val TAB_ALL = 0
 internal const val TAB_DIRECT = 1
@@ -62,6 +61,7 @@ internal fun HomeScreen(
     val isMergeDuplicateDialogs = settings.mergeDuplicateDialogs
     var mergeBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
     var separateBase by remember { mutableStateOf<AccountDialogEntry?>(null) }
+    val isReorderingPinned = viewModel.isReorderingPinned
 
     // Chip geometry backs "scroll the selected tab into view".
     val tabRowScroll = rememberScrollState()
@@ -186,9 +186,14 @@ internal fun HomeScreen(
 
                     Spacer(Modifier.weight(1f))
 
-                    // Home owns the app menu at every window size. The rail
-                    // only navigates between tabs now.
-                    Box {
+                    // While the pins are being reordered the bar offers the
+                    // way out instead of the app menu; nothing else should
+                    // navigate away mid-drag.
+                    if (isReorderingPinned) {
+                        TextButton(onClick = { viewModel.commitPinnedOrder() }) {
+                            Text("Done")
+                        }
+                    } else Box {
                         var expand by remember { mutableStateOf(false) }
 
                         IconButton(
@@ -333,6 +338,9 @@ internal fun HomeScreen(
 
         HorizontalPager(
             state = folderPagerState,
+            // A horizontal swipe must not move the list while the rows are
+            // being dragged vertically.
+            userScrollEnabled = !isReorderingPinned,
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
@@ -343,7 +351,11 @@ internal fun HomeScreen(
             }
 
             DialogList(
-                entries = pageEntries,
+                // Reordering the pins works on every folder at once, so the
+                // current tab's filter must not hide a pinned chat.
+                entries = if (isReorderingPinned) {
+                    entries.toImmutableList()
+                } else pageEntries,
                 mergeDuplicates = isMergeDuplicateDialogs,
                 isDialogsLoading = isDialogsLoading,
                 hasAccounts = accountState.accounts.isNotEmpty(),
@@ -351,10 +363,16 @@ internal fun HomeScreen(
                 selectedDialogProviderDialogId = selectedDialogProviderDialogId,
                 onOpenAccountsScreen = onOpenAccountsScreen,
                 onOpenDialog = onOpenDialog,
-                onReorderPinned = viewModel::openPinnedOrder,
+                onReorderPinned = { viewModel.beginPinnedOrder(settings.pinnedChats) },
                 customMergedChats = settings.customMergedChats,
                 separatedMergedChats = settings.separatedMergedChats,
-                pinnedChats = settings.pinnedChats,
+                pinnedChats = if (isReorderingPinned) {
+                    viewModel.pinnedOrderDraft ?: settings.pinnedChats
+                } else {
+                    settings.pinnedChats
+                },
+                isReorderingPinned = isReorderingPinned,
+                onMovePinned = viewModel::movePinnedRow,
                 onTogglePinned = { row ->
                     val keys = row.map { entry -> entry.mergedKey() }
 
@@ -463,21 +481,4 @@ internal fun HomeScreen(
         )
     }
 
-    if (viewModel.showPinnedOrderDialog) {
-        val pinnedEntries = entries
-            .filter { entry -> entry.mergedKey() in settings.pinnedChats }
-            .sortedBy { entry -> settings.pinnedChats.indexOf(entry.mergedKey()) }
-
-        ReorderDialog(
-            title = "Reorder pinned chats",
-            items = pinnedEntries.map { entry ->
-                ReorderItem(
-                    key = "${entry.account.id}:${entry.dialog.providerDialogId}",
-                    title = entry.dialog.title
-                )
-            },
-            onDismiss = { viewModel.closePinnedOrder() },
-            onConfirm = { keys -> viewModel.applyPinnedOrder(keys) }
-        )
-    }
 }

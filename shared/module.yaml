@@ -17,6 +17,11 @@ dependencies:
   - $compose.ui
   - $compose.components.resources
   - $compose.preview
+  # The IDE preview compiles this module's common code with the JVM
+  # compilation but renders it with the Android layoutlib. Its compiler has to
+  # resolve the preview runtime on the JVM classpath, so the tooling stays here
+  # and not only in `dependencies@android`.
+  - $compose.uiTooling
   - $compose.hotReload.runtimeApi
   - $libs.androidx.lifecycle.viewmodel.compose
   - $libs.androidx.lifecycle.runtime.compose
@@ -41,7 +46,6 @@ dependencies:
   - org.jetbrains.kotlinx:kotlinx-datetime:0.8.0
   - $libs.androidx.room3.runtime
   - $libs.androidx.sqlite.bundled
-  - $compose.uiTooling
 
 dependencies@android:
   - $libs.androidx.activity.compose

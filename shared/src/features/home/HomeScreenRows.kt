@@ -168,7 +168,9 @@ internal fun DialogItem(
 	onTogglePin: () -> Unit = {},
 	isMerged: Boolean = false,
 	onMerge: () -> Unit = {},
-	onSeparate: () -> Unit = {}
+	onSeparate: () -> Unit = {},
+	/** Replaces the tap and context gestures while the pinned order is edited. */
+	reorderHandle: Modifier? = null
 ) {
 	val dialog = entry.dialog
 
@@ -190,9 +192,12 @@ internal fun DialogItem(
 		Surface(
 			modifier = Modifier
 				.fillMaxWidth()
-				.combinedClickable(
-					onClick = onClick, onLongClick = { menuExpanded = true })
-				.onSecondaryClick { menuExpanded = true },
+				.then(
+					reorderHandle ?: Modifier
+						.combinedClickable(
+							onClick = onClick, onLongClick = { menuExpanded = true })
+						.onSecondaryClick { menuExpanded = true }
+				),
 			color = if(isSelected) {
 				MaterialTheme.colorScheme.primary.copy(alpha = 0.16f)
 			} else Color.Transparent

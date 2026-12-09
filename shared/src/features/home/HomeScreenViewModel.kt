@@ -39,7 +39,12 @@ internal class HomeScreenViewModel : ViewModel() {
     var selectedTab by mutableStateOf(HomeTabMemory.selectedTab ?: TAB_DIRECT)
         private set
 
-    var showPinnedOrderDialog by mutableStateOf(false)
+    /** While true the chat list shows only pinned rows and drags them. */
+    var isReorderingPinned by mutableStateOf(false)
+        private set
+
+    /** Draft order of `accountId:providerDialogId` keys while reordering. */
+    var pinnedOrderDraft by mutableStateOf<List<String>?>(null)
         private set
 
     private var defaultTabApplied = false
@@ -80,12 +85,20 @@ internal class HomeScreenViewModel : ViewModel() {
         HomeTabMemory.selectedTab = tab
     }
 
-    fun openPinnedOrder() {
-        showPinnedOrderDialog = true
+    fun beginPinnedOrder(pinnedChats: List<String>) {
+        pinnedOrderDraft = pinnedChats
+        isReorderingPinned = true
     }
 
-    fun closePinnedOrder() {
-        showPinnedOrderDialog = false
+    /**
+     * Moves one row of the draft. Row keys are the chat list's `|`-joined
+     * `accountId:providerDialogId` members, so a merged group moves as one
+     * block. Only the y axis is involved: the drag never changes the keys
+     * inside a row.
+     */
+    fun movePinnedRow(fromRowKey: String, toRowKey: String) {
+        val draft = pinnedOrderDraft ?: return
+        pinnedOrderDraft = movePinnedRowInOrder(draft, fromRowKey, toRowKey)
     }
 
     /**
@@ -102,12 +115,14 @@ internal class HomeScreenViewModel : ViewModel() {
     }
 
     /**
-     * Pins live only in this install, so reordering writes the new key order to
-     * the settings and never touches the provider. Keys are
+     * Pins live only in this install, so the reorder writes the new key order
+     * to the settings and never touches the provider. Keys are
      * `accountId:providerDialogId`.
      */
-    fun applyPinnedOrder(keys: List<String>) {
-        showPinnedOrderDialog = false
+    fun commitPinnedOrder() {
+        val keys = pinnedOrderDraft ?: return
+        isReorderingPinned = false
+        pinnedOrderDraft = null
 
         AppSettingsStore.update { current ->
             current.copy(pinnedChats = keys)

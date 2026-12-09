@@ -105,6 +105,40 @@ internal fun groupDialogs(
 internal fun List<MergedChatGroup>.containing(key: String): MergedChatGroup? =
     firstOrNull { group -> key in group.members }
 
+/**
+ * Moves the block of [fromRowKey] into [toRowKey]'s place in the pinned order.
+ * Row keys are `|`-joined `accountId:providerDialogId` lists, so every copy of
+ * a merged row moves as one unit and the row keeps its members.
+ */
+internal fun movePinnedRowInOrder(
+    order: List<String>,
+    fromRowKey: String,
+    toRowKey: String
+): List<String> {
+    val from = fromRowKey.split('|')
+    val to = toRowKey.split('|')
+
+    val moving = order.filter { key -> key in from }
+    if (moving.isEmpty()) return order
+
+    val fromIndex = order.indexOfFirst { key -> key in from }
+    val toIndex = order.indexOfFirst { key -> key in to }
+    if (toIndex < 0) return order
+
+    val rest = order.filterNot { key -> key in from }
+
+    val insertAt = if (fromIndex < toIndex) {
+        // Dragged down: the row lands after the whole target row.
+        rest.indexOfLast { key -> key in to }.let { index ->
+            if (index >= 0) index + 1 else rest.size
+        }
+    } else {
+        rest.indexOfFirst { key -> key in to }.coerceAtLeast(0)
+    }
+
+    return rest.take(insertAt) + moving + rest.drop(insertAt)
+}
+
 /** A row is pinned only when every copy in it is pinned locally. */
 internal fun List<AccountDialogEntry>.isPinnedRow(pinnedChats: Collection<String>): Boolean =
     isNotEmpty() && all { entry -> entry.mergedKey() in pinnedChats }

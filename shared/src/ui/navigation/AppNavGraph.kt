@@ -2,7 +2,6 @@ package com.mrboomdev.scrollix.ui.navigation
 
 import com.mrboomdev.scrollix.DialogRecordingState
 import com.mrboomdev.scrollix.data.api.ApiManager
-import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.notifications.NotificationCenterScreen
 import com.mrboomdev.scrollix.features.onboarding.OnboardingScreen
@@ -31,23 +30,15 @@ import com.mrboomdev.scrollix.features.settings.SettingsScreen
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.adaptive.ExperimentalMaterial3AdaptiveApi
 import androidx.compose.material3.adaptive.navigation3.ListDetailSceneStrategy
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.key
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -443,15 +434,8 @@ internal fun rememberAppEntryProvider(
             OnboardingScreen(
                 onAddAccount = {
                     backStack += Route.AddAccount
-                },
-                onSkip = {
-                    AppSettingsStore.update { settings ->
-                        settings.copy(onboardingCompleted = true)
-                    }
-
-                    backStack.removeLastOrNull()
                 }
-            )
+			)
         }
 
         entry<Route.Welcome> { route ->
