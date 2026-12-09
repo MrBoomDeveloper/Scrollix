@@ -431,6 +431,7 @@ internal fun MaxSession.handleLogin(payload: JsonElement?, token: String) {
     }
 
     root.array("chats")?.objects()?.forEach(::mergeChat)
+    indexChatSettings(root.obj("settings"))
     // `time` is the same kind of server timestamp and is a valid start
     // marker when the response did not carry one.
     chatMarker = root.long("chatMarker") ?: root.long("time") ?: 0L

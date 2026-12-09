@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,6 +27,10 @@ import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalTextToolbar
+import androidx.compose.ui.platform.LocalWindowInfo
+import androidx.compose.ui.platform.TextToolbar
+import androidx.compose.ui.platform.TextToolbarStatus
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -119,6 +125,11 @@ private fun MessageActionOverlay(
     var reactionsSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
     var bottomSize by remember(message.messageId) { mutableStateOf(IntSize.Zero) }
     var showAllReactions by remember(message.messageId) { mutableStateOf(false) }
+
+    // Text is selectable the moment the menu opens: the focused bubble is a
+    // read-only field, so a drag starts a selection without a mode switch.
+    // A separate dialog hid the message the selection belonged to and made
+    // the reader quote words they could no longer see.
 
     // Bubble bounds arrive in window coordinates, but this overlay may itself
     // sit in a pane (two-pane layout). Subtract the pane origin once measured.
@@ -298,14 +309,6 @@ private fun MessageActionOverlay(
 					}
 				)
 
-				// Characters are selected in a dialog, not by dragging the
-				// live bubble: the chat stays scrollable and a long press
-				// still opens this menu.
-				add(
-					OverlayAction("Select text", select_check_box_icon) {
-						dismissThen { ui.selectTextMessage = message }
-					}
-				)
 			}
 
             add(
@@ -531,7 +534,16 @@ private fun MessageActionOverlay(
                 dialogKind = dialogKind,
                 customEmojiData = ui.customEmojiData,
                 customEmojiAdaptive = ui.customEmojiAdaptive,
-                mediaContent = focusedMedia
+                mediaContent = focusedMedia,
+                onCopySelection = { passage ->
+                    clipboard.setText(AnnotatedString(passage))
+                },
+                onQuoteSelection = { passage, position ->
+                    dismissThen {
+                        ui.replyingTo = message
+                        ui.replyQuote = MessageReplyQuote(text = passage, position = position)
+                    }
+                }
             )
         }
 
@@ -662,7 +674,9 @@ private fun FocusedMessageBubble(
     dialogKind: DialogKind,
     customEmojiData: Map<Long, ByteArray>,
     customEmojiAdaptive: Set<Long>,
-    mediaContent: (@Composable () -> Unit)? = null
+    mediaContent: (@Composable () -> Unit)? = null,
+    onCopySelection: (text: String) -> Unit = {},
+    onQuoteSelection: (text: String, position: Int) -> Unit = { _, _ -> }
 ) {
     val isOutgoing = message.isOutgoing
     val isChannel = dialogKind == DialogKind.Channel
@@ -719,30 +733,22 @@ private fun FocusedMessageBubble(
 
             Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
                 if (message.text.isNotBlank()) {
-                    // The time and ticks trail the last line exactly like in
-                    // the chat, so the focused copy never grows an extra row.
-                    CustomEmojiMessageText(
-                        text = message.text,
-                        lineHeight = 20.sp,
-                        emojis = message.customEmojis,
-                        formatting = message.formatting,
-                        linkColor = if (isOutgoing) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.primary
-                        },
-                        data = customEmojiData,
-                        adaptiveEmojis = customEmojiAdaptive,
-                        maxLines = 14,
-                        overflow = TextOverflow.Ellipsis,
-                        trailingContent = {
-                            MessageStatusRow(
-                                modifier = Modifier.padding(start = 6.dp),
-                                message = message,
-                                isChannel = isChannel
-                            )
-                        }
-                    )
+                    Column {
+                        SelectableMessageText(
+                            text = message.text,
+                            isOutgoing = isOutgoing,
+                            onCopy = onCopySelection,
+                            onQuote = onQuoteSelection
+                        )
+
+                        MessageStatusRow(
+                            modifier = Modifier
+                                .align(Alignment.End)
+                                .padding(top = 2.dp),
+                            message = message,
+                            isChannel = isChannel
+                        )
+                    }
                 } else {
                     if (message.allMedia.isNotEmpty()) {
                         Text(
@@ -935,6 +941,105 @@ private fun formatEditedLabel(timestamp: Long): String {
             "edited $date at $clock"
         }
     }
+}
+
+/**
+ * The message text as a read-only selectable field inside the focused bubble.
+ * Dragging selects the passage; the panel that appears over it offers Copy and
+ * Quote. Quote turns those exact characters into a reply, so the composer's
+ * reply panel shows the cited passage like any other reply.
+ *
+ * Custom emoji cannot live inside a text field, so this view shows the plain
+ * characters. Selection is available as soon as the menu opens.
+ */
+@Composable
+private fun SelectableMessageText(
+    text: String,
+    isOutgoing: Boolean,
+    onCopy: (String) -> Unit,
+    onQuote: (text: String, position: Int) -> Unit
+) {
+    val state = rememberTextFieldState(initialText = text)
+    val selection = state.selection
+    val selected = if (selection.collapsed) "" else {
+        text.substring(
+            selection.min.coerceIn(0, text.length),
+            selection.max.coerceIn(0, text.length)
+        )
+    }
+    val textMaxHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height / 2f).toDp()
+    }.coerceAtLeast(160.dp)
+    val textScroll = rememberScrollState()
+
+    // The app-wide selection menu only knows Copy and Paste. Quoting needs the
+    // message it belongs to, so the bubble suppresses that menu and draws its
+    // own panel, which reads the selection from the field directly.
+    CompositionLocalProvider(LocalTextToolbar provides NoSelectionToolbar) {
+        Column {
+            AnimatedVisibility(
+                visible = selected.isNotBlank(),
+                enter = fadeIn(tween(120)) + expandVertically(tween(120)),
+                exit = fadeOut(tween(90)) + shrinkVertically(tween(90))
+            ) {
+                Surface(
+                    modifier = Modifier.padding(bottom = 4.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    shadowElevation = 8.dp
+                ) {
+                    Row {
+                        TextButton(onClick = { onCopy(selected) }) {
+                            Text("Copy")
+                        }
+
+                        TextButton(onClick = { onQuote(selected, selection.min) }) {
+                            Text("Quote")
+                        }
+                    }
+                }
+            }
+
+            // A long message scrolls inside the focused copy instead of being
+            // cut at an arbitrary line: nothing is lost when the menu opens
+            // over a wall of text.
+            Box(
+                modifier = Modifier
+                    .heightIn(max = textMaxHeight)
+                    .verticalScroll(textScroll)
+            ) {
+                BasicTextField(
+                    state = state,
+                    modifier = Modifier.fillMaxWidth(),
+                    readOnly = true,
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(
+                        color = if (isOutgoing) {
+                            MaterialTheme.colorScheme.onPrimary
+                        } else {
+                            MaterialTheme.colorScheme.onSurface
+                        },
+                        lineHeight = 20.sp
+                    )
+                )
+            }
+        }
+    }
+}
+
+/** Keeps the platform selection menu out of the focused bubble. */
+private object NoSelectionToolbar : TextToolbar {
+    override val status: TextToolbarStatus
+        get() = TextToolbarStatus.Hidden
+
+    override fun showMenu(
+        rect: Rect,
+        onCopyRequested: (() -> Unit)?,
+        onPasteRequested: (() -> Unit)?,
+        onCutRequested: (() -> Unit)?,
+        onSelectAllRequested: (() -> Unit)?
+    ) = Unit
+
+    override fun hide() = Unit
 }
 
 private fun mediaOnlyLabel(message: ChatMessage): String {

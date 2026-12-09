@@ -259,6 +259,13 @@ class TelegramSession(
     internal val _memberCounts = MutableStateFlow<Map<String, Int>>(emptyMap())
     internal val _requestedMemberCounts = MutableStateFlow<Set<String>>(emptySet())
     internal val _chatRoles = MutableStateFlow<Map<String, ChatRoleState>>(emptyMap())
+
+    /**
+     * Replies to this account's messages per chat. Telegram has no reply
+     * counter, so the count is derived from live updates and lives only in
+     * this run; it drops back to zero when the chat has no unread messages.
+     */
+    internal val unreadReplyCounts = mutableMapOf<Long, Int>()
     internal val _requestedChatRoles = MutableStateFlow<Set<String>>(emptySet())
     internal val _verifiedSupergroups = MutableStateFlow<Set<Long>>(emptySet())
     internal val _requestedVerifiedSupergroups = MutableStateFlow<Set<Long>>(emptySet())
@@ -1064,6 +1071,14 @@ class TelegramSession(
     override suspend fun translateText(text: String, languageCode: String?): Result<String> = translateTextImpl(text, languageCode)
     override val supportsMessageSearchPaging: Boolean get() = true
     override suspend fun loadMessage(providerDialogId: String, messageId: Long): Result<ChatMessage?> = loadMessageImpl(providerDialogId, messageId)
+    override val supportsChoosingStickerActivity: Boolean get() = true
+    override val supportsMediaSpoilers: Boolean get() = true
+
+    override suspend fun sendChatActivity(
+        providerDialogId: String,
+        activity: com.mrboomdev.scrollix.data.model.ChatActivity
+    ): Result<Unit> = sendChatActivityImpl(providerDialogId, activity)
+
     override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) = markMessagesReadImpl(providerDialogId, messageIds)
     override suspend fun markDialogRead(providerDialogId: String): Result<Unit> = markDialogReadImpl(providerDialogId)
     override val supportsMarkDialogRead: Boolean get() = true

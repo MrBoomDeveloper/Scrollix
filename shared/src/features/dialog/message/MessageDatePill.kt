@@ -69,18 +69,24 @@ fun StickyMessageDatePill(date: LocalDate, modifier: Modifier = Modifier) {
     }
 }
 
+/**
+ * The pill's text. A date outside the current year always carries the year:
+ * "December 9" alone cannot be told apart from a date a year ago.
+ */
+internal fun messageDateLabel(date: LocalDate, today: LocalDate): String {
+    return when {
+        date == today -> "Today"
+        date == today.minus(1, DateTimeUnit.DAY) -> "Yesterday"
+        date.year == today.year -> "${monthNames[date.month.ordinal]} ${date.day}"
+        else -> "${monthNames[date.month.ordinal]} ${date.day}, ${date.year}"
+    }
+}
+
 @Composable
 private fun MessageDateLabel(date: LocalDate) {
     val today = remember(date) { messageDate(currentTimeMillis()) }
 
-    val label = remember(date, today) {
-        when {
-            date == today -> "Today"
-            date == today.minus(1, DateTimeUnit.DAY) -> "Yesterday"
-            date.year == today.year -> "${monthNames[date.month.ordinal]} ${date.day}"
-            else -> "${monthNames[date.month.ordinal]} ${date.day}, ${date.year}"
-        }
-    }
+    val label = remember(date, today) { messageDateLabel(date, today) }
 
     Text(
         modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp),

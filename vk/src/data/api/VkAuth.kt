@@ -27,6 +27,10 @@ internal const val VkAndroidClientSecret = "lhFh0bFDK8J1Xf0A0H8S"
 
 /** Implicit-flow page used by the embedded browser. */
 internal const val VkOAuthRedirectUri = "https://oauth.vk.com/blank.html"
+
+/** VK ID finishes some flows on the country domain instead. */
+internal const val VkOAuthRedirectUriRu = "https://oauth.vk.ru/blank.html"
+
 internal const val VkOAuthUrl =
     "https://oauth.vk.com/authorize?client_id=$VkAndroidClientId" +
         "&display=mobile&redirect_uri=https%3A%2F%2Foauth.vk.com%2Fblank.html" +

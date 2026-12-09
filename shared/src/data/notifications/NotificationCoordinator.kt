@@ -28,6 +28,14 @@ import com.mrboomdev.scrollix.showDesktopNotification
 object NotificationCoordinator {
     private var job: Job? = null
     private val seenUnread = mutableMapOf<String, Int>()
+
+    /**
+     * A reaction does not increase the unread message count, so its counter
+     * and the reply badge are watched separately; otherwise a reaction to an
+     * already-read message never raised a notification at all.
+     */
+    private val seenReactions = mutableMapOf<String, Int>()
+    private val seenReplies = mutableMapOf<String, Int>()
     private val settingsCache = mutableMapOf<String, CachedNotificationSettings>()
 
     fun start(scope: CoroutineScope) {
@@ -71,6 +79,12 @@ object NotificationCoordinator {
             seenUnread.keys.removeAll { key ->
                 key.substringBefore(':') !in liveAccounts
             }
+            seenReactions.keys.removeAll { key ->
+                key.substringBefore(':') !in liveAccounts
+            }
+            seenReplies.keys.removeAll { key ->
+                key.substringBefore(':') !in liveAccounts
+            }
             settingsCache.keys.removeAll { accountId -> accountId !in liveAccounts }
         }
 
@@ -97,11 +111,19 @@ object NotificationCoordinator {
         val key = "${entry.account.id}:${dialog.providerDialogId}"
         val unread = dialog.unreadCount
         val previous = seenUnread.put(key, unread)
+        val previousReactions = seenReactions.put(key, dialog.unreadReactionCount)
+        val previousReplies = seenReplies.put(key, dialog.unreadReplyCount)
 
         // Only a real increase can notify. Checking this first keeps the
         // provider's mute lookup off the hot path of every dialog-list
         // re-emission.
-        if (previous == null || unread <= previous) return
+        val unreadGrew = previous != null && unread > previous
+        val reactionGrew = previousReactions != null &&
+            dialog.unreadReactionCount > previousReactions
+        val replyGrew = previousReplies != null &&
+            dialog.unreadReplyCount > previousReplies
+
+        if (!unreadGrew && !reactionGrew && !replyGrew) return
         if (dialog.isSavedMessages) return
 
         val visible = VisibleChatTracker.isChatVisible(
@@ -126,7 +148,10 @@ object NotificationCoordinator {
             dialog.providerDialogId
         )
 
-        if (!shouldShowMessageNotification(
+        // The pure check is about a new unread message. A reaction or a reply
+        // to an already-read message changes no unread count, and the mute and
+        // visibility rules were applied above, so it passes on its own.
+        if (unreadGrew && !shouldShowMessageNotification(
                 previousUnread = previous,
                 unread = unread,
                 isSavedMessages = dialog.isSavedMessages,
@@ -163,7 +188,11 @@ object NotificationCoordinator {
 
         showDesktopNotification(
             title = latest.title,
-            body = latest.preview.ifBlank { "New message" },
+            body = when {
+                unreadGrew -> latest.preview.ifBlank { "New message" }
+                reactionGrew -> "Reacted to your message"
+                else -> "Replied to your message"
+            },
             accountId = entry.account.id,
             providerDialogId = dialog.providerDialogId,
             kind = latest.kind,
@@ -190,12 +219,16 @@ object NotificationCoordinator {
         job?.cancel()
         job = null
         seenUnread.clear()
+        seenReactions.clear()
+        seenReplies.clear()
         settingsCache.clear()
     }
 
     /** Forgets an account that was removed while the coordinator was running. */
     fun forgetAccount(accountId: String) {
         seenUnread.keys.removeAll { key -> key.substringBefore(':') == accountId }
+        seenReactions.keys.removeAll { key -> key.substringBefore(':') == accountId }
+        seenReplies.keys.removeAll { key -> key.substringBefore(':') == accountId }
         settingsCache.remove(accountId)
     }
 

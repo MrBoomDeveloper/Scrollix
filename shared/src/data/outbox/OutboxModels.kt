@@ -28,7 +28,9 @@ enum class OutboxEntryKind {
 @Serializable
 data class OutboxAttachment(
     val path: String,
-    val asPhoto: Boolean
+    val asPhoto: Boolean,
+    /** Captured at review time, so a retry keeps the spoiler. */
+    val isSpoiler: Boolean = false
 )
 
 /**

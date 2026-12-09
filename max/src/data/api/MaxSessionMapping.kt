@@ -52,6 +52,15 @@ internal fun MaxSession.parseChat(objectValue: JsonObject): MaxChat {
     val lastMessageObject = objectValue.obj("lastMessage")
     val options = objectValue.obj("options")
 
+    // Some responses carry the chat settings inside the chat itself; LOGIN
+    // and GET_CHATS also ship them as a separate `settings.chats` map, which
+    // indexChatSettings reads.
+    objectValue.long("dontDisturbUntil")?.let { until ->
+        if (id != 0L) {
+            if (until != 0L) mutedChats += id else mutedChats -= id
+        }
+    }
+
     return MaxChat(
         id = id,
         type = type,
@@ -90,6 +99,18 @@ internal fun MaxSession.refreshOwnProfileAvatar() {
     val current = _profile.value ?: return
 
     _profile.value = current.copy(avatar = avatarFor(me.name, me.pictureUrl))
+}
+
+/** Reads the `settings.chats` map of LOGIN and GET_CHATS. */
+internal fun MaxSession.indexChatSettings(settings: JsonObject?) {
+    val chats = settings?.obj("chats") ?: return
+
+    chats.keys.forEach { key ->
+        val chatId = key.toLongOrNull() ?: return@forEach
+        val until = chats.obj(key)?.long("dontDisturbUntil") ?: return@forEach
+
+        if (until != 0L) mutedChats += chatId else mutedChats -= chatId
+    }
 }
 
 internal fun MaxSession.emitDialogs() {
@@ -186,6 +207,7 @@ internal fun MaxSession.toDialog(chat: MaxChat, typingText: String?): Dialog {
         lastMessageIsRead = true,
         timestamp = lastMessage?.time ?: chat.lastEventTime,
         unreadCount = chat.unread,
+        unreadReplyCount = unreadReplyCounts[chat.id]?.takeIf { chat.unread > 0 } ?: 0,
         memberCount = chat.participantsCount,
         pinnedMessageId = chat.pinnedMessageId,
         // MAX does not expose posting rights for channels; the composer
@@ -260,14 +282,21 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
     // protocol uses `FORWARD`/`REPLY`. Comparing exactly made every forward
     // from a bot-style response lose its header and look like a plain message.
     val link = rawLink?.takeIf { value -> value.string("type").equals("FORWARD", true) }
+    val forwardedMessage = link?.obj("message")
+    // A channel forward carries the chat name; a user-to-user forward only
+    // names the original sender by id, which is looked up in the session's
+    // user map. Without a name the bubble drew no forward header at all.
+    val forwardedSenderId = forwardedMessage?.long("sender")
     val forwards = link?.string("chatName")
-        ?: link?.obj("message")?.obj("sender")?.let { sender ->
+        ?: forwardedSenderId?.let { id -> users[id]?.name }
+        ?: forwardedMessage?.obj("sender")?.let { sender ->
             sender.string("name")
                 ?: listOfNotNull(sender.string("firstName"), sender.string("lastName"))
                     .joinToString(" ")
                     .takeIf { it.isNotBlank() }
         }
         ?: link?.obj("sender")?.string("name")
+        ?: link?.let { "MAX user" }
     val forwardedAvatarUrl = link?.string("chatIconUrl")
         ?.takeIf { it.startsWith("http") }
         ?: link?.string("iconUrl")?.takeIf { it.startsWith("http") }
@@ -281,10 +310,23 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
             ?: value.long("mid")
             ?: value.obj("message")?.long("id")
             ?: return@let null
+        val replyMessage = value.obj("message")
+        val replyAttaches = replyMessage?.array("attaches").objects().map(::parseAttach)
 
         MessageReply(
             messageId = replyId,
-            text = value.obj("message")?.string("text").orEmpty()
+            senderName = replyMessage?.long("sender")?.let { id -> users[id]?.name },
+            // Keeping the author lets the session spot a reply to its own
+            // message without loading the quoted one.
+            senderId = replyMessage?.long("sender"),
+            text = replyMessage?.string("text").orEmpty().ifBlank {
+                replyAttaches.firstOrNull()?.previewLabel.orEmpty()
+            },
+            // The quote shows the media of the message it points at instead
+            // of a blank line, exactly like Telegram's reply preview.
+            media = replyAttaches.firstOrNull()?.let { attach ->
+                toMedia(attach, chatId, replyId)
+            }
         )
     }
 
@@ -298,7 +340,12 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
         rawText
     }
 
-    val attaches = objectValue.array("attaches").objects().map(::parseAttach)
+    // A forwarded message keeps its content inside `link.message`: reading
+    // only the top-level array drew every forwarded photo, album and video as
+    // an empty bubble.
+    val attaches = objectValue.array("attaches").objects().ifEmpty {
+        forwardedMessage?.array("attaches").objects()
+    }.map(::parseAttach)
 
     return MaxMessage(
         id = objectValue.long("id") ?: 0,
@@ -320,10 +367,25 @@ internal fun MaxSession.parseMessage(chatId: Long, objectValue: JsonObject): Max
 
 internal fun MaxSession.parseAttach(objectValue: JsonObject): MaxAttach {
     val type = objectValue.string("_type") ?: objectValue.string("type") ?: "UNKNOWN"
-    val url = listOf("url", "fileUrl", "photoUrl", "baseUrl", "thumbnailUrl", "previewData")
+    val nestedPhoto = objectValue.obj("photo")
+    val nestedSticker = objectValue.obj("sticker")
+    val nestedVideo = objectValue.obj("video")
+    // A GIF/file attach keeps its poster and dimensions inside `preview`, not
+    // on the attach itself.
+    val nestedPreview = objectValue.obj("preview")
+    // An album keeps its photos in the same `attaches` shape as a single
+    // photo, but some deployments wrap the address into `photo`/`image`
+    // instead of the attach itself. Reading only the top-level key left those
+    // items without a file id, and the whole album drew as an empty bubble.
+    val url = listOf("url", "fileUrl", "photoUrl", "baseUrl", "thumbnailUrl", "previewUrl")
         .firstNotNullOfOrNull { key ->
             objectValue.string(key)?.takeIf { it.startsWith("http") }
         }
+        ?: nestedPhoto?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("image")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("preview")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: nestedSticker?.string("url")?.takeIf { it.startsWith("http") }
+        ?: nestedVideo?.string("url")?.takeIf { it.startsWith("http") }
 
     val latitude = objectValue.double("latitude")
         ?: objectValue.obj("location")?.double("latitude")
@@ -332,16 +394,19 @@ internal fun MaxSession.parseAttach(objectValue: JsonObject): MaxAttach {
     val livePeriod = objectValue.long("livePeriod")
         ?: objectValue.obj("location")?.long("livePeriod")
         ?: 0
-    val photo = objectValue.obj("photo")
-    val sticker = objectValue.obj("sticker")
-    val video = objectValue.obj("video")
+    val photo = nestedPhoto
+    val sticker = nestedSticker
+    val video = nestedVideo
     // Video and GIF attachments in history only carry a server id and a
     // token. Their bytes are resolved lazily through GET_VIDEO_URL; the
     // static thumbnail is the only immediately downloadable URL.
     val thumbnailUrl = objectValue.string("thumbnail")
         ?.takeIf { it.startsWith("http") }
         ?: objectValue.obj("thumbnail")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: photo?.string("thumbnail")?.takeIf { it.startsWith("http") }
+        ?: photo?.obj("thumbnail")?.string("url")?.takeIf { it.startsWith("http") }
         ?: video?.string("thumbnail")?.takeIf { it.startsWith("http") }
+        ?: nestedPreview?.string("thumbnail")?.takeIf { it.startsWith("http") }
 
     return MaxAttach(
         type = type,
@@ -354,17 +419,19 @@ internal fun MaxSession.parseAttach(objectValue: JsonObject): MaxAttach {
         mimeType = objectValue.string("mimeType") ?: objectValue.string("mime"),
         size = objectValue.long("size") ?: objectValue.long("fileSize") ?: 0,
         width = objectValue.int("width") ?: photo?.int("width")
-            ?: video?.int("width") ?: 0,
+            ?: video?.int("width") ?: nestedPreview?.int("width") ?: 0,
         height = objectValue.int("height") ?: photo?.int("height")
-            ?: video?.int("height") ?: 0,
+            ?: video?.int("height") ?: nestedPreview?.int("height") ?: 0,
         thumbnailUrl = thumbnailUrl,
         videoId = objectValue.long("videoId")
             ?: objectValue.long("video_id")
             ?: video?.long("videoId")
             ?: objectValue.long("gifId"),
         videoToken = objectValue.string("token") ?: video?.string("token"),
-        previewBytes = objectValue.string("previewData")?.let(::decodeDataUri),
-        durationSeconds = ((objectValue.long("duration") ?: 0) / 1000).toInt(),
+        previewBytes = (objectValue.string("previewData") ?: nestedPreview?.string("previewData"))
+            ?.let(::decodePreviewBytes),
+        durationSeconds = ((objectValue.long("duration")
+            ?: nestedPreview?.long("duration") ?: 0) / 1000).toInt(),
         // MAX models an animated image as a photo with the `isGif` flag,
         // but some clients only send the file as `FILE`/`PHOTO` with a
         // GIF mime type or `.gif` name. Both shapes must stay animated.
@@ -380,10 +447,16 @@ internal fun MaxSession.parseAttach(objectValue: JsonObject): MaxAttach {
         stickerId = objectValue.long("stickerId") ?: sticker?.long("id"),
         setId = objectValue.long("setId") ?: sticker?.long("setId"),
         // MAX ships most stickers as Lottie animations; the static `url`
-        // only carries the first frame.
+        // only carries the first frame. Deployments disagree on where the
+        // document lives, so every known nesting is read.
         lottieUrl = objectValue.string("lottiePlayUrl")
             ?: objectValue.string("lottieUrl")
-            ?: sticker?.string("lottieUrl"),
+            ?: objectValue.obj("lottie")?.string("url")
+            ?: objectValue.obj("animation")?.string("url")
+            ?: sticker?.string("lottiePlayUrl")
+            ?: sticker?.string("lottieUrl")
+            ?: sticker?.obj("lottie")?.string("url")
+            ?: sticker?.string("animationUrl"),
         latitude = latitude,
         longitude = longitude,
         // MAX sends the live period in milliseconds; small values are
@@ -532,6 +605,23 @@ internal fun MaxSession.toMedia(
         )
     }
 
+    // MAX wraps a GIF in a FILE attach: no URL, only its file id and the id of
+    // the message. Without this ref the animation had nothing to load and the
+    // bubble stayed empty.
+    if (fileId == null && attach.videoId == null && attach.remoteId != null &&
+        (kind == MessageMediaKind.File || kind == MessageMediaKind.Animation)
+    ) {
+        attach.remoteId.toLongOrNull()?.let { rawId ->
+            val key = "max-file:$chatId:$messageId:$rawId"
+            fileId = mediaIdForUrl(key)
+            fileRefsById[fileId] = MaxFileRef(
+                chatId = chatId,
+                messageId = messageId,
+                fileId = rawId
+            )
+        }
+    }
+
     // The preview is the static thumbnail when MAX provided one; the
     // animated attachment itself is not a preview image.
     val previewUrl = attach.thumbnailUrl
@@ -543,7 +633,11 @@ internal fun MaxSession.toMedia(
         attach.mimeType == "application/x-tgsticker" || url?.endsWith(".tgs") == true ->
             MessageStickerFormat.Tgs
 
-        attach.mimeType == "video/webm" || url?.endsWith(".webm") == true ->
+        // A MAX video sticker is a WebM clip, and some deployments serve it
+        // as MP4 behind the same ".webm" pipeline. Both are decoded as
+        // animated stickers instead of a still picture.
+        attach.mimeType == "video/webm" || url?.endsWith(".webm") == true ||
+            attach.mimeType == "video/mp4" && kind == MessageMediaKind.Sticker ->
             MessageStickerFormat.Webm
 
         else -> MessageStickerFormat.Webp
@@ -558,6 +652,10 @@ internal fun MaxSession.toMedia(
         stickerFileId = fileId.takeIf { kind == MessageMediaKind.Sticker },
         stickerUniqueId = url.takeIf { kind == MessageMediaKind.Sticker },
         stickerFormat = stickerFormat,
+        // Keeping the pack and sticker ids is what lets a sticker received in
+        // a chat be sent again as a native MAX sticker instead of an upload.
+        stickerSetId = attach.setId.takeIf { kind == MessageMediaKind.Sticker },
+        stickerId = attach.stickerId.takeIf { kind == MessageMediaKind.Sticker },
         lottieUrl = attach.lottieUrl,
         fileName = attach.fileName,
         mimeType = attach.mimeType,
@@ -619,6 +717,28 @@ internal fun MaxSession.mediaCachePath(url: String): String {
  * MAX sends a small inline poster as a base64 data URI. Decoding it here
  * gives photos and GIFs something to show before the real bytes arrive.
  */
+/**
+ * Inline posters arrive either as a base64 data URI or as a bare hex dump
+ * (MAX's own field is hex). Both become the same minithumbnail.
+ */
+internal fun MaxSession.decodePreviewBytes(value: String): ByteArray? {
+    decodeDataUri(value)?.let { return it }
+
+    val clean = value.takeIf { text ->
+        text.length >= 8 &&
+            text.length % 2 == 0 &&
+            text.all { character ->
+                character.isDigit() || character in 'a'..'f' || character in 'A'..'F'
+            }
+    } ?: return null
+
+    return runCatching {
+        ByteArray(clean.length / 2) { index ->
+            clean.substring(index * 2, index * 2 + 2).toInt(16).toByte()
+        }
+    }.getOrNull()?.takeIf { bytes -> bytes.isNotEmpty() }
+}
+
 internal fun MaxSession.decodeDataUri(value: String): ByteArray? {
     val comma = value.indexOf(',')
     if (!value.startsWith("data:") || comma < 0) return null
@@ -655,7 +775,12 @@ internal suspend fun MaxSession.loadUserProfileImpl(providerDialogId: String, us
                 kind = DialogKind.Direct,
                 // MAX service accounts are the app's own notices and cannot
                 // be blocked from a third-party client.
-                canBlock = resolvedUserId != meId && user?.isServiceAccount != true
+                canBlock = resolvedUserId != meId && user?.isServiceAccount != true,
+                isBlocked = resolvedUserId in blockedUserIds,
+                // MAX keeps an address book, so a person can be added,
+                // renamed and removed from their profile.
+                isContact = resolvedUserId in contactIds,
+                canManageContacts = resolvedUserId != meId && user?.isServiceAccount != true
             )
         )
     }
@@ -707,16 +832,27 @@ internal suspend fun MaxSession.loadSharedMediaImpl(providerDialogId: String, ki
         SharedMediaKind.File -> "FILE"
     }
 
+    // CHAT_MEDIA expects an anchor to walk backwards from. The profile asks
+    // for the first page with 0, so use the dialog's newest message instead;
+    // an absent anchor makes the server return an empty page.
+    val anchor = fromMessageId.takeIf { it != 0L }
+        ?: chats[chatId]?.lastMessage?.id?.takeIf { it != 0L }
+
     return try {
-        val response = active.request(
-            opcode = 51,
-            payload = buildJsonObject {
-                put("chatId", chatId)
-                put("messageId", fromMessageId.takeIf { it != 0L })
-                put("attachTypes", buildJsonArray { add(JsonPrimitive(attachType)) })
-                put("backward", limit.coerceIn(1, 100))
-            }
-        )
+        val payload = buildJsonObject {
+            put("chatId", chatId)
+            // `attachTypes` is the real filter (`PHOTO`, `VIDEO`, …). The
+            // simplified `type`/`count` shape returns no photos for this
+            // endpoint. `messageId` is omitted, not null, when the dialog
+            // has no known newest message: a null anchor makes MAX answer
+            // "validation error".
+            anchor?.let { put("messageId", it) }
+            put("attachTypes", buildJsonArray { add(JsonPrimitive(attachType)) })
+            put("forward", 0)
+            put("backward", limit.coerceIn(1, 100))
+        }
+
+        val response = active.request(opcode = 51, payload = payload)
 
         val messages = response?.array("messages").objects()
             .map { parseMessage(chatId, it) }

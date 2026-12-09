@@ -59,7 +59,15 @@ private fun mergeAlbum(messages: List<ChatMessage>): ChatMessage {
     val base = messages.first()
     val caption = messages.firstOrNull { message -> message.text.isNotBlank() } ?: base
     val latest = messages.last()
-    val media = messages.flatMap { message -> message.allMedia }
+    // A provider may repeat an attachment on several members of one album
+    // (MAX repeats the first photo in the album header). The grid must show
+    // the photo once, not as a duplicate tile.
+    val media = messages
+        .flatMap { message -> message.allMedia }
+        .distinctBy { item ->
+            item.fileUniqueId ?: item.fileId ?: item.previewUniqueId
+                ?: item.previewFileId
+        }
 
     return base.copy(
         messageId = base.messageId,

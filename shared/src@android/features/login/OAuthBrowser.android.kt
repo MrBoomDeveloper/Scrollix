@@ -25,6 +25,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 actual fun OAuthBrowser(
     url: String,
     redirectUri: String,
+    redirectUriAlternatives: List<String>,
     onRedirect: (String) -> Unit,
     onError: (String) -> Unit,
     onCookies: (Map<String, String>) -> Unit,
@@ -33,9 +34,12 @@ actual fun OAuthBrowser(
     val latestOnRedirect by rememberUpdatedState(onRedirect)
     val latestOnError by rememberUpdatedState(onError)
     val latestOnCookies by rememberUpdatedState(onCookies)
-    val delivered = remember(url, redirectUri) { AtomicBoolean(false) }
+    val redirectPrefixes = remember(redirectUri, redirectUriAlternatives) {
+        (listOf(redirectUri) + redirectUriAlternatives).filter { prefix -> prefix.isNotBlank() }
+    }
+    val delivered = remember(url, redirectPrefixes) { AtomicBoolean(false) }
 
-    key(url, redirectUri) {
+    key(url, redirectPrefixes) {
         AndroidView(
             modifier = modifier
                 .fillMaxWidth()
@@ -63,8 +67,7 @@ actual fun OAuthBrowser(
                     webViewClient = object : WebViewClient() {
                         private fun redirect(target: String?): Boolean {
                             if (target.isNullOrBlank()) return false
-                            if (redirectUri.isBlank()) return false
-                            if (!target.startsWith(redirectUri)) return false
+                            if (redirectPrefixes.none { prefix -> target.startsWith(prefix) }) return false
                             if (!delivered.compareAndSet(false, true)) return true
 
                             latestOnRedirect(target)

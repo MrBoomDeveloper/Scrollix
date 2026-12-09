@@ -236,6 +236,12 @@ actual fun formatTime(timestamp: Long): String {
 
     val zone = ZoneId.systemDefault()
     val dateTime = Instant.ofEpochMilli(timestamp).atZone(zone)
-    val pattern = if (dateTime.toLocalDate() == LocalDate.now(zone)) "HH:mm" else "MMM d"
+    // A chat whose last message is older than this year must say which year:
+    // "Dec 9" alone reads as this week, not as last winter.
+    val pattern = when {
+        dateTime.toLocalDate() == LocalDate.now(zone) -> "HH:mm"
+        dateTime.year == LocalDate.now(zone).year -> "MMM d"
+        else -> "MMM d, yyyy"
+    }
     return DateTimeFormatter.ofPattern(pattern, Locale.getDefault()).format(dateTime)
 }

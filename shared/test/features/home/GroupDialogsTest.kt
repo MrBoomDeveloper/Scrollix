@@ -46,6 +46,58 @@ class GroupDialogsTest {
     }
 
     @Test
+    fun `the same phone number merges a person from two messengers`() {
+        val telegram = entry(
+            accountId = "tg1",
+            dialogId = "1",
+            title = "Denis",
+            timestamp = 10,
+            phone = "+7 (999) 123-45-67"
+        )
+        val max = entry(
+            accountId = "max",
+            dialogId = "2",
+            title = "Denis",
+            timestamp = 20,
+            phone = "79991234567"
+        )
+
+        val merged = groupDialogs(
+            entries = listOf(telegram, max),
+            mergeDuplicates = true,
+            customGroups = emptyList(),
+            separated = emptySet()
+        )
+
+        assertEquals(1, merged.size)
+        assertEquals(2, merged.single().size)
+
+        val unmerged = groupDialogs(
+            entries = listOf(telegram, max),
+            mergeDuplicates = false,
+            customGroups = emptyList(),
+            separated = emptySet()
+        )
+
+        assertEquals(2, unmerged.size)
+    }
+
+    @Test
+    fun `a shared service code does not merge unrelated chats`() {
+        val first = entry("tg1", "1", "Chat", timestamp = 10, phone = "+1 800")
+        val second = entry("max", "2", "Other chat", timestamp = 20, phone = "+1 800")
+
+        val rows = groupDialogs(
+            entries = listOf(first, second),
+            mergeDuplicates = true,
+            customGroups = emptyList(),
+            separated = emptySet()
+        )
+
+        assertEquals(2, rows.size)
+    }
+
+    @Test
     fun `stale group members do not hide the live copies`() {
         val first = entry("tg1", "1", "Chat", timestamp = 10)
         val second = entry("tg2", "2", "Chat", timestamp = 20)
@@ -80,7 +132,8 @@ class GroupDialogsTest {
         dialogId: String,
         title: String,
         saved: Boolean = false,
-        timestamp: Long
+        timestamp: Long,
+        phone: String? = null
     ) = AccountDialogEntry(
         account = AccountRecord(
             id = accountId,
@@ -100,6 +153,7 @@ class GroupDialogsTest {
             kind = DialogKind.Direct,
             title = title,
             preview = "",
+            phoneNumber = phone,
             timestamp = timestamp,
             isSavedMessages = saved
         )

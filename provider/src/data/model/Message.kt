@@ -203,6 +203,8 @@ enum class SharedMediaKind {
 data class MessageReply(
     val messageId: Long,
     val senderName: String? = null,
+    /** Author id of the quoted message, when the provider exposes it. */
+    val senderId: Long? = null,
     val text: String = "",
     val media: MessageMedia? = null
 )
@@ -318,7 +320,9 @@ data class WebAppLaunch(
 data class OutgoingAttachment(
     val path: String,
     /** True for image picker selections, false for document picker selections. */
-    val asPhoto: Boolean
+    val asPhoto: Boolean,
+    /** Hides the picture behind a spoiler until the reader taps it. */
+    val isSpoiler: Boolean = false
 )
 
 /** One task of a checklist message. */

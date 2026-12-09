@@ -181,8 +181,6 @@ internal class DialogScreenViewModel(
     var recordingWaveform by mutableStateOf<List<Float>>(emptyList())
     var recordedMedia by mutableStateOf<RecordedMedia?>(null)
     var threadRoot by mutableStateOf<ChatMessage?>(null)
-    /** Message whose text is open in the selectable-text dialog. */
-    var selectTextMessage by mutableStateOf<ChatMessage?>(null)
     /** Message whose metadata sheet is open. */
     var detailsMessage by mutableStateOf<ChatMessage?>(null)
     /** Message whose bot invoice is being paid. */

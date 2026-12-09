@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.Avatar
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.AvatarImage
@@ -56,6 +57,8 @@ internal fun MergedDialogItem(
     }
     val dialog = latest.dialog
     val session = remember(dialog.accountId) { ApiManager.session(dialog.accountId) }
+    val settings by AppSettingsStore.state.collectAsState()
+    val avatarSize = if (settings.largeChatRows) 54.dp else 48.dp
     // Not keyed on the entries: that list changes on every new message, and
     // keying on it folded a row the user had just opened.
     var expanded by rememberSaveable { mutableStateOf(false) }
@@ -102,10 +105,10 @@ internal fun MergedDialogItem(
                 ) {
 					Box {
 						if (dialog.isSavedMessages) {
-							SavedMessagesAvatar(size = 48.dp)
+							SavedMessagesAvatar(size = avatarSize)
 						} else {
 							AvatarImage(
-								modifier = Modifier.size(48.dp),
+								modifier = Modifier.size(avatarSize),
 								avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
 							)
 						}
@@ -174,7 +177,8 @@ internal fun MergedDialogItem(
                         DialogPreviewText(
                             modifier = Modifier.weight(1f),
                             dialog = dialog,
-                            session = session
+                            session = session,
+                            maxLines = if (settings.largeChatRows) 2 else 1
                         )
                     }
                 }
@@ -238,18 +242,21 @@ internal fun MergedDialogItem(
                     }
                 )
 
-                DropdownMenuItem(
-                    leadingIcon = {
-                        Icon(imageVector = view_list_icon, contentDescription = null)
-                    },
-                    text = {
-                        Text(text = "Reorder pinned")
-                    },
-                    onClick = {
-                        menuExpanded = false
-                        onReorderPinned()
-                    }
-                )
+                // Only a pinned merge can start a pinned-order edit.
+                if(isPinned) {
+                    DropdownMenuItem(
+                        leadingIcon = {
+                            Icon(imageVector = view_list_icon, contentDescription = null)
+                        },
+                        text = {
+                            Text(text = "Reorder pinned")
+                        },
+                        onClick = {
+                            menuExpanded = false
+                            onReorderPinned()
+                        }
+                    )
+                }
             }
             }
 

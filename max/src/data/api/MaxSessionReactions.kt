@@ -1,11 +1,17 @@
 package com.mrboomdev.scrollix.data.api
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonArray
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
+import com.mrboomdev.scrollix.data.max.network.array
+import com.mrboomdev.scrollix.data.max.network.asLongOrNull
 import com.mrboomdev.scrollix.data.max.network.maxInvalidChatId
 import com.mrboomdev.scrollix.data.max.network.maxNotConnected
 import com.mrboomdev.scrollix.data.max.network.obj
+import com.mrboomdev.scrollix.data.max.network.objects
+import com.mrboomdev.scrollix.data.max.network.string
 import com.mrboomdev.scrollix.data.model.asSessionException
 import com.mrboomdev.scrollix.data.model.MessageReactionOption
 
@@ -75,11 +81,75 @@ internal suspend fun MaxSession.removeMessageReactionImpl(providerDialogId: Stri
     }
 }
 
-internal suspend fun MaxSession.loadAvailableReactionsImpl(providerDialogId: String, messageId: Long): Result<List<MessageReactionOption>> {
-    val reactions = listOf("👍", "❤️", "🔥", "😂", "😮", "😢", "👏", "💯")
-        .map { emoji -> MessageReactionOption(emoji) }
+/**
+ * MAX keeps the reaction palette on the server: ASSETS_UPDATE (27) with
+ * `type = REACTION` returns the reaction animoji ids, and
+ * ASSETS_GET_BY_IDS (28) turns those ids into `{id, emoji, …}` objects.
+ * The old hardcoded eight were only a subset of that palette.
+ */
+internal suspend fun MaxSession.loadAvailableReactionsImpl(
+    providerDialogId: String,
+    messageId: Long
+): Result<List<MessageReactionOption>> {
+    val fallback = listOf(
+        "👍", "❤️", "🔥", "😂", "😮", "😢", "👏", "💯",
+        "🤔", "😍", "🙏", "🎉", "🤯", "🥰", "😅", "😊"
+    )
 
-    return Result.success(reactions)
+    cachedReactionEmojis?.let { emojis ->
+        return Result.success(emojis.map(::MessageReactionOption))
+    }
+
+    val active = rpc ?: return Result.success(fallback.map(::MessageReactionOption))
+
+    return try {
+        val preset = active.request(
+            opcode = 27,
+            payload = buildJsonObject {
+                put("type", "REACTION")
+                put("sync", 0)
+            }
+        )
+
+        val ids = LinkedHashSet<Long>()
+        preset?.array("sections")?.objects()?.forEach { section ->
+            section.array("reactions")?.forEach { id ->
+                id.asLongOrNull()?.let(ids::add)
+            }
+        }
+
+        // Some deployments only publish the ids through `animojiUpdates`.
+        if (ids.isEmpty()) {
+            preset?.obj("animojiUpdates")?.keys?.forEach { key ->
+                key.toLongOrNull()?.let(ids::add)
+            }
+        }
+
+        val loaded = if (ids.isEmpty()) {
+            emptyList()
+        } else {
+            val response = active.request(
+                opcode = 28,
+                payload = buildJsonObject {
+                    put("type", "ANIMOJI")
+                    put("ids", buildJsonArray { ids.forEach { add(JsonPrimitive(it)) } })
+                }
+            )
+
+            response?.array("animoji")?.objects()
+                ?.mapNotNull { animoji -> animoji.string("emoji") }
+                .orEmpty()
+        }
+
+        val emojis = loaded.distinct().ifEmpty { fallback }
+        cachedReactionEmojis = emojis
+        Result.success(emojis.map(::MessageReactionOption))
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (_: Exception) {
+        // A failed palette request must not hide the picker.
+        Result.success(fallback.map(::MessageReactionOption))
+    }
 }
 
 // -------------------------------------------------------------- search --

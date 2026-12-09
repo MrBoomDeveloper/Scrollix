@@ -78,6 +78,14 @@ internal fun MaxSession.handlePush(push: MaxPush) {
 
         messageTimes[message.id] = message.time
 
+        // MAX publishes the author of the quoted message, so a reply to this
+        // account is recognisable without loading the quoted message.
+        if (message.senderId != null && message.senderId != meId &&
+            message.replyTo?.senderId == meId
+        ) {
+            unreadReplyCounts[chatId] = (unreadReplyCounts[chatId] ?: 0) + 1
+        }
+
         // A partial push (for example a payload that only carries an id)
         // must not replace a complete message. Edits carry their new text
         // or attachments, so requiring one of those keeps media intact.
@@ -187,6 +195,7 @@ internal suspend fun MaxSession.refreshDialogs() {
             )
 
             response?.array("chats")?.objects()?.forEach(::mergeChat)
+            response?.let { page -> indexChatSettings(page.obj("settings")) }
 
             val next = response?.long("marker") ?: 0L
             if (next == marker) break

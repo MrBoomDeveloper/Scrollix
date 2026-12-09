@@ -6,7 +6,10 @@ import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -15,8 +18,13 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.mrboomdev.scrollix.data.model.ChatActivity
+import com.mrboomdev.scrollix.data.model.ChatMessage
 import com.mrboomdev.scrollix.data.model.Dialog
+import com.mrboomdev.scrollix.data.model.MessageMediaKind
+import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.features.dialog.message.ReplyMediaThumbnail
 import com.mrboomdev.scrollix.data.storage.CircleVideoCamera
 import com.mrboomdev.scrollix.features.dialog.bots.applyBotCommand
 import com.mrboomdev.scrollix.features.dialog.bots.openReplyKeyboardWebApp
@@ -36,6 +44,8 @@ import com.mrboomdev.scrollix.platform.media.RecordedMedia
 import com.mrboomdev.scrollix.ui.components.AnchoredPickerPopup
 import com.mrboomdev.scrollix.ui.components.EmojiPicker
 import com.mrboomdev.scrollix.ui.components.rememberPickerHeight
+import com.mrboomdev.scrollix.ui.icons.close_icon
+import com.mrboomdev.scrollix.ui.icons.reply_icon
 import com.mrboomdev.scrollix.ui.icons.send_icon
 import com.mrboomdev.scrollix.ui.notice.NoticeCenter
 import kotlinx.coroutines.CoroutineScope
@@ -100,6 +110,27 @@ internal fun BoxScope.DialogComposer(
 
 		withFrameNanos { }
 		runCatching { inputFocusRequester.requestFocus() }
+	}
+
+	// The other side sees "typing…" while the draft grows. Providers expire
+	// the hint after a few seconds, so it is repeated no more often than the
+	// interval instead of sending a request per keystroke.
+	val typingHintSentAt = remember(providerDialogId) {
+		mutableLongStateOf(0L)
+	}
+
+	LaunchedEffect(input) {
+		if(input.isBlank()) return@LaunchedEffect
+
+		val current = session ?: return@LaunchedEffect
+		val now = currentTimeMillis()
+
+		if(now - typingHintSentAt.longValue < ChatActivityHintIntervalMillis) {
+			return@LaunchedEffect
+		}
+
+		typingHintSentAt.longValue = now
+		current.sendChatActivity(providerDialogId, ChatActivity.Typing)
 	}
 
 	pendingCircleCameraKind?.let { kind ->
@@ -200,39 +231,15 @@ internal fun BoxScope.DialogComposer(
 		}
 
 		replyingTo?.let { message ->
-			Row(
-				modifier = Modifier
-					.fillMaxWidth()
-					.padding(horizontal = 12.dp),
-				verticalAlignment = Alignment.CenterVertically
-			) {
-				Text(
-					modifier = Modifier.weight(1f),
-					text = buildString {
-						append("Replying to: ")
-						append(message.text.ifBlank { "message" }.take(40))
-
-						replyQuote?.text?.takeIf { it.isNotBlank() }?.let { quote ->
-							append(" — “")
-							append(quote.take(40))
-							append("”")
-						}
-					},
-					style = MaterialTheme.typography.labelMedium,
-					color = MaterialTheme.colorScheme.secondary,
-					maxLines = 1,
-					overflow = TextOverflow.Ellipsis
-				)
-
-				TextButton(
-					onClick = {
-						replyingTo = null
-						replyQuote = null
-					}
-				) {
-					Text("Cancel")
+			ReplyBanner(
+				message = message,
+				quote = replyQuote?.text,
+				session = session,
+				onDismiss = {
+					replyingTo = null
+					replyQuote = null
 				}
-			}
+			)
 		}
 
 		val emojiPickerContent: @Composable (Modifier) -> Unit = { pickerModifier ->
@@ -240,6 +247,16 @@ internal fun BoxScope.DialogComposer(
 				EmojiPicker(
 					modifier = pickerModifier,
 					session = session,
+					onStickerTabOpened = {
+						if(session.supportsChoosingStickerActivity) {
+							scope.launch {
+								session.sendChatActivity(
+									providerDialogId,
+									ChatActivity.ChoosingSticker
+								)
+							}
+						}
+					},
 					onEmojiSelected = { emoji ->
 						insertIntoComposer(emoji, null)
 					},
@@ -638,5 +655,112 @@ internal fun BoxScope.DialogComposer(
 					.height(rememberPickerHeight())
 			)
 		}
+	}
+}
+
+/**
+ * A typing hint is repeated no more often than this: providers drop it after
+ * about five seconds, and one request per keystroke is wasteful.
+ */
+private const val ChatActivityHintIntervalMillis = 3_000L
+
+/**
+ * The bar above the composer that says which message is being replied to.
+ * It keeps the sender's name, a preview of the quoted message (and the chosen
+ * passage, when the reply quotes one) and the replied media as a thumbnail,
+ * so the composer shows exactly what is attached to the next send.
+ */
+@Composable
+private fun ReplyBanner(
+	message: ChatMessage,
+	quote: String?,
+	session: AccountSession?,
+	onDismiss: () -> Unit
+) {
+	val media = message.allMedia.firstOrNull()
+	val sender = message.senderName?.takeIf { it.isNotBlank() }
+		?: if (message.isOutgoing) "yourself" else "message"
+	val preview = quote?.takeIf { it.isNotBlank() }
+		?: message.text.takeIf { it.isNotBlank() }
+		?: replyMediaLabel(message)
+
+	Surface(
+		modifier = Modifier
+			.fillMaxWidth()
+			.padding(horizontal = 8.dp, vertical = 4.dp),
+		shape = RoundedCornerShape(12.dp),
+		color = MaterialTheme.colorScheme.surfaceContainerHigh
+	) {
+		Row(
+			modifier = Modifier.padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+			verticalAlignment = Alignment.CenterVertically,
+			horizontalArrangement = Arrangement.spacedBy(8.dp)
+		) {
+			Icon(
+				modifier = Modifier.size(20.dp),
+				imageVector = reply_icon,
+				contentDescription = null,
+				tint = MaterialTheme.colorScheme.primary
+			)
+
+			if (media != null) {
+				Box(
+					modifier = Modifier
+						.size(36.dp)
+						.clip(RoundedCornerShape(6.dp))
+				) {
+					ReplyMediaThumbnail(media = media, session = session)
+				}
+			}
+
+			Column(modifier = Modifier.weight(1f)) {
+				Text(
+					text = "Reply to $sender",
+					style = MaterialTheme.typography.labelLarge,
+					fontWeight = FontWeight.SemiBold,
+					color = MaterialTheme.colorScheme.primary,
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis
+				)
+
+				Text(
+					text = preview.replace('\n', ' ').trim(),
+					style = MaterialTheme.typography.bodySmall,
+					color = MaterialTheme.colorScheme.secondary,
+					maxLines = 1,
+					overflow = TextOverflow.Ellipsis
+				)
+			}
+
+			IconButton(
+				modifier = Modifier.size(32.dp),
+				onClick = onDismiss
+			) {
+				Icon(
+					modifier = Modifier.size(18.dp),
+					imageVector = close_icon,
+					contentDescription = "Cancel reply",
+					tint = MaterialTheme.colorScheme.secondary
+				)
+			}
+		}
+	}
+}
+
+/** Names a media-only message the way the chat row does. */
+private fun replyMediaLabel(message: ChatMessage): String {
+	val kinds = message.allMedia.map { media -> media.kind }.distinct()
+
+	return when {
+		message.allMedia.size > 1 -> "${message.allMedia.size} attachments"
+		kinds.singleOrNull() == MessageMediaKind.Photo -> "Photo"
+		kinds.singleOrNull() == MessageMediaKind.Video -> "Video"
+		kinds.singleOrNull() == MessageMediaKind.Animation -> "GIF"
+		kinds.singleOrNull() == MessageMediaKind.VoiceNote -> "Voice message"
+		kinds.singleOrNull() == MessageMediaKind.VideoNote -> "Video message"
+		kinds.singleOrNull() == MessageMediaKind.Sticker -> "Sticker"
+		kinds.singleOrNull() == MessageMediaKind.Audio -> "Audio"
+		kinds.singleOrNull() == MessageMediaKind.File -> "File"
+		else -> "Message"
 	}
 }

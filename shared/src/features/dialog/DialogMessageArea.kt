@@ -768,12 +768,6 @@ internal fun ColumnScope.DialogMessageArea(
                                                 null
                                             },
 
-                                            onSelectText = if (message.text.isNotBlank()) {
-                                                { selectTextMessage = message }
-                                            } else {
-                                                null
-                                            },
-
                                             onShowDetails = { detailsMessage = message },
 
                                             onShowReactions = { reaction ->

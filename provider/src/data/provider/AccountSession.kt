@@ -424,6 +424,22 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray)
 
     /**
+     * Reports a transient hint to the other side of the chat: that this user
+     * is typing or is picking a sticker. Providers without the notion ignore
+     * it, and a failed hint is never surfaced because the chat still works.
+     */
+    suspend fun sendChatActivity(
+        providerDialogId: String,
+        activity: com.mrboomdev.scrollix.data.model.ChatActivity
+    ): Result<Unit> = Result.success(Unit)
+
+    /** Whether [sendChatActivity] can report [com.mrboomdev.scrollix.data.model.ChatActivity.ChoosingSticker]. */
+    open val supportsChoosingStickerActivity: Boolean get() = false
+
+    /** Whether an outgoing photo can be hidden behind a spoiler on the server. */
+    open val supportsMediaSpoilers: Boolean get() = false
+
+    /**
      * Marks every unread message of [providerDialogId] as read. Used by the
      * notification action, which has no open chat and therefore no message
      * ids to pass to [markMessagesRead].

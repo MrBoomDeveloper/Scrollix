@@ -95,6 +95,12 @@ data class Dialog(
     val unreadMentionCount: Int = 0,
     /** Provider-reported unread reactions to this account's messages. */
     val unreadReactionCount: Int = 0,
+    /**
+     * Unread replies to this account's messages. No provider exposes this as
+     * a counter, so the session derives it from live updates and keeps it in
+     * memory; an offline start simply has no reply badge.
+     */
+    @Transient val unreadReplyCount: Int = 0,
     val memberCount: Int? = null,
     /** Role of this account in a group or channel; `null` for direct chats. */
     val role: ChatRole? = null,

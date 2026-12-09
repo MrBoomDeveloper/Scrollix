@@ -39,9 +39,15 @@ internal fun StickerTab(
     showRecents: Boolean,
     onStickerSelected: (MessageMedia) -> Unit,
     otherSessions: List<AccountSession>,
-    onCrossProviderStickerSelected: ((StickerSession, MessageMedia) -> Unit)?
+    onCrossProviderStickerSelected: ((StickerSession, MessageMedia) -> Unit)?,
+    /** Reported once the tab is on screen, so the chat can show "choosing a sticker". */
+    onOpened: (() -> Unit)? = null
 ) {
     val settings by AppSettingsStore.state.collectAsState()
+
+    LaunchedEffect(session) {
+        onOpened?.invoke()
+    }
     var recents by remember(session) { mutableStateOf<List<MessageMedia>>(emptyList()) }
     var packs by remember(session) { mutableStateOf<List<StickerPack>>(emptyList()) }
     var packItems by remember(session) {

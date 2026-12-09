@@ -121,8 +121,6 @@ internal const val MaxDeviceName = "Chrome"
 internal const val MaxOsVersion = "Windows 10"
 internal const val MaxScreen = "1920x1080 1.0x"
 internal const val MaxTimezone = "Europe/Moscow"
-private const val SyntheticStickerPackId = Long.MIN_VALUE + 4096
-internal const val SyntheticStickerPackTitle = "MAX stickers"
 
 internal const val PhoneChallengeId = "phone"
 internal const val CodeChallengeId = "code"
@@ -204,6 +202,20 @@ class MaxSession(
     internal val chats = linkedMapOf<Long, MaxChat>()
     internal val users = linkedMapOf<Long, MaxUser>()
     internal val pinnedChats = mutableSetOf<Long>()
+
+    /** Chats with `dontDisturbUntil` set, updated from LOGIN/GET_CHATS. */
+    internal val mutedChats = mutableSetOf<Long>()
+
+    /**
+     * Address-book state this session changed. MAX exposes a contact's own
+     * status through CONTACT_INFO only; keeping the answer here lets the
+     * profile show it without another round-trip on every open.
+     */
+    internal val contactIds = mutableSetOf<Long>()
+    internal val blockedUserIds = mutableSetOf<Long>()
+
+    /** Reaction palette from ASSETS_UPDATE/ASSETS_GET_BY_IDS, cached per session. */
+    internal var cachedReactionEmojis: List<String>? = null
     internal val typing = MutableStateFlow<Map<Long, String>>(emptyMap())
     internal val typingJobs = mutableMapOf<Long, Job>()
     internal val messageTimes = mutableMapOf<Long, Long>()
@@ -213,6 +225,12 @@ class MaxSession(
 
     internal val avatarBytes = mutableMapOf<String, ByteArray>()
     internal val maxStickerPacks = mutableMapOf<Long, StickerSetInfo>()
+
+    /** Stickers from the account's recent list, resolved with the packs. */
+    internal var maxRecentStickers: List<MessageMedia> = emptyList()
+
+    /** Replies to this account's messages, derived from live pushes. */
+    internal val unreadReplyCounts = mutableMapOf<Long, Int>()
     internal val mediaIdsByUrl = mutableMapOf<String, Int>()
     internal val mediaUrlsById = mutableMapOf<Int, String>()
     private val mediaMemory = mutableMapOf<Int, ByteArray>()
@@ -223,6 +241,9 @@ class MaxSession(
      * the player actually needs the bytes.
      */
     internal val videoRefsById = mutableMapOf<Int, MaxVideoRef>()
+
+    /** Downloadable FILE/GIF attachments, keyed by their synthetic media id. */
+    internal val fileRefsById = mutableMapOf<Int, MaxFileRef>()
 
     internal var rpc: MaxRpc? = null
     internal val connectMutex = Mutex()
@@ -365,9 +386,18 @@ class MaxSession(
     override suspend fun loadFile(fileId: Int): Result<ByteArray> {
         mediaMemory[fileId]?.let { return Result.success(it) }
 
-        val url = mediaUrlsById[fileId]
+        // A video/GIF gets a synthetic id whose entry maps back to a
+        // `max-video:`/`max-file:` key, not a link. Only a real link may be
+        // fetched; the key is skipped so the ref is resolved below.
+        val url = mediaUrlsById[fileId]?.takeIf { mapped -> mapped.startsWith("http") }
             ?: videoRefsById[fileId]?.let { ref ->
                 resolveVideoUrl(fileId, ref)?.also { resolved ->
+                    mediaUrlsById[fileId] = resolved
+                    mediaIdsByUrl[resolved] = fileId
+                }
+            }
+            ?: fileRefsById[fileId]?.let { ref ->
+                resolveFileUrl(ref)?.also { resolved ->
                     mediaUrlsById[fileId] = resolved
                     mediaIdsByUrl[resolved] = fileId
                 }
@@ -495,6 +525,8 @@ class MaxSession(
                 }
             )
         }
+
+        unreadReplyCounts.remove(chatId)
 
         chats[chatId]?.let { chat ->
             chats[chatId] = chat.copy(unread = 0)
@@ -694,10 +726,54 @@ class MaxSession(
         return Result.success(Unit)
     }
 
+    /**
+     * CONFIG (22) carries per-chat settings; `dontDisturbUntil` is `-1` for
+     * forever, `0` for unmuted and a timestamp for a timed mute.
+     */
     override suspend fun setDialogMuted(
         providerDialogId: String,
         muted: Boolean
-    ): Result<Unit> = Result.failure(maxUnsupported("Chat notifications"))
+    ): Result<Unit> {
+        val chatId = providerDialogId.toLongOrNull()
+            ?: return Result.failure(maxInvalidChatId())
+        val active = rpc ?: return Result.failure(maxNotConnected())
+
+        return try {
+            active.request(
+                opcode = 22,
+                payload = buildJsonObject {
+                    put(
+                        "settings",
+                        buildJsonObject {
+                            put(
+                                "chats",
+                                buildJsonObject {
+                                    put(
+                                        chatId.toString(),
+                                        buildJsonObject {
+                                            put("dontDisturbUntil", if (muted) -1 else 0)
+                                        }
+                                    )
+                                }
+                            )
+                        }
+                    )
+                }
+            )
+
+            if (muted) mutedChats += chatId else mutedChats -= chatId
+            Result.success(Unit)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception.asSessionException())
+        }
+    }
+
+    override suspend fun isDialogMuted(providerDialogId: String): Boolean? {
+        val chatId = providerDialogId.toLongOrNull() ?: return null
+        return chatId in mutedChats
+    }
 
     override suspend fun setChatSubscribed(
         providerDialogId: String,
@@ -937,26 +1013,12 @@ class MaxSession(
 
 
     override suspend fun loadStickerSet(setId: Long): Result<StickerSetInfo> {
-        if (setId == SyntheticStickerPackId) {
-            return Result.success(
-                StickerSetInfo(
-                    id = SyntheticStickerPackId,
-                    title = SyntheticStickerPackTitle,
-                    name = "max",
-                    isInstalled = true,
-                    stickers = collectedStickerMedia()
-                )
-            )
-        }
-
         loadMaxStickerSets()[setId]?.let { return Result.success(it) }
 
         return Result.failure(maxFailure("Unknown MAX sticker pack", SessionErrorCode.NotFound))
     }
 
     override suspend fun setStickerSetInstalled(setId: Long, installed: Boolean): Result<Unit> {
-        if (setId == SyntheticStickerPackId) return Result.success(Unit)
-
         return try {
             // ASSETS_ADD (29) toggles a pack in the account's favourites.
             requestOnLiveConnection(
@@ -983,45 +1045,38 @@ class MaxSession(
     }
 
     /**
-     * MAX publishes its sticker catalogue through ASSETS_UPDATE (27) and
-     * ASSETS_GET (26). Packs that arrive without sticker objects are skipped,
-     * and the stickers this account has already received stay available as a
-     * synthetic pack so the cross-provider picker keeps working offline.
+     * The picker lists the packs this account keeps in its favourites; recents
+     * arrive separately through [loadRecentStickers]. Packs that came back
+     * without any sticker object are skipped instead of showing an empty
+     * section.
      */
     override suspend fun loadStickerPacks(kind: StickerPackKind): Result<List<StickerPack>> {
         if (kind != StickerPackKind.Sticker) return Result.success(emptyList())
 
-        val packs = loadMaxStickerSets().values
-            .filter { pack -> pack.stickers.isNotEmpty() }
-            .map { pack ->
-                StickerPack(
-                    id = pack.id,
-                    title = pack.title,
-                    isInstalled = pack.isInstalled,
-                    thumbnailFileId = pack.stickers.firstOrNull()?.previewFileId
-                )
-            }
-
-        if (packs.isNotEmpty()) return Result.success(packs)
-
-        val stickers = collectedStickerMedia()
-        if (stickers.isEmpty()) return Result.success(emptyList())
-
         return Result.success(
-            listOf(
-                StickerPack(
-                    id = SyntheticStickerPackId,
-                    title = SyntheticStickerPackTitle,
-                    isInstalled = true,
-                    thumbnailFileId = stickers.firstOrNull()?.previewFileId
-                )
-            )
+            loadMaxStickerSets().values
+                .filter { pack -> pack.stickers.isNotEmpty() }
+                .map { pack ->
+                    StickerPack(
+                        id = pack.id,
+                        title = pack.title,
+                        isInstalled = pack.isInstalled,
+                        thumbnailFileId = pack.stickers.firstOrNull()?.previewFileId
+                    )
+                }
         )
     }
 
 
-    override suspend fun loadRecentStickers(kind: StickerPackKind): Result<List<MessageMedia>> =
-        Result.success(emptyList())
+    override suspend fun loadRecentStickers(kind: StickerPackKind): Result<List<MessageMedia>> {
+        if (kind != StickerPackKind.Sticker) return Result.success(emptyList())
+
+        // The recent list arrives with the pack catalogue; loading it first
+        // keeps the tab from showing an empty "Recent" header.
+        if (maxStickerPacks.isEmpty()) loadMaxStickerSets()
+
+        return Result.success(maxRecentStickers)
+    }
 
     override suspend fun removeRecentSticker(sticker: MessageMedia): Result<Unit> =
         Result.success(Unit)
@@ -1116,6 +1171,11 @@ class MaxSession(
     override suspend fun forwardMessages(providerDialogId: String, messageIds: LongArray, targetDialogId: String, hideSender: Boolean, removeCaption: Boolean, targetTopicId: Long?) : Result<Unit> = forwardMessagesImpl(providerDialogId, messageIds, targetDialogId)
     override suspend fun sendPoll(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String) : Result<Unit> = sendPollImpl(providerDialogId, question, options, isAnonymous, allowsMultipleAnswers, allowsRevoting, questionCustomEmojis, optionCustomEmojis, optionMediaPaths, isQuiz, correctOptionIndex, explanation)
     override suspend fun votePoll(providerDialogId: String, messageId: Long, optionIds: List<String>) : Result<Unit> = votePollImpl(providerDialogId, messageId, optionIds)
+    override suspend fun sendChatActivity(
+        providerDialogId: String,
+        activity: com.mrboomdev.scrollix.data.model.ChatActivity
+    ): Result<Unit> = sendChatActivityImpl(providerDialogId, activity)
+
     override suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia) : Result<Unit> = sendStickerImpl(providerDialogId, sticker)
     override suspend fun sendStickerBytes(providerDialogId: String, bytes: ByteArray, format: MessageStickerFormat, width: Int, height: Int) : Result<Unit> = sendStickerBytesImpl(providerDialogId, bytes, format, width, height)
     override suspend fun sendAnimationBytes(providerDialogId: String, bytes: ByteArray, mimeType: String?, width: Int, height: Int, durationSeconds: Int) : Result<Unit> = sendAnimationBytesImpl(providerDialogId, bytes, mimeType, width, height, durationSeconds)
@@ -1125,6 +1185,10 @@ class MaxSession(
     override suspend fun addMessageReaction(providerDialogId: String, messageId: Long, emoji: String, customEmojiId: Long?) : Result<Unit> = addMessageReactionImpl(providerDialogId, messageId, emoji, customEmojiId)
     override suspend fun removeMessageReaction(providerDialogId: String, messageId: Long, emoji: String, customEmojiId: Long?) : Result<Unit> = removeMessageReactionImpl(providerDialogId, messageId, emoji, customEmojiId)
     override suspend fun loadAvailableReactions(providerDialogId: String, messageId: Long) : Result<List<MessageReactionOption>> = loadAvailableReactionsImpl(providerDialogId, messageId)
+
+    override suspend fun addContact(userId: Long, firstName: String, lastName: String) : Result<Unit> = addContactImpl(userId, firstName, lastName)
+    override suspend fun removeContact(userId: Long) : Result<Unit> = removeContactImpl(userId)
+    override suspend fun setUserBlocked(userId: Long, blocked: Boolean) : Result<Unit> = setUserBlockedImpl(userId, blocked)
 
     override suspend fun loadUserProfile(providerDialogId: String, userId: Long?) : Result<UserProfileDetails> = loadUserProfileImpl(providerDialogId, userId)
     override suspend fun loadSharedMedia(providerDialogId: String, kind: SharedMediaKind, fromMessageId: Long, limit: Int) : Result<List<ChatMessage>> = loadSharedMediaImpl(providerDialogId, kind, fromMessageId, limit)

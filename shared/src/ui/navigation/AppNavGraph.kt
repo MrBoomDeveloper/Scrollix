@@ -520,7 +520,21 @@ internal fun rememberAppEntryProvider(
                         messageId = messageId
                     )
 
+                    // The chat this profile was opened from is still below
+                    // it. Dropping the profile has to reveal that chat and
+                    // jump inside it; pushing a second copy of the same
+                    // screen looked like leaving the dialog and coming back.
                     backStack.removeLastOrNull()
+
+                    val behind = backStack.lastOrNull() as? Route.Dialog
+
+                    if (
+                        behind != null &&
+                        behind.accountId == target.accountId &&
+                        behind.providerDialogId == target.providerDialogId
+                    ) {
+                        backStack.removeLastOrNull()
+                    }
 
                     if (isTwoPane) {
                         onSelectDialog(target)

@@ -221,7 +221,8 @@ private fun DialogScreenViewModel.outgoingAttachments(): List<OutboxAttachment> 
             asPhoto = photoKeepsPhotoForm(
                 asPhoto = attachment.asPhoto,
                 compressPhotos = attachmentCompressPhotos
-            )
+            ),
+            isSpoiler = attachment.isSpoiler
         )
     }
 

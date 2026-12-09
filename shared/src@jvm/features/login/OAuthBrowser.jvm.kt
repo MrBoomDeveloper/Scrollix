@@ -30,6 +30,7 @@ import org.cef.browser.CefBrowser
 import org.cef.browser.CefFrame
 import org.cef.browser.CefRendering
 import org.cef.callback.CefCookieVisitor
+import org.cef.handler.CefDisplayHandlerAdapter
 import org.cef.handler.CefLoadHandler
 import org.cef.handler.CefLoadHandlerAdapter
 import org.cef.handler.CefRequestHandlerAdapter
@@ -45,6 +46,7 @@ import java.util.concurrent.atomic.AtomicBoolean
 actual fun OAuthBrowser(
     url: String,
     redirectUri: String,
+    redirectUriAlternatives: List<String>,
     onRedirect: (String) -> Unit,
     onError: (String) -> Unit,
     onCookies: (Map<String, String>) -> Unit,
@@ -53,6 +55,9 @@ actual fun OAuthBrowser(
     val latestOnRedirect by rememberUpdatedState(onRedirect)
     val latestOnError by rememberUpdatedState(onError)
     val latestOnCookies by rememberUpdatedState(onCookies)
+    val redirectPrefixes = remember(redirectUri, redirectUriAlternatives) {
+        (listOf(redirectUri) + redirectUriAlternatives).filter { prefix -> prefix.isNotBlank() }
+    }
     var initializing by remember(url) { mutableStateOf(!EmbeddedBrowser.isReady) }
     var initError by remember(url) { mutableStateOf<String?>(null) }
 
@@ -110,13 +115,13 @@ actual fun OAuthBrowser(
         return
     }
 
-    key(url, redirectUri) {
-        val delivered = remember(url, redirectUri) { AtomicBoolean(false) }
-        val session = remember(url, redirectUri) {
+    key(url, redirectPrefixes) {
+        val delivered = remember(url, redirectPrefixes) { AtomicBoolean(false) }
+        val session = remember(url, redirectPrefixes) {
             runCatching {
                 createOAuthBrowser(
                     url = url,
-                    redirectUri = redirectUri,
+                    redirectPrefixes = redirectPrefixes,
                     delivered = delivered,
                     onRedirect = { target -> latestOnRedirect(target) },
                     onError = { message -> latestOnError(message) },
@@ -162,13 +167,51 @@ private class OAuthBrowserSession(
 
 private fun createOAuthBrowser(
     url: String,
-    redirectUri: String,
+    redirectPrefixes: List<String>,
     delivered: AtomicBoolean,
     onRedirect: (String) -> Unit,
     onError: (String) -> Unit,
     onCookies: (Map<String, String>) -> Unit
 ): OAuthBrowserSession {
     val client = KCEF.newClientBlocking()
+
+    // Filled once the browser exists. A fragment-only callback may not reach
+    // any navigation hook with its fragment, and the page itself is the last
+    // place the full address can be read from.
+    var browserRef: KCEFBrowser? = null
+
+    /**
+     * Reports the callback once, whichever navigation carried it. A provider
+     * can finish with a fragment-only change (`blank.html#access_token=...`),
+     * which creates no new document: `onBeforeBrowse` never sees it and the
+     * browser would sit on the blank callback page forever.
+     */
+    fun redirect(target: String?): Boolean {
+        if (target.isNullOrBlank() || redirectPrefixes.isEmpty()) return false
+        if (redirectPrefixes.none { prefix -> target.startsWith(prefix) }) return false
+
+        // A bare callback address carries no result; its fragment was dropped
+        // before this hook saw it. `onLoadEnd` reads the live page address
+        // instead, so reporting the bare URL here would lose the token.
+        if (redirectPrefixes.any { prefix -> prefix == target }) return false
+
+        if (!delivered.compareAndSet(false, true)) return true
+
+        onRedirect(target)
+        return true
+    }
+
+    client.addDisplayHandler(
+        object : CefDisplayHandlerAdapter() {
+            override fun onAddressChange(
+                browser: CefBrowser?,
+                frame: CefFrame?,
+                url: String?
+            ) {
+                if (frame?.isMain != false) redirect(url ?: browser?.url)
+            }
+        }
+    )
 
     client.addLoadHandler(
         object : CefLoadHandlerAdapter() {
@@ -185,11 +228,37 @@ private fun createOAuthBrowser(
                 }.apply { isDaemon = true }.start()
             }
 
+            override fun onLoadStart(
+                browser: CefBrowser?,
+                frame: CefFrame?,
+                transitionType: CefRequest.TransitionType?
+            ) {
+                if (frame?.isMain == true) redirect(frame.url ?: browser?.url)
+            }
+
             override fun onLoadEnd(
                 browser: CefBrowser?,
                 frame: CefFrame?,
                 httpStatusCode: Int
             ) {
+                if (frame?.isMain == true) {
+                    val target = frame.url ?: browser?.url
+
+                    // The callback may arrive with only its bare address here
+                    // while the token sits in the page's fragment. Read the
+                    // live address then, because that is where the token lives.
+                    if (target != null && redirectPrefixes.any { prefix -> prefix == target }) {
+                        runCatching {
+                            browserRef?.evaluateJavaScript("location.href") { result ->
+                                val href = result?.trim()?.trim('"')
+                                redirect(href?.takeIf { it.isNotBlank() } ?: target)
+                            }
+                        }
+                    } else {
+                        redirect(target)
+                    }
+                }
+
                 deliverCookies(frame, null)
             }
 
@@ -204,13 +273,7 @@ private fun createOAuthBrowser(
 
                 // Chromium may reject a custom scheme before onBeforeBrowse
                 // can cancel it; the failed URL is still the OAuth callback.
-                if (!failedUrl.isNullOrBlank() && redirectUri.isNotBlank() &&
-                    failedUrl.startsWith(redirectUri) &&
-                    delivered.compareAndSet(false, true)
-                ) {
-                    onRedirect(failedUrl)
-                    return
-                }
+                if (redirect(failedUrl)) return
 
                 onError(
                     errorText?.takeIf { message -> message.isNotBlank() }
@@ -229,15 +292,7 @@ private fun createOAuthBrowser(
                 userGesture: Boolean,
                 isRedirect: Boolean
             ): Boolean {
-                val target = request?.url
-
-                if (frame?.isMain == true && !target.isNullOrBlank() &&
-                    redirectUri.isNotBlank() && target.startsWith(redirectUri) &&
-                    delivered.compareAndSet(false, true)
-                ) {
-                    onRedirect(target)
-                    return true
-                }
+                if (frame?.isMain == true && redirect(request?.url)) return true
 
                 return false
             }
@@ -245,6 +300,7 @@ private fun createOAuthBrowser(
     )
 
     val browser = client.createBrowser(url, CefRendering.DEFAULT, false)
+    browserRef = browser
     return OAuthBrowserSession(client, browser)
 }
 

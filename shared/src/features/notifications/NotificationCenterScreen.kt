@@ -23,9 +23,11 @@ import com.mrboomdev.scrollix.ui.icons.notifications_icon
 
 /**
  * The notification center: chats whose provider-reported mention or reaction
- * counters are non-zero. It reads the same aggregated dialog list as the chat
- * list, so an event disappears from here as soon as the chat is read on any
- * client. Replies have no provider counter, so they are not listed separately.
+ * counters are non-zero, plus chats with replies to this account's messages.
+ * It reads the same aggregated dialog list as the chat list, so an event
+ * disappears from here as soon as the chat is read on any client. Telegram
+ * has no reply counter; its session derives one from live updates, so replies
+ * are listed for that provider only.
  */
 @Composable
 fun NotificationCenterScreen(
@@ -36,7 +38,9 @@ fun NotificationCenterScreen(
     val loading by ApiManager.dialogsLoading.collectAsState()
 
     val events = entries.filter { entry ->
-        entry.dialog.unreadMentionCount > 0 || entry.dialog.unreadReactionCount > 0
+        entry.dialog.unreadMentionCount > 0 ||
+            entry.dialog.unreadReactionCount > 0 ||
+            entry.dialog.unreadReplyCount > 0
     }
     val accountIds = entries.map { entry -> entry.account.id }.toSet()
 
@@ -138,6 +142,16 @@ private fun NotificationRow(
                     "1 reaction"
                 } else {
                     "${dialog.unreadReactionCount} reactions"
+                }
+            )
+        }
+
+        if (dialog.unreadReplyCount > 0) {
+            add(
+                if (dialog.unreadReplyCount == 1) {
+                    "1 reply"
+                } else {
+                    "${dialog.unreadReplyCount} replies"
                 }
             )
         }

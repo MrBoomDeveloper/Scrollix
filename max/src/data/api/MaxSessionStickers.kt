@@ -29,84 +29,108 @@ import com.mrboomdev.scrollix.media.renderLottieJsonGif
 import com.mrboomdev.scrollix.media.renderStickerAnimationGif
 import com.mrboomdev.scrollix.fetchUrlBytes
 
+/**
+ * Loads the packs this account keeps in its favourites and the stickers those
+ * packs hold.
+ *
+ * MAX splits this across three requests: ASSETS_UPDATE (27) names the ids of
+ * the favourite sets, ASSETS_GET_BY_IDS (28) turns those ids into set objects
+ * carrying their sticker ids, and the same opcode with `STICKER` returns the
+ * sticker objects themselves. The store section (`NEW_STICKER_SETS`) is not
+ * used: the picker shows what the account pinned, not the whole catalogue.
+ */
 internal suspend fun MaxSession.loadMaxStickerSets(force: Boolean = false): Map<Long, StickerSetInfo> {
     if (!force && maxStickerPacks.isNotEmpty()) return maxStickerPacks
 
     return try {
-        val media = mutableMapOf<Long, MutableList<MessageMedia>>()
-        val titles = mutableMapOf<Long, String>()
+        val setIds = linkedSetOf<Long>()
+        val favouriteStickerIds = mutableListOf<Long>()
 
-        // MAX uses both singular and plural asset type names depending on
-        // the deployment; request both so a pack list is never empty just
-        // because of the label. The two answers are independent, so they are
-        // requested together instead of one full round-trip after another.
-        coroutineScope {
-            listOf("STICKER", "STICKERS").map { assetType ->
-                async {
-                    requestOnLiveConnection(
-                        opcode = 27,
-                        payload = buildJsonObject {
-                            put("type", assetType)
-                            put("sync", 0)
-                        }
-                    )
-                }
-            }.awaitAll().forEach { root ->
-                root?.let { answer -> collectStickerSets(answer, media, titles) }
+        // Favourites live in their own ASSETS_UPDATE subtype; `STICKER` only
+        // carries the recent list and the store.
+        val favourites = requestOnLiveConnection(
+            opcode = 27,
+            payload = buildJsonObject {
+                put("type", "FAVORITE_STICKER")
+                put("sync", 0)
+            }
+        )
+
+        favourites?.array("sections").objects().forEach { section ->
+            section.array("stickerSets")?.forEach { value ->
+                (value as? JsonPrimitive)?.content?.toLongOrNull()?.let(setIds::add)
+            }
+
+            // Single stickers can be favourited without their pack.
+            section.array("stickers")?.forEach { value ->
+                (value as? JsonPrimitive)?.content?.toLongOrNull()
+                    ?.let(favouriteStickerIds::add)
             }
         }
 
-        // The catalogue is published across several sections. They do not
-        // depend on each other either, so every section is walked in its own
-        // coroutine: the tab opens after the slowest section, not the sum of
-        // all of them.
-        coroutineScope {
-            listOf(
-                "NEW_STICKER_SETS",
-                "STICKER_SETS",
-                "MY_STICKER_SETS",
-                "FAVORITE_STICKER_SETS"
-            ).map { section ->
-                async {
-                    var from = 0
+        // The catalogue payload also knows the favourite set ids through its
+        // update dictionary and carries the recents list.
+        val catalogue = requestOnLiveConnection(
+            opcode = 27,
+            payload = buildJsonObject {
+                put("type", "STICKER")
+                put("sync", 0)
+            }
+        )
 
-                    repeat(4) {
-                        val page = requestOnLiveConnection(
-                            opcode = 26,
-                            payload = buildJsonObject {
-                                put("sectionId", section)
-                                put("from", from)
-                                put("count", 100)
-                            }
-                        )
-
-                        page?.let { root -> collectStickerSets(root, media, titles) }
-
-                        val marker = page?.long("marker") ?: 0
-                        if (marker <= 0 || marker.toInt() == from) return@repeat
-                        from = marker.toInt()
-                    }
-                }
-            }.awaitAll()
+        catalogue?.obj("stickerSetsUpdates")?.keys?.forEach { key ->
+            key.toLongOrNull()?.let(setIds::add)
         }
+
+        val recentIds = (catalogue?.array("sections").objects()
+            // The section id is "RECENT" while its type is "RECENTS".
+            .firstOrNull { section ->
+                section.string("type") == "RECENTS" ||
+                    section.string("id")?.startsWith("RECENT") == true
+            }
+            ?.array("recentsList")
+            ?.objects()
+            .orEmpty()
+            .mapNotNull { entry -> entry.long("stickerId") ?: entry.long("id") } +
+            favouriteStickerIds)
+            .distinct()
+
+        val sets = fetchStickerAssets("STICKER_SET", setIds.toList())
+        val stickers = fetchStickerAssets(
+            "STICKER",
+            sets.flatMap { set ->
+                set.array("stickers").orEmpty().mapNotNull { value ->
+                    (value as? JsonPrimitive)?.content?.toLongOrNull()
+                }
+            }.distinct()
+        )
+
+        val mediaBySet = stickers
+            .mapNotNull { sticker -> parseStickerMedia(sticker, sticker.long("setId") ?: 0) }
+            .filter { media -> media.stickerId != null }
+            .groupBy { media -> media.stickerSetId ?: 0 }
 
         maxStickerPacks.clear()
 
-        media.forEach { (setId, rawStickers) ->
-            val stickers = rawStickers
-                .filter { sticker -> sticker.stickerId != null }
-                .distinctBy { sticker -> sticker.stickerId }
+        sets.forEach { set ->
+            val setId = set.long("id") ?: return@forEach
+            val packStickers = mediaBySet[setId].orEmpty()
 
-            if (stickers.isNotEmpty()) {
+            if (packStickers.isNotEmpty()) {
                 maxStickerPacks[setId] = StickerSetInfo(
                     id = setId,
-                    title = titles[setId] ?: "$SyntheticStickerPackTitle #$setId",
+                    title = set.string("name") ?: "MAX pack #$setId",
                     name = "max-$setId",
                     isInstalled = true,
-                    stickers = stickers
+                    stickers = packStickers
                 )
             }
         }
+
+        // The recent list is small and comes with the catalogue, so it is
+        // resolved here instead of on every picker open.
+        maxRecentStickers = fetchStickerAssets("STICKER", recentIds)
+            .mapNotNull { sticker -> parseStickerMedia(sticker, sticker.long("setId") ?: 0) }
 
         maxStickerPacks
     } catch (exception: CancellationException) {
@@ -116,52 +140,43 @@ internal suspend fun MaxSession.loadMaxStickerSets(force: Boolean = false): Map<
     }
 }
 
-/** Walks a sticker-catalogue response and keeps every set that has images. */
-internal fun MaxSession.collectStickerSets(
-    element: JsonElement?,
-    media: MutableMap<Long, MutableList<MessageMedia>>,
-    titles: MutableMap<Long, String>
-) {
-    when (element) {
-        is JsonArray -> element.forEach { item ->
-            collectStickerSets(item, media, titles)
-        }
+/** Resolves the given asset ids through ASSETS_GET_BY_IDS (28). */
+private suspend fun MaxSession.fetchStickerAssets(
+    type: String,
+    ids: List<Long>
+): List<JsonObject> {
+    if (ids.isEmpty()) return emptyList()
 
-        is JsonObject -> {
-            // Some MAX responses put the set metadata in `set` and the
-            // sticker list in `stickers`; both are accepted here.
-            val setObject = element.obj("set")
-            val rawStickers = element.array("stickers")?.objects()
-                ?: setObject?.array("stickers")?.objects()
+    val result = mutableListOf<JsonObject>()
 
-            if (rawStickers != null) {
-                val setId = rawStickers.firstNotNullOfOrNull { sticker -> sticker.long("setId") }
-                    ?: setObject?.long("id")
-                    ?: element.long("setId")
-                    ?: element.long("id")
-
-                if (setId != null) {
-                    titles.putIfAbsent(
-                        setId,
-                        element.string("title") ?: element.string("name")
-                            ?: "$SyntheticStickerPackTitle #$setId"
+    ids.chunked(StickerAssetChunk).forEach { chunk ->
+        val answer = runCatching {
+            requestOnLiveConnection(
+                opcode = 28,
+                payload = buildJsonObject {
+                    put("type", type)
+                    put(
+                        "ids",
+                        buildJsonArray {
+                            chunk.forEach { id -> add(JsonPrimitive(id)) }
+                        }
                     )
-
-                    val stickers = media.getOrPut(setId) { mutableListOf() }
-                    rawStickers.forEach { sticker ->
-                        parseStickerMedia(sticker, setId)?.let(stickers::add)
-                    }
                 }
-            }
+            )
+        }.getOrNull() ?: return@forEach
 
-            element.values.forEach { value ->
-                collectStickerSets(value, media, titles)
-            }
+        result += if (type == "STICKER_SET") {
+            answer.array("stickerSets").objects()
+        } else {
+            answer.array("stickers").objects()
         }
-
-        else -> Unit
     }
+
+    return result
 }
+
+/** Ids requested per ASSETS_GET_BY_IDS call; 40 answered in under a second. */
+private const val StickerAssetChunk = 40
 
 internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long): MessageMedia? {
     val stickerId = objectValue.long("id") ?: return null
@@ -172,6 +187,8 @@ internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long):
         "url",
         "iconUrl",
         "imageUrl",
+        "previewUrl",
+        "thumbUrl",
         "baseUrl",
         "webpUrl",
         "videoUrl",
@@ -182,13 +199,22 @@ internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long):
         objectValue.string(key)?.takeIf { it.startsWith("http") }
     }
         ?: objectValue.obj("photo")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("image")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("preview")?.string("url")?.takeIf { it.startsWith("http") }
+        ?: objectValue.obj("thumb")?.string("url")?.takeIf { it.startsWith("http") }
         ?: objectValue.obj("sticker")?.string("url")?.takeIf { it.startsWith("http") }
         ?: objectValue.obj("video")?.string("url")?.takeIf { it.startsWith("http") }
         ?: objectValue.obj("video")?.string("mp4Url")?.takeIf { it.startsWith("http") }
+    // Packs disagree on where the animation lives, and a sticker that has
+    // only a still image must still animate when a document is present.
     val lottieUrl = objectValue.string("lottiePlayUrl")
         ?: objectValue.string("lottieUrl")
-        ?: objectValue.obj("sticker")?.string("lottieUrl")
         ?: objectValue.obj("lottie")?.string("url")
+        ?: objectValue.obj("animation")?.string("url")
+        ?: objectValue.obj("sticker")?.string("lottiePlayUrl")
+        ?: objectValue.obj("sticker")?.string("lottieUrl")
+        ?: objectValue.obj("sticker")?.obj("lottie")?.string("url")
+        ?: objectValue.obj("sticker")?.obj("animation")?.string("url")
 
     if (url == null && lottieUrl == null) return null
 
@@ -228,16 +254,6 @@ internal fun MaxSession.parseStickerMedia(objectValue: JsonObject, setId: Long):
     )
 }
 
-internal fun MaxSession.collectedStickerMedia(): List<MessageMedia> {
-    return histories.value.values
-        .flatMap { controller -> controller.state.value.messages }
-        .asSequence()
-        .flatMap { message -> message.allMedia.asSequence() }
-        .filter { media -> media.kind == MessageMediaKind.Sticker }
-        .filter { media -> media.fileId != null || media.fileUniqueId != null }
-        .distinctBy { media -> media.stickerUniqueId ?: media.fileUniqueId ?: media.fileId }
-        .toList()
-}
 
 internal suspend fun MaxSession.sendStickerImpl(providerDialogId: String, sticker: MessageMedia): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
@@ -255,6 +271,10 @@ internal suspend fun MaxSession.sendStickerImpl(providerDialogId: String, sticke
                     buildJsonObject {
                         put("_type", "STICKER")
                         put("stickerId", stickerId)
+                        // The pack id keeps the sticker attributed to its
+                        // pack and is what the server expects next to the
+                        // sticker id.
+                        sticker.stickerSetId?.let { setId -> put("setId", setId) }
                     }
                 )
             }

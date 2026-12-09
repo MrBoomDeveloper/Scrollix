@@ -92,9 +92,20 @@ device id and user id are stored in
 - File, photo and video upload: `PHOTO_UPLOAD` (80), `VIDEO_UPLOAD` (82) and
   `FILE_UPLOAD` (87) followed by `NOTIF_ATTACH` (136), then `MSG_SEND` with
   the matching attach. Captions and replies ride on the first attachment.
-- Native MAX sticker packs: ASSETS_UPDATE (27) and ASSETS_GET (26) fill the
-  picker, ASSETS_ADD (29) toggles favourites, and a pack sticker is sent by
-  its server id. Lottie stickers animate in chat from their `lottieUrl`.
+- Native MAX sticker packs come from the account's favourites: ASSETS_UPDATE
+  (27) with `type = FAVORITE_STICKER` names the favourite set and sticker ids,
+  ASSETS_GET_BY_IDS (28) with `type = STICKER_SET` returns each set with its
+  name and sticker ids, and the same opcode with `type = STICKER` returns the
+  sticker objects (`url`, `lottieUrl`, `setId`, size). The store section and
+  the pack built from chat history are not shown; the picker lists the
+  favourites and puts the account's recents first. A pack sticker is sent by
+  its server id plus `setId`. The `lottieUrl` document is served gzipped as
+  `application/octet-stream`, so it must be gunzipped before parsing or the
+  sticker stays a still frame.
+- Message media: a PHOTO carries `baseUrl`, a VIDEO only `videoId`/`token`
+  (GET_VIDEO_URL 83), and a GIF is a FILE with `fileId`/`token` plus a nested
+  `preview` (GET_FILE_URL 88). Both URL requests take numeric `messageId`s.
+  The content of a forwarded message lives in `link.message.attaches`.
 - Sticker import from other providers. A sticker without a MAX sticker id is
   re-uploaded as a MAX photo, and an animated TGS/WebM sticker is prerendered
   into a transparent animated GIF (`renderStickerAnimationGif` in `shared`)
@@ -102,19 +113,20 @@ device id and user id are stored in
   video are offered as `GIF` attachments so MAX animates them in place.
 - Profiles for users, groups and channels, including members and the own
   profile. Usernames and mention avatars resolve from the signed-in snapshot.
+- The address book and blocking through CONTACT_UPDATE (34): `ADD`, `UPDATE`
+  (rename), `REMOVE`, `BLOCK` and `UNBLOCK` all share that opcode, so the
+  profile offers Add/Edit/Remove contact and Block/Unblock for a user.
 - Chat and global message search (73/60), chat search, shared-media tabs
   through `GET_MEDIA` (51), media viewing through URL-backed file ids.
+- Per-chat mute through `CONFIG` (22):
+  `settings.chats.<id>.dontDisturbUntil` is `-1` for forever, `0` to unmute
+  and a timestamp for a timed mute. LOGIN and GET_CHATS report the current
+  value in their `settings.chats` map, and a chat object may carry it too.
 
 ## Not implemented
 
 - Registration (the `REGISTER` token flow) for phone numbers that do not have
   a MAX account yet. Signing in to an existing account works.
-- Writing per-chat mute state. The LOGIN payload does carry per-chat
-  settings as a `chats` map (`dontDisturbUntil`, `sound`, `vibr`, `led`,
-  `favIndex`), but the opcode table has no request that writes them:
-  `CHAT_UPDATE` (55) carries no mute field and `CHAT_PERSONAL_CONFIG` (61)
-  answers for `{chatId}` only. It is reported as unsupported instead of
-  sending a request that changes something else.
 - Server-side pinned chats. No request changes them either, so the pin is
   kept in the session's local list (restored from the cached dialog list).
 - Server-side drafts. This build has no draft opcode, the `messages` table has

@@ -1,12 +1,27 @@
 package com.mrboomdev.scrollix.features.home
 
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.model.Dialog
 import com.mrboomdev.scrollix.data.storage.MergedChatGroup
 import com.mrboomdev.scrollix.data.storage.mergedChatKey
 
 /** Local key of one account's copy of a chat. */
 internal fun AccountDialogEntry.mergedKey(): String =
     mergedChatKey(account.id, dialog.providerDialogId)
+
+/**
+ * A phone number in the shape two providers can agree on. Providers format the
+ * same number differently (`+7 999 123-45-67`, `79991234567`), so only the
+ * digits count. A very short value is a service code, not a person, and never
+ * merges chats.
+ */
+internal fun Dialog.mergeablePhoneNumber(): String? {
+    val digits = phoneNumber
+        ?.filter { character -> character.isDigit() }
+        ?.trimStart('0')
+
+    return digits?.takeIf { it.length >= 10 }
+}
 
 /**
  * Builds the rows of the chat list. Custom merges come first and win over the
@@ -72,6 +87,12 @@ internal fun groupDialogs(
                     candidateKey !in customMembers &&
                     (
                         candidate.dialog.identity == entry.dialog.identity ||
+                            // The same person can be a contact in several
+                            // messengers under different ids; one phone number
+                            // is enough to know it is them.
+                            entry.dialog.mergeablePhoneNumber()?.let { phone ->
+                                phone == candidate.dialog.mergeablePhoneNumber()
+                            } == true ||
                             // Saved Messages exist once per account and always
                             // talk to the same person - the account itself -
                             // so they belong in one row when merging is on.

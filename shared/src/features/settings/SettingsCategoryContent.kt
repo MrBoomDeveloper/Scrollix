@@ -4,6 +4,7 @@ import com.mrboomdev.scrollix.data.storage.AppSettings
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.ui.icons.account_circle_icon
 import com.mrboomdev.scrollix.ui.icons.bug_report_icon
+import com.mrboomdev.scrollix.ui.icons.chat_bubble_icon
 import com.mrboomdev.scrollix.ui.icons.gif_box_icon
 import com.mrboomdev.scrollix.ui.icons.history_icon
 import com.mrboomdev.scrollix.ui.icons.home_icon
@@ -144,6 +145,17 @@ internal fun SettingsCategoryContent(
                     checked = settings.singleRowFilters,
                     onCheckedChange = { value ->
                         AppSettingsStore.update { it.copy(singleRowFilters = value) }
+                    }
+                )
+
+                SettingsSwitch(
+                    icon = chat_bubble_icon,
+                    title = "Large chat rows",
+                    description = "Show the last message on two lines and draw " +
+                        "a slightly larger avatar in the chat list.",
+                    checked = settings.largeChatRows,
+                    onCheckedChange = { value ->
+                        AppSettingsStore.update { it.copy(largeChatRows = value) }
                     }
                 )
 

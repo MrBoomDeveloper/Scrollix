@@ -144,6 +144,17 @@ internal fun DialogScreen(
         onError = { throwable -> viewModel.reportError(throwable) }
     )
 
+    // A jump can arrive on an already open chat: shared media opens the same
+    // dialog with a new target, and the list state survives because the chat
+    // id did not change. Without this the new target was ignored and the
+    // reader stayed where they were.
+    LaunchedEffect(initialMessageId) {
+        val target = initialMessageId ?: return@LaunchedEffect
+        if (!messageListState.isReady) return@LaunchedEffect
+
+        viewModel.scrollRequest = ScrollRequest.Message(target)
+    }
+
     // Search results and history have different item counts and keys. Sharing
     // one LazyListState applied the history index to the search list and vice
     // versa, which is what made switching modes jump.

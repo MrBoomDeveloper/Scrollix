@@ -16,7 +16,6 @@ import com.mrboomdev.scrollix.features.dialog.composer.VideoTrimSheet
 import com.mrboomdev.scrollix.features.dialog.media.LocationPickerDialog
 import com.mrboomdev.scrollix.features.dialog.message.MessageDetailsDialog
 import com.mrboomdev.scrollix.features.dialog.message.ReportMessageDialog
-import com.mrboomdev.scrollix.features.dialog.message.MessageTextSelectionDialog
 import com.mrboomdev.scrollix.features.dialog.message.ReactionListDialog
 import com.mrboomdev.scrollix.features.dialog.search.DialogSearchFiltersDialog
 import com.mrboomdev.scrollix.features.dialog.search.applySearchContentFilters
@@ -108,22 +107,6 @@ internal fun DialogChatOverlays(
                 }
             )
         }
-    }
-
-    selectTextMessage?.let { message ->
-        MessageTextSelectionDialog(
-            text = message.text,
-            onReply = if (dialog?.canSendMessages != false) {
-                { quote, position ->
-                    replyQuote = MessageReplyQuote(text = quote, position = position)
-                    replyingTo = message
-                    selectTextMessage = null
-                }
-            } else {
-                null
-            },
-            onDismiss = { selectTextMessage = null }
-        )
     }
 
     detailsMessage?.let { message ->
@@ -535,6 +518,16 @@ internal fun DialogChatOverlays(
             compressPhotos = attachmentCompressPhotos,
             onCompressPhotosChange = { enabled ->
                 attachmentCompressPhotos = enabled
+            },
+            supportsSpoilers = session?.supportsMediaSpoilers == true,
+            onToggleSpoiler = { index ->
+                pendingAttachments = pendingAttachments.mapIndexed { itemIndex, attachment ->
+                    if (itemIndex == index) {
+                        attachment.copy(isSpoiler = !attachment.isSpoiler)
+                    } else {
+                        attachment
+                    }
+                }
             },
             isMobile = isMobileLayout,
             session = session,

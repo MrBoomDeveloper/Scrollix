@@ -121,7 +121,9 @@ internal fun EmojiPicker(
     /** Importing a GIF from another account is only offered where provided. */
     onCrossProviderAnimationSelected: ((StickerSession, MessageMedia) -> Unit)? = null,
     /** Renders only the emoji tab, for fields that take no stickers or GIFs. */
-    emojiOnly: Boolean = false
+    emojiOnly: Boolean = false,
+    /** Reported when the sticker tab becomes visible, for the chat activity hint. */
+    onStickerTabOpened: (() -> Unit)? = null
 ) {
     val settings by AppSettingsStore.state.collectAsState()
 
@@ -182,7 +184,8 @@ internal fun EmojiPicker(
                     showRecents = settings.showRecentStickersAndEmojis,
                     onStickerSelected = onStickerSelected,
                     otherSessions = otherSessions,
-                    onCrossProviderStickerSelected = onCrossProviderStickerSelected
+                    onCrossProviderStickerSelected = onCrossProviderStickerSelected,
+                    onOpened = onStickerTabOpened
                 )
 
                 2 -> GifTab(
@@ -441,12 +444,19 @@ internal fun PickerSticker(
 ) {
     val fileId = media.stickerFileId ?: media.fileId
     var data by remember(fileId) { mutableStateOf<ByteArray?>(null) }
+    // MAX pack stickers are Lottie documents; the fetched image is only their
+    // first frame, so the animation is what the picker must draw.
+    var lottieJson by remember(media.lottieUrl) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(fileId, session) {
         data = session.loadMediaBytes(
             fileId = fileId,
             uniqueId = media.stickerUniqueId ?: media.fileUniqueId
         )
+    }
+
+    LaunchedEffect(media.lottieUrl) {
+        lottieJson = media.lottieUrl?.let { url -> loadLottieJson(url) }
     }
 
     val emoji = remember(fileId, data, media.stickerFormat, media.needsRepainting) {
@@ -480,23 +490,30 @@ internal fun PickerSticker(
         contentAlignment = Alignment.Center
     ) {
         // Stickers and custom emoji fade in once their file has loaded.
+        val lottie = lottieJson
+
         Crossfade(
-            targetState = data,
+            targetState = lottie ?: data,
             animationSpec = tween(160),
             label = "picker-sticker"
-        ) { bytes ->
-            if (bytes == null) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    strokeWidth = 2.dp
+        ) { state ->
+            when {
+                lottie != null && state is String -> LottieSticker(
+                    json = lottie,
+                    modifier = Modifier.fillMaxSize()
                 )
-            } else {
-                FolderEmojiImage(
+
+                state is ByteArray -> FolderEmojiImage(
                     emoji = emoji,
                     animate = true,
                     size = size,
                     color = Color.Unspecified,
                     contentModifier = Modifier.fillMaxSize()
+                )
+
+                else -> CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp
                 )
             }
         }

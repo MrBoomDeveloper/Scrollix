@@ -22,22 +22,19 @@ expect fun CaptchaView(
 /**
  * Wrapper page for provider captcha widgets.
  *
- * It embeds the check in an iframe and forwards the widget result to both the
- * Android JavaScript bridge and a global that the desktop build polls. The
- * widget reports `{type: "vk-sak-sdk", handler: "VKCaptchaGetResult", params:
- * {token}}` to its embedder.
+ * The VK not-a-robot check is not a plain page that can be framed: its iframe
+ * waits for the VK ID Captcha SDK to send it a show command, so a bare iframe
+ * stays empty. The page therefore loads VK's own loader and lets the SDK mount
+ * the widget and resolve the success token.
  *
- * The widget only posts that frame when its URL carries an `origin` query
- * parameter; without it the check is solved on screen but the token is never
- * delivered. The official VK captcha SDK appends it, so the wrapper does too,
- * using the origin of the document that embeds the iframe (this page).
+ * The wrapper is served under the provider origin because the widget reports
+ * its result to the origin it was created for, and the SDK reads that origin
+ * from the document.
  */
 internal fun captchaPage(link: String): String {
-    val escaped = link
-        .replace("&", "&amp;")
-        .replace("\"", "&quot;")
-        .replace("<", "&lt;")
-        .replace(">", "&gt;")
+    val escapedLink = link
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
 
     return """
         <!DOCTYPE html>
@@ -46,11 +43,10 @@ internal fun captchaPage(link: String): String {
           <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
           <style>
             html, body { margin: 0; padding: 0; height: 100%; background: transparent; }
-            iframe { display: block; width: 100%; height: 100%; min-height: 100vh; border: 0; }
           </style>
         </head>
         <body>
-          <iframe id="scrollix-captcha-frame" data-src="$escaped" referrerpolicy="no-referrer-when-downgrade"></iframe>
+          <script src="https://static.vk.ru/captchaSDK/loader/1/umd/index.js"></script>
           <script>
             (function () {
               function deliver(token) {
@@ -75,58 +71,38 @@ internal fun captchaPage(link: String): String {
               // the page and polls these globals instead.
               window.__scrollixCaptchaMessages = [];
 
-              function embedderOrigin() {
-                try {
-                  var base = new URL(document.baseURI);
-                  if (base.protocol === 'https:' || base.protocol === 'http:') {
-                    return base.protocol + '//' + base.hostname;
-                  }
-                } catch (ignored) {}
+              function start() {
+                if (!window.vkidCaptcha) {
+                  fail('The captcha SDK could not be loaded');
+                  return;
+                }
 
-                return location.protocol + '//' + location.hostname;
+                window.vkidCaptcha.then(function (sdk) {
+                  var widget = new sdk.CaptchaWidget();
+
+                  widget.show({
+                    link: "$escapedLink",
+                    // Older loader builds read the deprecated name only.
+                    iframeSrc: "$escapedLink",
+                    container: document.body,
+                    view: 'popup',
+                    scheme: 'dark',
+                    lang: 'ru'
+                  }).then(function (token) {
+                    deliver(String(token));
+                  }).catch(function (error) {
+                    fail('The captcha could not be completed: ' + error);
+                  });
+                }).catch(function (error) {
+                  fail('The captcha SDK could not be loaded: ' + error);
+                });
               }
 
-              var frame = document.getElementById('scrollix-captcha-frame');
-
-              try {
-                var captchaUrl = new URL(frame.dataset.src);
-
-                if (!captchaUrl.searchParams.get('origin')) {
-                  captchaUrl.searchParams.set('origin', embedderOrigin());
-                }
-
-                frame.src = captchaUrl.href;
-              } catch (ignored) {
-                frame.src = frame.dataset.src;
+              if (document.readyState === 'complete') {
+                start();
+              } else {
+                window.addEventListener('load', start);
               }
-
-              window.addEventListener('message', function (event) {
-                var data = event.data;
-
-                try {
-                  var text = typeof data === 'string' ? data : JSON.stringify(data);
-                  window.__scrollixCaptchaMessages.push(String(text).slice(0, 400));
-                  if (window.__scrollixCaptchaMessages.length > 20) {
-                    window.__scrollixCaptchaMessages.shift();
-                  }
-                } catch (ignored) {}
-
-                // The widget may deliver its payload as a plain object or as a
-                // JSON string, and some embedders only forward the result.
-                if (typeof data === 'string') {
-                  try { data = JSON.parse(data); } catch (ignored) { return; }
-                }
-
-                if (!data || typeof data !== 'object') return;
-
-                var params = data.params || {};
-
-                if (params.token) {
-                  deliver(String(params.token));
-                } else if (data.handler === 'common: error' || data.handler === 'VKSDKError') {
-                  fail('The captcha reported an error');
-                }
-              });
             })();
           </script>
         </body>

@@ -51,6 +51,7 @@ import com.mrboomdev.scrollix.ui.icons.close_icon
 import com.mrboomdev.scrollix.ui.icons.edit_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
+import com.mrboomdev.scrollix.ui.icons.visibility_icon
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -76,6 +77,10 @@ internal fun AttachmentReviewDialog(
     /** Whether photos of this send are compressed by the provider. */
     compressPhotos: Boolean = true,
     onCompressPhotosChange: ((Boolean) -> Unit)? = null,
+    /** Whether this provider can hide an attachment behind a spoiler. */
+    supportsSpoilers: Boolean = false,
+    /** Flips the spoiler of one row; null hides the action. */
+    onToggleSpoiler: ((Int) -> Unit)? = null,
     isMobile: Boolean,
     session: AccountSession?,
     onCaptionChange: (String) -> Unit,
@@ -200,6 +205,10 @@ internal fun AttachmentReviewDialog(
                                         onEditImage = onEditImage?.let { edit ->
                                             { edit(index) }
                                         },
+                                        supportsSpoilers = supportsSpoilers && compressPhotos,
+                                        onToggleSpoiler = onToggleSpoiler?.let { toggle ->
+                                            { toggle(index) }
+                                        },
                                         onRemove = { onRemove(index) }
                                     )
                                 }
@@ -251,6 +260,10 @@ internal fun AttachmentReviewDialog(
                                         },
                                         onTrimVideo = onTrimVideo?.let { trim ->
                                             { trim(index) }
+                                        },
+                                        supportsSpoilers = supportsSpoilers,
+                                        onToggleSpoiler = onToggleSpoiler?.let { toggle ->
+                                            { toggle(index) }
                                         },
                                         onRemove = { onRemove(index) }
                                     )
@@ -538,6 +551,8 @@ private fun AttachmentReviewRow(
     compressPhotos: Boolean = true,
     dragHandleModifier: Modifier,
     modifier: Modifier = Modifier,
+    supportsSpoilers: Boolean = false,
+    onToggleSpoiler: (() -> Unit)? = null,
     onEditImage: (() -> Unit)? = null,
     onTrimVideo: (() -> Unit)? = null,
     onRemove: () -> Unit
@@ -644,6 +659,23 @@ private fun AttachmentReviewRow(
 
         val isLocked = isSending || isPaused || isFailed
 
+        // A spoiler is a per-photo choice on the server, so it is only offered
+        // for pictures and only where the provider can store it.
+        if (isImage && attachment.asPhoto && compressPhotos && !isLocked &&
+            supportsSpoilers && onToggleSpoiler != null
+        ) {
+            TextButton(onClick = onToggleSpoiler) {
+                Text(
+                    text = if (attachment.isSpoiler) "Spoiler ✓" else "Spoiler",
+                    color = if (attachment.isSpoiler) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.secondary
+                    }
+                )
+            }
+        }
+
         if (isImage && !isLocked && onEditImage != null) {
             TextButton(onClick = onEditImage) {
                 Text("Edit")
@@ -688,7 +720,9 @@ internal fun PickedFile.extensionLabel(): String {
 
 internal data class PendingAttachment(
     val file: PickedFile,
-    val asPhoto: Boolean
+    val asPhoto: Boolean,
+    /** The reader sees a spoiler cover until tapping the picture. */
+    val isSpoiler: Boolean = false
 )
 
 /**
@@ -701,6 +735,8 @@ private fun PhotoGridCell(
     attachment: PendingAttachment,
     isSending: Boolean,
     modifier: Modifier = Modifier,
+    supportsSpoilers: Boolean = false,
+    onToggleSpoiler: (() -> Unit)? = null,
     onEditImage: (() -> Unit)? = null,
     onRemove: () -> Unit
 ) {
@@ -733,6 +769,24 @@ private fun PhotoGridCell(
                     text = attachment.file.extensionLabel(),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.secondary
+                )
+            }
+        }
+
+        // The review shows the same cover the readers get, so a spoiler is
+        // visible before the message is sent. Drawn before the controls so
+        // they stay tappable above it.
+        if (attachment.isSpoiler) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.6f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Spoiler",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = Color.White
                 )
             }
         }
@@ -786,5 +840,33 @@ private fun PhotoGridCell(
                 )
             }
         }
+
+        if (!isSending && supportsSpoilers && onToggleSpoiler != null) {
+            IconButton(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(2.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f)),
+                onClick = onToggleSpoiler
+            ) {
+                Icon(
+                    modifier = Modifier.size(16.dp),
+                    imageVector = visibility_icon,
+                    contentDescription = if (attachment.isSpoiler) {
+                        "Remove spoiler"
+                    } else {
+                        "Mark as spoiler"
+                    },
+                    tint = if (attachment.isSpoiler) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        Color.White
+                    }
+                )
+            }
+        }
+
     }
 }

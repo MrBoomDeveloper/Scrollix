@@ -76,9 +76,15 @@ internal fun ProfileScreen(
 ) {
     val isWide = isExpandedLayout()
 
+    val details = viewModel.details
+
     // A user profile is addressed by userId even when it is opened from a
-    // group member list, where the dialog behind it is the group.
-    val isUserProfile = userId != null
+    // group member list, where the dialog behind it is the group. A direct
+    // chat opened from its own header may carry no route userId at all, so a
+    // payload that names a user counts too: without it those profiles lost
+    // the block and contact actions entirely. `kind` is not filled in for a
+    // user payload, so it must not decide this.
+    val isUserProfile = userId != null || details?.userId != null
     val session = remember(accountId) { ApiManager.session(accountId) }
     val starBalance by session?.starBalance?.collectAsState()
         ?: remember { mutableStateOf(0L) }
@@ -87,7 +93,6 @@ internal fun ProfileScreen(
         entry.account.id == accountId &&
             entry.dialog.providerDialogId == providerDialogId
     }
-    val details = viewModel.details
     val isUpdatingSubscription = viewModel.isUpdatingSubscription
     val actionError = viewModel.actionError
     val isMuted = viewModel.isMuted

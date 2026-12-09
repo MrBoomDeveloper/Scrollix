@@ -15,6 +15,23 @@ import com.mrboomdev.scrollix.data.model.parseFolderCustomEmojis
 import com.mrboomdev.scrollix.data.model.sessionExceptionFrom
 
 /**
+ * Counts an incoming message that replies to a message this account sent.
+ * Telegram exposes no reply counter, so this is the only way the chat list and
+ * the notification hub can show "1 reply". The origin carries the author of
+ * the quoted message, so the replied-to message does not have to be loaded.
+ */
+internal fun TelegramSession.noteReplyToOwnMessage(message: Message) {
+    if (message.isOutgoing) return
+
+    val reply = message.replyTo as? MessageReplyToMessage ?: return
+    val origin = reply.origin as? MessageOriginUser ?: return
+    if (origin.senderUserId != currentUserId) return
+
+    unreadReplyCounts[message.chatId] = (unreadReplyCounts[message.chatId] ?: 0) + 1
+    emitDialogs()
+}
+
+/**
  * TDLib reuses [UpdateDeleteMessages] for three cases: a permanent delete, a
  * message the current account can no longer access, and an unload of messages
  * from TDLib's memory cache after `message_unload_delay`. Only a permanent
@@ -116,6 +133,7 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
         }
 
         is UpdateChatReadInbox -> {
+            if (update.unreadCount == 0) unreadReplyCounts.remove(update.chatId)
             updateChat(update.chatId) { it.copy(unreadCount = update.unreadCount) }
         }
 
@@ -323,7 +341,10 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
             }
         }
 
-        is UpdateNewMessage -> upsertMessage(update.message)
+        is UpdateNewMessage -> {
+            noteReplyToOwnMessage(update.message)
+            upsertMessage(update.message)
+        }
 
         is UpdateMessageContent -> updateMessageContent(
             chatId = update.chatId,

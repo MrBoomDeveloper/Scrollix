@@ -130,6 +130,11 @@ data class AppSettings(
     val showAllChatsTab: Boolean = false,
     val singleRowFilters: Boolean = false,
     /**
+     * Chat list rows with a two-line last-message preview and a slightly
+     * larger avatar. Off keeps the compact single-line row.
+     */
+    val largeChatRows: Boolean = false,
+    /**
      * Collapses a chat that several accounts share into one row with the
      * account avatars in a column. Off by default: merging hides the separate
      * account copies, so it is an explicit choice.

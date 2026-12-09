@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonObject
@@ -122,7 +123,7 @@ internal suspend fun VkSession.uploadDocument(
 // ------------------------------------------------------------- messages --
 
 internal suspend fun VkSession.resolveUserProfile(userId: Long): UserProfileDetails {
-    val response = api?.callObject(
+    val response = api?.call(
         "users.get",
         mapOf(
             "user_ids" to userId.toString(),
@@ -130,9 +131,9 @@ internal suspend fun VkSession.resolveUserProfile(userId: Long): UserProfileDeta
         )
     )
 
-    indexExtended(response ?: JsonObject(emptyMap()))
+    if (response is JsonObject) indexExtended(response)
 
-    val user = response?.array("items")?.objects()?.firstOrNull()
+    val user = usersFrom(response).firstOrNull()
         ?: throw SessionException(SessionErrorCode.NotFound, "VK user not found")
 
     val name = listOfNotNull(
@@ -152,6 +153,13 @@ internal suspend fun VkSession.resolveUserProfile(userId: Long): UserProfileDeta
         displayName = name,
         avatar = users[userId]?.avatar(),
         username = user.string("domain"),
+        // `contacts` is the field that carries the phone, and VK only fills
+        // it for friends who shared the number with this app.
+        phoneNumber = user.obj("contacts")?.string("mobile_phone")
+            ?: user.obj("contacts")?.string("home_phone")
+            ?: user.string("mobile_phone")
+            ?: user.string("home_phone")
+            ?: user.string("phone"),
         bio = user.string("about"),
         birthdate = user.string("bdate"),
         status = user.string("status"),
@@ -310,7 +318,7 @@ internal fun VkSession.handleUpdates(updates: List<JsonArray>) {
 // ---------------------------------------------------------------- misc --
 
 internal suspend fun VkSession.loadUser(client: VkApi, expectedId: Long): VkUser? {
-    val response = client.callObject(
+    val response = client.call(
         "users.get",
         buildMap {
             if (expectedId > 0) put("user_ids", expectedId.toString())
@@ -318,9 +326,9 @@ internal suspend fun VkSession.loadUser(client: VkApi, expectedId: Long): VkUser
         }
     )
 
-    indexExtended(response)
+    if (response is JsonObject) indexExtended(response)
 
-    return response.array("items").objects().firstOrNull()?.let { item ->
+    return usersFrom(response).firstOrNull()?.let { item ->
         val id = item.long("id") ?: return@let null
         VkUser(
             id = id,
@@ -332,6 +340,18 @@ internal suspend fun VkSession.loadUser(client: VkApi, expectedId: Long): VkUser
             status = item.string("status")
         )
     }
+}
+
+/**
+ * `users.get` answers with a bare array of users, while some endpoints wrap
+ * the same entries in an `items` object. Both shapes are accepted here so a
+ * sign-in never fails on the envelope alone.
+ */
+private fun usersFrom(response: JsonElement?): List<JsonObject> = when (response) {
+    is JsonArray -> response.objects()
+    is JsonObject -> response.array("items")?.objects()
+        ?: listOfNotNull(response.takeIf { user -> user["id"] != null })
+    else -> emptyList()
 }
 
 internal fun VkSession.readStoredSession(): StoredVkSession? {

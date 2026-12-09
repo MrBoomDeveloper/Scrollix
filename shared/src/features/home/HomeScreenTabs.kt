@@ -141,7 +141,10 @@ internal fun DialogList(
                     onTogglePin = { onTogglePinned(row) },
                     isMerged = customMergedChats.containing(entry.mergedKey()) != null,
                     onMerge = { onMergeChat(entry) },
-                    onSeparate = { onSeparateChat(entry) }
+                    onSeparate = { onSeparateChat(entry) },
+                    // A plain modifier replaces the tap and long-press gestures,
+                    // so a drag never opens the chat or its menu.
+                    reorderHandle = if (isReorderingPinned) Modifier else null
                 )
             } else {
                 MergedDialogItem(
@@ -153,7 +156,8 @@ internal fun DialogList(
                     onReorderPinned = onReorderPinned,
                     onOpenDialog = onOpenDialog,
                     onMerge = onMergeChat,
-                    onSeparate = onSeparateChat
+                    onSeparate = onSeparateChat,
+                    reorderHandle = if (isReorderingPinned) Modifier else null
                 )
             }
             }

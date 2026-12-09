@@ -251,7 +251,8 @@ object OutboxManager {
                 attachments = entry.attachments.map { attachment ->
                     OutgoingAttachment(
                         path = attachment.path,
-                        asPhoto = attachment.asPhoto
+                        asPhoto = attachment.asPhoto,
+                        isSpoiler = attachment.isSpoiler
                     )
                 },
                 caption = entry.text,

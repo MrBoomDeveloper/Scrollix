@@ -342,10 +342,10 @@ internal suspend fun MaxSession.resolveVideoUrl(fileId: Int, ref: MaxVideoRef): 
             payload = buildJsonObject {
                 put("videoId", ref.videoId)
                 put("chatId", ref.chatId)
-                put("messageId", ref.messageId.toString())
-                ref.token?.takeIf { it.isNotBlank() }?.let { token ->
-                    put("token", token)
-                }
+                // The server validates this id as a number; a string was
+                // rejected with "Ошибка валидации" and every video stayed
+                // blank.
+                put("messageId", ref.messageId)
             }
         )
 
@@ -353,6 +353,26 @@ internal suspend fun MaxSession.resolveVideoUrl(fileId: Int, ref: MaxVideoRef): 
             .firstNotNullOfOrNull { key ->
                 response.string(key)?.takeIf { it.startsWith("http") }
             }
+    } catch (exception: CancellationException) {
+        throw exception
+    } catch (exception: Exception) {
+        null
+    }
+}
+
+/** Exchanges a FILE/GIF attachment for a temporary download URL (opcode 88). */
+internal suspend fun MaxSession.resolveFileUrl(ref: MaxFileRef): String? {
+    return try {
+        val response = requestOnLiveConnection(
+            opcode = 88,
+            payload = buildJsonObject {
+                put("fileId", ref.fileId)
+                put("chatId", ref.chatId)
+                put("messageId", ref.messageId)
+            }
+        )
+
+        response?.string("url")?.takeIf { url -> url.startsWith("http") }
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {

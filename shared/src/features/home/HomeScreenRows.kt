@@ -18,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.*
 import com.mrboomdev.scrollix.data.provider.AccountSession
+import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.formatTime
 import com.mrboomdev.scrollix.features.dialog.bots.MainMiniAppDialog
 import com.mrboomdev.scrollix.features.dialog.message.CustomEmojiMessageText
@@ -85,7 +86,10 @@ internal fun DialogLastMessageAuthor(
 
 @Composable
 internal fun DialogPreviewText(
-	modifier: Modifier = Modifier, dialog: Dialog, session: AccountSession?
+	modifier: Modifier = Modifier,
+	dialog: Dialog,
+	session: AccountSession?,
+	maxLines: Int = 1
 ) {
 	val emojis = dialog.previewCustomEmojis
 	var data by remember(dialog.providerDialogId, emojis) {
@@ -120,7 +124,7 @@ internal fun DialogPreviewText(
 		adaptiveEmojis = adaptive,
 		style = MaterialTheme.typography.bodyMedium,
 		color = MaterialTheme.colorScheme.secondary,
-		maxLines = 1,
+		maxLines = maxLines,
 		overflow = TextOverflow.Ellipsis,
 		spoilersPermanentlyHidden = true,
 		// A tap anywhere on the row opens the chat; a preview link must not
@@ -179,13 +183,20 @@ internal fun DialogItem(
 	// corner of the chat avatar so the copies stay distinguishable.
 	val scope = rememberCoroutineScope()
 	val session = remember(dialog.accountId) { ApiManager.session(dialog.accountId) }
+	val settings by AppSettingsStore.state.collectAsState()
+	val avatarSize = if (settings.largeChatRows) 54.dp else 48.dp
 	var menuExpanded by remember(dialog.providerDialogId) { mutableStateOf(false) }
 	var confirmDelete by remember(dialog.providerDialogId) { mutableStateOf(false) }
 	var showMainWebApp by remember(dialog.providerDialogId) { mutableStateOf(false) }
 	var isMuted by remember(dialog.providerDialogId) { mutableStateOf<Boolean?>(null) }
 
-	LaunchedEffect(dialog.providerDialogId, session) {
-		isMuted = session?.isDialogMuted(dialog.providerDialogId)
+	LaunchedEffect(menuExpanded, dialog.providerDialogId, session) {
+		// Providers learn the mute state with the dialog page; re-read it when
+		// the menu opens so a refresh that landed after this row was composed
+		// still shows Unmute for an already muted chat.
+		if (menuExpanded || isMuted == null) {
+			isMuted = session?.isDialogMuted(dialog.providerDialogId)
+		}
 	}
 
 	Box {
@@ -208,11 +219,11 @@ internal fun DialogItem(
 				Box {
 					if(dialog.isSavedMessages) {
 						SavedMessagesAvatar(
-							modifier = Modifier.padding(end = 2.dp), size = 48.dp
+							modifier = Modifier.padding(end = 2.dp), size = avatarSize
 						)
 					} else {
 						AvatarImage(
-							modifier = Modifier.padding(end = 2.dp).size(48.dp),
+							modifier = Modifier.padding(end = 2.dp).size(avatarSize),
 							avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
 						)
 					}
@@ -221,13 +232,13 @@ internal fun DialogItem(
 						modifier = Modifier
 							.align(Alignment.BottomEnd)
 							.offset(x = 4.dp, y = 4.dp)
-							.size(18.dp)
+							.size(if(settings.largeChatRows) 20.dp else 18.dp)
 							.clip(avatarShape())
 							.background(MaterialTheme.colorScheme.background)
 							.padding(1.5.dp)
 					) {
 						AvatarImage(
-							modifier = Modifier.size(15.dp),
+							modifier = Modifier.size(if(settings.largeChatRows) 17.dp else 15.dp),
 							avatar = entry.account.avatar ?: Avatar.fromName(entry.account.displayName)
 						)
 					}
@@ -315,7 +326,10 @@ internal fun DialogItem(
 							}
 
 							DialogPreviewText(
-								modifier = Modifier.weight(1f), dialog = dialog, session = session
+								modifier = Modifier.weight(1f),
+								dialog = dialog,
+								session = session,
+								maxLines = if(settings.largeChatRows) 2 else 1
 							)
 						}
 					}
@@ -500,21 +514,25 @@ internal fun DialogItem(
 					})
 			}
 
-			DropdownMenuItem(
-				leadingIcon = {
-					Icon(
-						imageVector = view_list_icon, contentDescription = null
-					)
-				},
+			// Only a pinned chat can start a pinned-order edit; the unpinned
+			// ones are not part of that list.
+			if(isPinned) {
+				DropdownMenuItem(
+					leadingIcon = {
+						Icon(
+							imageVector = view_list_icon, contentDescription = null
+						)
+					},
 
-				text = {
-					Text(text = "Reorder")
-				},
+					text = {
+						Text(text = "Reorder pinned")
+					},
 
-				onClick = {
-					menuExpanded = false
-					onReorderPinned()
-				})
+					onClick = {
+						menuExpanded = false
+						onReorderPinned()
+					})
+			}
 
 			// The owner cannot leave their own group or channel; the chat is
 			// removed only through "Delete for everyone" on the manage screen.

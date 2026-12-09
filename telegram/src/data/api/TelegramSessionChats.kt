@@ -761,6 +761,9 @@ internal fun TelegramSession.toDialog(entry: ChatEntry, mainPosition: ChatPositi
             lastReadInboxMessageId = entry.lastReadInboxMessageId,
             unreadMentionCount = entry.unreadMentionCount,
             unreadReactionCount = entry.unreadReactionCount,
+            unreadReplyCount = unreadReplyCounts[entry.chatId]?.takeIf {
+                entry.unreadCount > 0
+            } ?: 0,
             draftText = entry.draftText,
             memberCount = _memberCounts.value[identity.remoteId]?.takeIf { it > 0 },
             role = roleState?.role,

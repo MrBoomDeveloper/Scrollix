@@ -8,8 +8,9 @@ import com.mrboomdev.scrollix.data.provider.MediaSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.features.home.FolderEmojiImage
 import com.mrboomdev.scrollix.features.home.WebmSticker
-import com.mrboomdev.scrollix.fetchUrlBytes
+import com.mrboomdev.scrollix.ui.components.LottieSticker
 import com.mrboomdev.scrollix.ui.components.decodeImageBitmap
+import com.mrboomdev.scrollix.ui.components.loadLottieJson
 
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
@@ -36,10 +37,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
-import io.github.alexzhirkevich.compottie.Compottie
-import io.github.alexzhirkevich.compottie.LottieCompositionSpec
-import io.github.alexzhirkevich.compottie.rememberLottieComposition
-import io.github.alexzhirkevich.compottie.rememberLottiePainter
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -63,11 +60,7 @@ internal fun ChatSticker(
     var lottieJson by remember(media.lottieUrl) { mutableStateOf<String?>(null) }
 
     LaunchedEffect(media.lottieUrl) {
-        lottieJson = media.lottieUrl?.let { url ->
-            withContext(Dispatchers.IO) { fetchUrlBytes(url) }
-                ?.decodeToString()
-                ?.takeIf { json -> json.trimStart().startsWith("{") }
-        }
+        lottieJson = media.lottieUrl?.let { url -> loadLottieJson(url) }
     }
 
     LaunchedEffect(fileId, session) {
@@ -136,7 +129,12 @@ internal fun ChatSticker(
     val lottieAnimation = lottieJson
 
     val contentAlpha by animateFloatAsState(
-        targetValue = if (data != null || media.minithumbnail != null) 1f else 0f,
+        // A Lottie-only sticker has no still image to wait for.
+        targetValue = if (data != null || media.minithumbnail != null || lottieAnimation != null) {
+            1f
+        } else {
+            0f
+        },
         animationSpec = tween(durationMillis = 160),
         label = "stickerFadeIn"
     )
@@ -215,26 +213,4 @@ internal fun ChatSticker(
             }
         }
     }
-}
-
-@Composable
-private fun LottieSticker(
-    json: String,
-    modifier: Modifier
-) {
-    val compositionResult = rememberLottieComposition(json) {
-        LottieCompositionSpec.JsonString(json)
-    }
-    val composition = compositionResult.value ?: return
-    val painter = rememberLottiePainter(
-        composition = composition,
-        iterations = Compottie.IterateForever
-    )
-
-    Image(
-        painter = painter,
-        contentDescription = null,
-        modifier = modifier,
-        contentScale = ContentScale.Fit
-    )
 }

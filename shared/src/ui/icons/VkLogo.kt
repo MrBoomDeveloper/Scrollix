@@ -1,11 +1,16 @@
 package com.mrboomdev.scrollix.ui.icons
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.PathParser
 import androidx.compose.ui.graphics.vector.addPathNodes
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -35,13 +40,19 @@ fun VkLogoIcon(
     modifier: Modifier = Modifier,
     size: Dp = 16.dp
 ) {
-    androidx.compose.foundation.Canvas(modifier = modifier.size(size)) {
-        drawPath(
-            path = androidx.compose.ui.graphics.vector.PathParser()
-                .parsePathString(VkLogoPath)
-                .toPath(),
-            color = Color(0xFF0077FF)
-        )
+    val path = remember { PathParser().parsePathString(VkLogoPath).toPath() }
+
+    Canvas(modifier = modifier.size(size)) {
+        // The path is in a 24-unit viewport. Scale it to the actual canvas,
+        // otherwise it overflows a small icon and covers the label beside it
+        // on the desktop, where 12.dp is 12 px.
+        val scale = this.size.minDimension / 24f
+
+        withTransform({
+            scale(scaleX = scale, scaleY = scale, pivot = Offset.Zero)
+        }) {
+            drawPath(path = path, color = Color(0xFF0077FF))
+        }
     }
 }
 

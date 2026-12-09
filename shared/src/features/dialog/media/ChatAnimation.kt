@@ -10,7 +10,6 @@ import com.mrboomdev.scrollix.features.home.WebmFrames
 import com.mrboomdev.scrollix.ui.components.BytesImage
 import com.mrboomdev.scrollix.ui.components.MediaImage
 import com.mrboomdev.scrollix.ui.components.MediaLoadingIndicator
-import com.mrboomdev.scrollix.ui.components.decodeImageBitmap
 
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -55,9 +54,10 @@ fun ChatAnimationPreview(
     }
     var isLoading by remember(media.fileId, session) { mutableStateOf(true) }
     // MAX and some providers ship a real GIF instead of a WebM. The WebM
-    // decoder cannot open it, so its first frame is decoded as a still: the
-    // animation no longer renders as an empty box.
-    var stillFrame by remember(media.fileId, session) { mutableStateOf<ImageBitmap?>(null) }
+    // decoder cannot open it, so the raw bytes go through Coil, which animates
+    // GIFs on Android; elsewhere the first frame is shown instead of an empty
+    // box.
+    var fallbackBytes by remember(media.fileId, session) { mutableStateOf<ByteArray?>(null) }
     // Data saver → GIFs and animated stickers are not loaded until the user
     // allows them again. The still preview stays visible instead.
     val settings by AppSettingsStore.state.collectAsState()
@@ -91,7 +91,7 @@ fun ChatAnimationPreview(
                 )
 
                 if (animation == null) {
-                    stillFrame = decodeImageBitmap(bytes)
+                    fallbackBytes = bytes
                 }
             }
         }
@@ -147,7 +147,7 @@ fun ChatAnimationPreview(
             onSuccess = { posterLoaded = true }
         )
 
-        val still = stillFrame
+        val stillBytes = fallbackBytes
 
         if (!revealed) {
             SpoilerOverlay(onReveal = { revealed = true })
@@ -157,9 +157,9 @@ fun ChatAnimationPreview(
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop
             )
-        } else if (still != null) {
-            Image(
-                bitmap = still,
+        } else if (stillBytes != null) {
+            BytesImage(
+                bytes = stillBytes,
                 contentDescription = null,
                 modifier = Modifier.fillMaxSize(),
                 contentScale = ContentScale.Crop

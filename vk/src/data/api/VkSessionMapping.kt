@@ -27,9 +27,23 @@ import com.mrboomdev.scrollix.data.vk.network.peerGroupId
 import com.mrboomdev.scrollix.data.vk.network.peerUserId
 import com.mrboomdev.scrollix.data.vk.network.string
 
-internal fun VkSession.mapDialog(conversation: JsonObject): Dialog? {
+internal fun VkSession.mapDialog(item: JsonObject): Dialog? {
+    // `messages.getConversations` puts the conversation and its last message
+    // side by side; search methods do the same. A bare conversation object is
+    // still accepted, because some responses carry only that.
+    val conversation = item.obj("conversation") ?: item
     val peer = conversation.obj("peer") ?: return null
     val peerId = peer.long("id") ?: return null
+
+    // VK reports the mute as a conversation's push settings. Keep the set in
+    // the session so the chat menu can show Mute or Unmute without an extra
+    // request per row.
+    conversation.obj("push_settings")?.let { pushSettings ->
+        val muted = pushSettings.bool("disabled_forever") == true ||
+            (pushSettings.long("disabled_until") ?: 0L) > 0L
+
+        if (muted) mutedDialogIds.add(peerId) else mutedDialogIds.remove(peerId)
+    }
     val type = peer.string("type") ?: when {
         peerId > 2_000_000_000L -> "chat"
         peerId < 0 -> "group"
@@ -37,7 +51,7 @@ internal fun VkSession.mapDialog(conversation: JsonObject): Dialog? {
     }
 
     val settings = conversation.obj("chat_settings")
-    val last = conversation.obj("last_message")
+    val last = item.obj("last_message") ?: conversation.obj("last_message")
     val user = users[peerUserId(peerId) ?: 0]
     val group = groups[peerGroupId(peerId) ?: 0]
 

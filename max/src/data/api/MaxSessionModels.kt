@@ -26,6 +26,17 @@ internal data class MaxVideoRef(
     val token: String?
 )
 
+/**
+ * A FILE attach (MAX wraps GIFs in one) has no URL: only the id of the file
+ * and of the message that carries it. GET_FILE_URL (88) exchanges those for a
+ * temporary download link when the bytes are actually needed.
+ */
+internal data class MaxFileRef(
+    val chatId: Long,
+    val messageId: Long,
+    val fileId: Long
+)
+
 internal data class MaxPollOption(
     val id: String,
     val text: String,

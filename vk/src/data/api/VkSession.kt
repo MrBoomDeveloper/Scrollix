@@ -177,6 +177,9 @@ class VkSession(
      */
     internal val pinnedDialogIds = mutableSetOf<Long>()
 
+    /** Peers muted on the server, refreshed from each conversation's push settings. */
+    internal val mutedDialogIds = mutableSetOf<Long>()
+
     internal var api: VkApi? = null
     private var token: String? = null
     private var meId: Long = 0
@@ -578,6 +581,7 @@ class VkSession(
             "phone number or password.",
         oauthUrl = VkOAuthUrl,
         oauthRedirectUri = VkOAuthRedirectUri,
+        oauthRedirectAlternatives = listOf(VkOAuthRedirectUriRu),
         fields = emptyList(),
         actions = emptyList(),
         error = error
@@ -728,9 +732,7 @@ class VkSession(
                     indexExtended(response)
 
                     val mapped = response.array("items").objects().mapNotNull { item ->
-                        val conversation = item.obj("conversation") ?: item
-
-                        mapDialog(conversation)?.let { dialog ->
+                        mapDialog(item)?.let { dialog ->
                             val pinned = parsePeerId(dialog.providerDialogId)
                                 ?.let(pinnedDialogIds::contains) == true
 
@@ -859,11 +861,17 @@ class VkSession(
         val params = buildMap {
             put("peer_id", peerId.toString())
             put("count", limit.coerceIn(1, 200).toString())
-            put("rev", "1")
+            // VK rejects `rev` together with `start_message_id`. Without the
+            // anchor the default order is newest-first; with it VK returns the
+            // anchor and older messages, which the mapper sorts below.
+            if (fromMessageId > 0) {
+                put("start_message_id", fromMessageId.toString())
+            } else {
+                put("rev", "1")
+            }
             put("extended", "1")
             put("fields", "photo_100,photo_200,online,last_seen,status")
             peerGroupId(peerId)?.let { groupId -> put("group_id", groupId.toString()) }
-            if (fromMessageId > 0) put("start_message_id", fromMessageId.toString())
         }
 
         val response = client.callObject("messages.getHistory", params)
@@ -968,20 +976,47 @@ class VkSession(
 
         val cmid = resolveConversationMessageIds(peerId, messageIds)?.maxOrNull()
 
-        runCatching {
+        // `messages.markAsRead` has no `mark_conversation_as_read` field, so
+        // sending one made the request fail and the counter never moved. With
+        // only `peer_id` VK marks the whole conversation read.
+        val marked = runCatching {
             api?.call(
                 "messages.markAsRead",
                 buildMap {
                     put("peer_id", peerId.toString())
                     peerGroupId(peerId)?.let { group -> put("group_id", group.toString()) }
-
-                    if (cmid != null) {
-                        put("up_to_cmid", cmid.toString())
-                    } else {
-                        put("mark_conversation_as_read", "1")
-                    }
+                    cmid?.let { value -> put("up_to_cmid", value.toString()) }
                 }
             )
+        }.isSuccess
+
+        if (!marked) return
+
+        if (cmid == null) {
+            // The whole conversation was read, so the chat list can drop the
+            // badge immediately instead of waiting for the long-poll refresh.
+            _dialogs.update { dialogs ->
+                dialogs.map { dialog ->
+                    if (dialog.providerDialogId != providerDialogId) {
+                        dialog
+                    } else {
+                        dialog.copy(unreadCount = 0, isMarkedAsUnread = false)
+                    }
+                }
+            }
+
+            saveDialogsSoon()
+        }
+
+        // 6/7 long-poll events are not guaranteed for every peer, so the
+        // counter is re-read once the read receipt reached the newest row.
+        // Older rows are marked while scrolling and must not re-fetch the
+        // whole chat list on every step.
+        val newestId = histories.value[peerId.toString()]
+            ?.state?.value?.messages?.lastOrNull()?.messageId
+
+        if (cmid == null || newestId == null || messageIds.maxOrNull() == newestId) {
+            refreshDialogs()
         }
     }
 
@@ -1580,10 +1615,7 @@ class VkSession(
         indexExtended(response ?: JsonObject(emptyMap()))
 
         response?.array("items").objects()
-            .mapNotNull { item ->
-                val conversation = item.obj("conversation") ?: item
-                mapDialog(conversation)
-            }
+            .mapNotNull { item -> mapDialog(item) }
             .orEmpty()
     }
 
@@ -1635,6 +1667,11 @@ class VkSession(
         Result.success(Unit)
 
     override suspend fun clearSavedAnimations(): Result<Unit> = Result.success(Unit)
+
+    override suspend fun sendChatActivity(
+        providerDialogId: String,
+        activity: com.mrboomdev.scrollix.data.model.ChatActivity
+    ): Result<Unit> = sendChatActivityImpl(providerDialogId, activity)
 
     override suspend fun sendSticker(
         providerDialogId: String,
@@ -1690,6 +1727,32 @@ class VkSession(
         // `messages.getConversations` does not report it back.
         saveDialogsSoon()
 
+        Unit
+    }
+
+    override suspend fun isDialogMuted(providerDialogId: String): Boolean? {
+        val peerId = parsePeerId(providerDialogId) ?: return null
+        return peerId in mutedDialogIds
+    }
+
+    /** `time = -1` mutes forever, `0` restores notifications. */
+    override suspend fun setDialogMuted(
+        providerDialogId: String,
+        muted: Boolean
+    ): Result<Unit> = runCatchingApi {
+        val peerId = parsePeerId(providerDialogId)
+            ?: throw SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id")
+
+        api?.call(
+            "account.setSilenceMode",
+            mapOf(
+                "peer_id" to peerId.toString(),
+                "time" to if (muted) "-1" else "0",
+                "sound" to if (muted) "0" else "1"
+            )
+        ) ?: throw SessionException(SessionErrorCode.Network, "VK is not connected")
+
+        if (muted) mutedDialogIds.add(peerId) else mutedDialogIds.remove(peerId)
         Unit
     }
 

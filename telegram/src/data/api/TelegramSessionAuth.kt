@@ -230,6 +230,13 @@ internal suspend fun TelegramSession.handleAuthorizationState(state: Authorizati
                 _authState.value = AuthState.Ready
 
                 if (!wasReady) {
+                    // The account is shown online while the client keeps this
+                    // option set; TDLib otherwise leaves the status to the
+                    // last value another run wrote.
+                    runCatching {
+                        client.setOption("online", OptionValueBoolean(true))
+                    }
+
                     loadProfileAndChats()
 
                     // Shortcut contents only arrive through updates, so the

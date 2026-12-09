@@ -47,7 +47,13 @@ data class AuthChallenge(
      */
     val oauthUrl: String? = null,
     /** Prefix of the redirect URL the embedded browser waits for. */
-    val oauthRedirectUri: String? = null
+    val oauthRedirectUri: String? = null,
+    /**
+     * Other callback prefixes the same provider may use. VK ID redirects to
+     * both `oauth.vk.com` and `oauth.vk.ru` depending on the flow, and a
+     * missed host left the browser sitting on the blank callback page.
+     */
+    val oauthRedirectAlternatives: List<String> = emptyList()
 )
 
 /** Value key used by `submitAuth` for a solved [AuthChallenge.captchaUrl]. */

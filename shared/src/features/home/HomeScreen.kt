@@ -32,7 +32,6 @@ import com.mrboomdev.scrollix.ui.components.appMenuItems
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.currentAdaptiveLayoutInfo
 import com.mrboomdev.scrollix.ui.icons.*
-import kotlinx.collections.immutable.toImmutableList
 
 internal const val TAB_ALL = 0
 internal const val TAB_DIRECT = 1
@@ -351,11 +350,9 @@ internal fun HomeScreen(
             }
 
             DialogList(
-                // Reordering the pins works on every folder at once, so the
-                // current tab's filter must not hide a pinned chat.
-                entries = if (isReorderingPinned) {
-                    entries.toImmutableList()
-                } else pageEntries,
+                // Reordering stays inside the open folder: a pinned chat of
+                // another folder must not be dragged past this one.
+                entries = pageEntries,
                 mergeDuplicates = isMergeDuplicateDialogs,
                 isDialogsLoading = isDialogsLoading,
                 hasAccounts = accountState.accounts.isNotEmpty(),

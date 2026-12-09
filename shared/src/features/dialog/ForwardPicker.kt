@@ -13,6 +13,8 @@ import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.input.clearText
+import androidx.compose.foundation.text.input.rememberTextFieldState
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -122,6 +124,7 @@ internal fun ForwardPicker(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ForwardPickerBody(
     modifier: Modifier,
@@ -195,21 +198,27 @@ private fun ForwardPickerBody(
             }
         }
 
-        OutlinedTextField(
+        // The same field the rest of the app searches with. An outlined text
+        // field looked like a form input here, next to a grid of chats.
+        val searchBarState = rememberSearchBarState()
+        val searchState = rememberTextFieldState(initialText = query)
+
+        LaunchedEffect(searchState.text) {
+            val typed = searchState.text.toString()
+            if (typed != query) onQueryChange(typed)
+        }
+
+        SearchBarDefaults.InputField(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 8.dp),
-            value = query,
-            onValueChange = onQueryChange,
-            singleLine = true,
-            shape = RoundedCornerShape(16.dp),
+            textFieldState = searchState,
+            searchBarState = searchBarState,
+            onSearch = {},
             placeholder = { Text("Search chats") },
-            leadingIcon = {
-                Icon(imageVector = search_icon, contentDescription = null)
-            },
             trailingIcon = {
                 if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
+                    IconButton(onClick = { searchState.clearText() }) {
                         Icon(
                             imageVector = close_icon,
                             contentDescription = "Clear search"

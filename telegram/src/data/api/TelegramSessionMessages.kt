@@ -544,7 +544,7 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
                 caption = fileCaption,
                 showCaptionAboveMedia = false,
                 selfDestructType = null,
-                hasSpoiler = false
+                hasSpoiler = attachment.isSpoiler
             )
         } else {
             InputMessageDocument(
