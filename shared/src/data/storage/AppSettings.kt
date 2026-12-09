@@ -4,8 +4,6 @@ import com.mrboomdev.scrollix.data.workspaces.HomeWorkspaceId
 import com.mrboomdev.scrollix.data.workspaces.Workspace
 import com.mrboomdev.scrollix.data.workspaces.defaultWorkspaces
 import com.mrboomdev.scrollix.data.workspaces.normalizeWorkspaces
-import com.mrboomdev.scrollix.features.home.key
-
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -137,7 +135,7 @@ data class AppSettings(
      * Chat list rows with a two-line last-message preview and a slightly
      * larger avatar. Off keeps the compact single-line row.
      */
-    val largeChatRows: Boolean = false,
+    val largeChatRows: Boolean = true,
     /**
      * Collapses a chat that several accounts share into one row with the
      * account avatars in a column. Off by default: merging hides the separate

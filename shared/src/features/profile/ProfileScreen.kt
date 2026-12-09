@@ -19,19 +19,16 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.Avatar
-import com.mrboomdev.scrollix.data.model.ChatMemberInfo
 import com.mrboomdev.scrollix.data.model.DialogKind
-import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.features.home.EmojiStatusIcon
 import com.mrboomdev.scrollix.isExpandedLayout
 import com.mrboomdev.scrollix.ui.components.AvatarImage
-import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.SkeletonList
+import com.mrboomdev.scrollix.ui.components.avatarShape
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetDialog
 import com.mrboomdev.scrollix.ui.components.dialog.StickerSetTarget
@@ -604,6 +601,16 @@ internal fun ProfileScreen(
                 }
 
                 if (sharedMedia != null) {
+					item(
+						key = "shared-media-divider",
+						contentType = "shared-media-divider"
+					) {
+						HorizontalDivider(
+							modifier = Modifier.padding(top = 12.dp),
+							color = MaterialTheme.colorScheme.surfaceContainer
+						)
+					}
+
                     // The tabs stay pinned to the top of the list while the
                     // rows of the selected tab scroll under them.
                     stickyHeader(key = "shared-media-tabs") {

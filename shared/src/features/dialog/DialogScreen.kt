@@ -91,7 +91,8 @@ internal fun DialogScreen(
     val emojiPickerAnchor = remember { mutableStateOf<Rect?>(null) }
     val emojiButtonInteraction = remember { MutableInteractionSource() }
 
-    val isMobileLayout = currentAdaptiveLayoutInfo().size < AdaptiveLayoutSize.EXPANDED
+	val layoutInfo = currentAdaptiveLayoutInfo()
+    val isMobileLayout = layoutInfo.size < AdaptiveLayoutSize.EXPANDED
 
     LaunchedEffect(viewModel) {
         viewModel.begin()
@@ -287,21 +288,29 @@ internal fun DialogScreen(
         Box(modifier = Modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
-                .fillMaxSize()
-                .screenBlur(actionBlur)
-                .windowInsetsPadding(
-                    WindowInsets.safeDrawing.only(
-                        WindowInsetsSides.Top + WindowInsetsSides.Horizontal
-                    )
-                )
-                .imePadding()
+				.fillMaxSize()
+				.screenBlur(actionBlur)
+				.windowInsetsPadding(
+					WindowInsets.safeDrawing.only(
+						WindowInsetsSides.Top + WindowInsetsSides.Horizontal
+					)
+				)
+				.imePadding()
         ) {
             if (topicsSupported) {
                 ForumTopicRail(
+					modifier = if(layoutInfo.isTwoPane) {
+						Modifier
+							.background(MaterialTheme.colorScheme.outlineVariant)
+							.padding(start = 1.dp)
+							.background(MaterialTheme.colorScheme.surface)
+					} else Modifier,
+
                     topics = forumTopics,
                     activeTopicId = activeForumTopic?.id,
                     isLoading = isForumLoading,
                     session = session,
+
                     onSelect = { topic ->
                         activeForumTopic = topic
                         AppSettingsStore.update { current ->
@@ -311,14 +320,17 @@ internal fun DialogScreen(
                             )
                         }
                     },
-                    onManage = { showTopics = true }
+
+                    onManage = {
+						showTopics = true
+					}
                 )
             }
 
         Column(
             modifier = Modifier
-                .weight(1f)
-                .fillMaxHeight()
+				.weight(1f)
+				.fillMaxHeight()
         ) {
             // Search owns the top of the screen: the header and the pins
             // would compete with the results for the little vertical space a
@@ -375,8 +387,8 @@ internal fun DialogScreen(
             translationProgress?.takeIf { isTranslatingChat }?.let { progress ->
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 2.dp),
+						.fillMaxWidth()
+						.padding(horizontal = 16.dp, vertical = 2.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
@@ -395,8 +407,8 @@ internal fun DialogScreen(
 
             Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .weight(1f)
+					.fillMaxWidth()
+					.weight(1f)
             ) {
                 DialogChatBackground(
                     wallpaper = dialog?.wallpaper,
