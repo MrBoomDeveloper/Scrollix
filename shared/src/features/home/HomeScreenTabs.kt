@@ -1,21 +1,11 @@
 package com.mrboomdev.scrollix.features.home
 
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -320,12 +310,19 @@ internal fun HomeTab(
     label: String,
     icon: ImageVector,
     unreadCount: Int = 0,
+	noPadding: Boolean,
     onClick: () -> Unit
 ) {
     FilterChip(
         modifier = modifier,
         selected = selected,
         onClick = onClick,
+
+		contentPadding = if(noPadding) {
+			PaddingValues()
+		} else FilterChipDefaults.ContentPadding,
+		
+		horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
         
         colors = FilterChipDefaults.filterChipColors(
             selectedContainerColor = MaterialTheme.colorScheme.primary,
@@ -361,48 +358,4 @@ internal fun HomeTab(
             )
         }
     )
-}
-
-/**
- * Rows of the dialog list. With merging enabled, every account copy of the
- * same chat becomes one row. Saved Messages merges per provider, and secret
- * chats merge by their peer (the provider identity already keys them that
- * way); identities without a provider id stay separate.
- */
-internal fun groupDuplicateDialogs(
-    entries: List<AccountDialogEntry>
-): ImmutableList<ImmutableList<AccountDialogEntry>> {
-    val byIdentity = LinkedHashMap<String, MutableList<AccountDialogEntry>>()
-    val rows = mutableListOf<List<AccountDialogEntry>>()
-
-    for (entry in entries) {
-        val identity = entry.dialog.identity
-
-        val key = when {
-            // Every account has its own Saved Messages chat, but they describe
-            // the same idea and merge across accounts of one provider.
-            entry.dialog.isSavedMessages -> "saved:${identity.providerId}"
-
-            identity.remoteId.isBlank() -> {
-                rows += listOf(entry)
-                continue
-            }
-
-            else -> "${identity.providerId}:${identity.remoteId}"
-        }
-
-        val existing = byIdentity[key]
-
-        if (existing == null) {
-            val group = mutableListOf(entry)
-            byIdentity[key] = group
-            rows += group
-        } else {
-            existing += entry
-        }
-    }
-
-    return rows.map { row ->
-		row.toImmutableList()
-	}.toImmutableList()
 }

@@ -346,7 +346,7 @@ internal fun HomeScreen(
                             gap(4.dp)
 
                             if(!isSingleRowFilters) {
-                                wrap(FlexWrap.Wrap)
+								wrap(FlexWrap.Wrap)
 								maxItemsInEachLine(if(isAllShown) 3 else 2)
                             }
                         }
@@ -375,14 +375,12 @@ internal fun HomeScreen(
                                         right = left + coordinates.size.width,
                                         bottom = top + coordinates.size.height
                                     )
-                                }.let {
-									if(isSingleRowFilters) return@let it
-									it.width(0.dp)
-								}
+                                }
 
                             when (page) {
                                 HomePage.All -> HomeTab(
                                     modifier = chipModifierForPage,
+									noPadding = !isSingleRowFilters,
                                     selected = selectedTab == TAB_ALL,
                                     label = "All",
                                     icon = home_icon,
@@ -392,6 +390,7 @@ internal fun HomeScreen(
 
                                 is HomePage.Tab -> HomeTab(
                                     modifier = chipModifierForPage,
+									noPadding = !isSingleRowFilters,
                                     selected = selectedTab == page.index,
                                     label = page.chipTitle(),
                                     icon = when (page.index) {
