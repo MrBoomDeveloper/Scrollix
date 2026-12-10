@@ -44,8 +44,12 @@ import kotlin.math.roundToInt
 @Composable
 actual fun PlatformTextSelectionToolbar(content: @Composable () -> Unit) {
     val controller = remember { SelectionToolbarController() }
+    val quoteAction = remember { SelectionQuoteAction() }
 
-    CompositionLocalProvider(LocalTextToolbar provides controller) {
+    CompositionLocalProvider(
+        LocalTextToolbar provides controller,
+        LocalSelectionQuoteAction provides quoteAction
+    ) {
         Box(modifier = Modifier.fillMaxSize()) {
             content()
 
@@ -54,6 +58,7 @@ actual fun PlatformTextSelectionToolbar(content: @Composable () -> Unit) {
             if (menu != null) {
                 SelectionMenuPopup(
                     menu = menu,
+                    quoteAction = quoteAction,
                     onDismiss = { controller.hide() }
                 )
             }
@@ -101,6 +106,7 @@ private data class SelectionMenu(
 @Composable
 private fun SelectionMenuPopup(
     menu: SelectionMenu,
+    quoteAction: SelectionQuoteAction,
     onDismiss: () -> Unit
 ) {
     val density = LocalDensity.current
@@ -140,6 +146,7 @@ private fun SelectionMenuPopup(
             Row {
                 SelectionActions(
                     menu = menu,
+                    quoteAction = quoteAction,
                     onDone = onDismiss
                 )
             }
@@ -186,8 +193,18 @@ private class SelectionMenuPosition(
 @Composable
 private fun SelectionActions(
     menu: SelectionMenu,
+    quoteAction: SelectionQuoteAction,
     onDone: () -> Unit
 ) {
+    // A message bubble registers this while a passage is selected, so quoting
+    // lives in the same toolbar as Copy instead of inside the bubble.
+    quoteAction.quote?.let { action ->
+        SelectionAction("Quote") {
+            action()
+            onDone()
+        }
+    }
+
     // Order matches the desktop context menu the app already shows: cut,
     // copy, paste, then the whole-text action.
     menu.onCut?.let { action ->

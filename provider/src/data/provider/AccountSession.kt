@@ -93,8 +93,14 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
      * The message window of a dialog together with its pagination state.
      * The returned flow is stable for the lifetime of the dialog, so the UI
      * can remember it and never lose the loaded range on recomposition.
+     *
+     * [threadId] scopes the window to a forum topic (or another provider
+     * thread); 0 is the chat itself.
      */
-    fun messageHistory(providerDialogId: String): StateFlow<MessageHistory>
+    fun messageHistory(
+        providerDialogId: String,
+        threadId: Long = 0L
+    ): StateFlow<MessageHistory>
 
     suspend fun start()
 
@@ -124,8 +130,17 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
      * QR code that device shows. Only works for an authorized session.
      */
     suspend fun confirmQrCodeAuthentication(link: String): Result<Unit>
-    suspend fun loadMessages(providerDialogId: String, limit: Int = 50): Result<Unit>
-    suspend fun loadOlderMessages(providerDialogId: String, limit: Int = 50): Result<Boolean>
+    suspend fun loadMessages(
+        providerDialogId: String,
+        limit: Int = 50,
+        threadId: Long = 0L
+    ): Result<Unit>
+
+    suspend fun loadOlderMessages(
+        providerDialogId: String,
+        limit: Int = 50,
+        threadId: Long = 0L
+    ): Result<Boolean>
 
     /**
      * Jumps to the true beginning of a chat, keeping the previously loaded
@@ -133,13 +148,15 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
      */
     suspend fun jumpToBeginning(
         providerDialogId: String,
-        limit: Int = 50
+        limit: Int = 50,
+        threadId: Long = 0L
     ): Result<Boolean> = Result.success(false)
 
     /** Fills one page of the undiscovered gap after [jumpToBeginning]. */
     suspend fun loadNewerMessages(
         providerDialogId: String,
-        limit: Int = 50
+        limit: Int = 50,
+        threadId: Long = 0L
     ): Result<Boolean> = Result.success(false)
 
     /**
@@ -273,7 +290,11 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         )
     )
 
-    suspend fun loadMessagesUntil(providerDialogId: String, messageId: Long): Result<Boolean>
+    suspend fun loadMessagesUntil(
+        providerDialogId: String,
+        messageId: Long,
+        threadId: Long = 0L
+    ): Result<Boolean>
 
     /**
      * Loads a window around [messageId] without paging through the chat from
@@ -284,8 +305,9 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
     suspend fun loadMessagesAround(
         providerDialogId: String,
         messageId: Long,
-        radius: Int = 50
-    ): Result<Boolean> = loadMessagesUntil(providerDialogId, messageId)
+        radius: Int = 50,
+        threadId: Long = 0L
+    ): Result<Boolean> = loadMessagesUntil(providerDialogId, messageId, threadId)
     /**
      * Loads the replies of a message thread. For channel comments the replies
      * live in a different chat, which [ChatMessageThread.chatId] exposes.
@@ -345,7 +367,8 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
         sendSilently: Boolean = false,
-        replyQuote: MessageReplyQuote? = null
+        replyQuote: MessageReplyQuote? = null,
+        threadId: Long = 0L
     ): Result<Unit>
     suspend fun sendFile(
         providerDialogId: String,
@@ -362,20 +385,23 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         customEmojis: List<CustomEmojiSpan> = emptyList(),
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
-        sendSilently: Boolean = false
+        sendSilently: Boolean = false,
+        threadId: Long = 0L
     ): Result<Unit>
     /** Sends a recorded voice note (server-side Telegram voice message). */
     suspend fun sendVoiceNote(
         providerDialogId: String,
         path: String,
-        durationSeconds: Int
+        durationSeconds: Int,
+        threadId: Long = 0L
     ): Result<Unit> = sendFile(providerDialogId, path, asPhoto = false)
 
     /** Sends a recorded round video note. */
     suspend fun sendVideoNote(
         providerDialogId: String,
         path: String,
-        durationSeconds: Int
+        durationSeconds: Int,
+        threadId: Long = 0L
     ): Result<Unit> = sendFile(providerDialogId, path, asPhoto = false)
 
     /**
@@ -398,7 +424,8 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         isQuiz: Boolean = false,
         /** Index of the correct answer inside [options], for quizzes. */
         correctOptionIndex: Int? = null,
-        explanation: String = ""
+        explanation: String = "",
+        threadId: Long = 0L
     ): Result<Unit> = Result.failure(UnsupportedOperationException("Polls are not available"))
 
     /**
@@ -410,7 +437,8 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         providerDialogId: String,
         latitude: Double,
         longitude: Double,
-        livePeriodSeconds: Int = 0
+        livePeriodSeconds: Int = 0,
+        threadId: Long = 0L
     ): Result<Long> = Result.failure(
         UnsupportedOperationException("Location sharing is not available")
     )
@@ -421,7 +449,11 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         messageId: Long
     ): Result<Unit> = Result.success(Unit)
 
-    suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray)
+    suspend fun markMessagesRead(
+        providerDialogId: String,
+        messageIds: LongArray,
+        threadId: Long = 0L
+    )
 
     /**
      * Reports a transient hint to the other side of the chat: that this user
@@ -900,7 +932,11 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
             TelegramLinkTarget.Dialog(providerDialogId)
         }
 
-    suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia): Result<Unit>
+    suspend fun sendSticker(
+        providerDialogId: String,
+        sticker: MessageMedia,
+        threadId: Long = 0L
+    ): Result<Unit>
 
     /**
      * Sends sticker bytes that came from another provider's sticker pack.
@@ -917,7 +953,11 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
         UnsupportedOperationException("Cross-provider stickers are not supported")
     )
 
-    suspend fun sendAnimation(providerDialogId: String, animation: MessageMedia): Result<Unit>
+    suspend fun sendAnimation(
+        providerDialogId: String,
+        animation: MessageMedia,
+        threadId: Long = 0L
+    ): Result<Unit>
 
     /**
      * Sends an animation that came from another provider as raw bytes.

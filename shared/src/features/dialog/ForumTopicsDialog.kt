@@ -80,6 +80,9 @@ fun ForumTopicsDialog(
     session: AccountSession,
     providerDialogId: String,
     title: String,
+    /** When set, selecting a topic hands it to the chat screen instead of
+     * opening a second copy of the history inside this dialog. */
+    onOpenTopic: ((Long) -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     var topics by remember(providerDialogId) { mutableStateOf<List<ChatTopic>>(emptyList()) }
@@ -169,7 +172,14 @@ fun ForumTopicsDialog(
                     canManage = session.supportsTopicManagement,
                     canNotify = session.supportsTopicNotifications,
                     busyTopicId = busyTopicId,
-                    onSelect = { selected = it },
+                    onSelect = { topic ->
+                        if (onOpenTopic != null) {
+                            onOpenTopic(topic.id)
+                            onDismiss()
+                        } else {
+                            selected = topic
+                        }
+                    },
                     onCreate = {
                         titleInput = ""
                         actionError = null
@@ -611,6 +621,21 @@ internal fun TopicMessages(
 
     LaunchedEffect(topic.id) {
         load()
+    }
+
+    // A topic is read once its newest row is on screen, exactly like a chat.
+    // The list opens at the bottom and pages older rows upwards, so reaching
+    // the end is the moment the reader has seen everything loaded.
+    LaunchedEffect(messages.size, listState.canScrollForward) {
+        if (messages.isEmpty() || listState.canScrollForward) return@LaunchedEffect
+
+        session.markMessagesRead(
+            providerDialogId = providerDialogId,
+            messageIds = messages
+                .takeLast(50)
+                .map { message -> message.messageId }
+                .toLongArray()
+        )
     }
 
     val stickyDate by remember(messages, listState, hasMoreOlder) {

@@ -16,9 +16,17 @@ import kotlinx.coroutines.launch
 /** Loads one post's discussion. Writing a comment is not offered. */
 internal class FeedCommentsViewModel(
     private val accountId: String,
-    private val postId: String
+    private val postId: String,
+    initialPost: FeedItem? = takePreview(accountId, postId)
 ) : ViewModel() {
-    var thread by mutableStateOf<FeedCommentThread?>(null)
+    // The feed already has the post on screen when the reader opens its
+    // comments, so the header is painted from that copy instead of waiting
+    // for the discussion request to return the same post.
+    var thread by mutableStateOf(
+        initialPost?.let { post ->
+            FeedCommentThread(post = post)
+        }
+    )
         private set
 
     var isLoading by mutableStateOf(false)
@@ -176,6 +184,19 @@ internal class FeedCommentsViewModel(
     }
 
     private fun feedSession(): FeedSession? = ApiManager.session(accountId) as? FeedSession
+
+    internal companion object {
+        private val previews = mutableMapOf<String, FeedItem>()
+
+        /** Hands the feed's own copy of [post] to the comments screen. */
+        fun rememberPreview(post: FeedItem) {
+            previews["${post.accountId}:${post.id}"] = post
+        }
+
+        /** Takes the handed copy once; a later open loads the post again. */
+        fun takePreview(accountId: String, postId: String): FeedItem? =
+            previews.remove("$accountId:$postId")
+    }
 
     private fun updateComment(commentId: String, transform: (FeedComment) -> FeedComment) {
         val current = thread ?: return

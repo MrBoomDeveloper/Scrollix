@@ -83,7 +83,7 @@ internal fun ChatMessage.hasFrameFreeMedia(): Boolean {
         media.first().kind == MessageMediaKind.VideoNote
 }
 
-@OptIn(ExperimentalFlexBoxApi::class)
+
 @Composable
 fun MessageBubble(
     modifier: Modifier = Modifier,
@@ -761,22 +761,13 @@ fun MessageBubble(
                                 (message.richBlocks.isEmpty() || shownTranslation != null) &&
                                 (shownTranslation != null || message.text.isNotBlank())
 
-                            // A message taller than half the window scrolls
-                            // inside its own bubble: the chat keeps its own
-                            // scroll, and a long post is read without leaving
-                            // the message. Text is no longer selectable here -
-                            // the context menu opens the selectable copy.
-                            val textScroll = remember(message.messageId) { ScrollState(0) }
-                            val textMaxHeight = with(density) {
-                                (LocalWindowInfo.current.containerSize.height / 2f).toDp()
-                            }.coerceAtLeast(160.dp)
-
+                            // The chat owns the only scroll. A bubble grows
+                            // with its text, and a message taller than the
+                            // window is scrolled as a whole in the message
+                            // menu instead of trapping a second scroll bar
+                            // inside the text.
                             if (message.richBlocks.isNotEmpty() && shownTranslation == null) {
-                                Box(
-                                    modifier = Modifier
-                                        .heightIn(max = textMaxHeight)
-                                        .verticalScroll(textScroll)
-                                ) {
+                                Box {
                                     RichMessageContent(
                                         modifier = Modifier.padding(bottom = 2.dp),
                                         blocks = message.richBlocks,
@@ -790,10 +781,7 @@ fun MessageBubble(
                                 }
                             } else if (shownTranslation != null || message.text.isNotBlank()) {
                                 Box(
-                                    modifier = Modifier
-                                        .heightIn(max = textMaxHeight)
-                                        .verticalScroll(textScroll)
-										.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     CustomEmojiMessageText(
                                         modifier = Modifier.padding(bottom = 2.dp),

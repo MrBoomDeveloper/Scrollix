@@ -61,7 +61,13 @@ internal fun CustomEmojiMessageText(
     /** Dialog previews keep spoilers masked and have no tap-to-reveal. */
     spoilersPermanentlyHidden: Boolean = false,
     /** Dialog previews are one row of the chat list: no link may steal the tap. */
-    linksClickable: Boolean = true
+    linksClickable: Boolean = true,
+    /**
+     * Text prepended to [text] in the same flow, e.g. the author of a chat
+     * list preview. Kept separate from [text] so formatting offsets stay
+     * valid.
+     */
+    leadingText: String? = null
 ) {
     val spans = emojis
         .filter { span ->
@@ -80,7 +86,8 @@ internal fun CustomEmojiMessageText(
         onPhoneClick == null &&
         onHashtagClick == null &&
         mentionAvatars.isEmpty() &&
-        highlightQuery.isNullOrBlank()
+        highlightQuery.isNullOrBlank() &&
+        leadingText.isNullOrEmpty()
     ) {
         Text(
             modifier = modifier,
@@ -129,6 +136,12 @@ internal fun CustomEmojiMessageText(
     val hiddenRanges = mutableListOf<IntRange>()
 
     val built = buildAnnotatedString {
+        if (!leadingText.isNullOrEmpty()) {
+            withStyle(SpanStyle(color = color.copy(alpha = 0.75f))) {
+                append(leadingText)
+            }
+        }
+
         if (spans.isEmpty()) {
             // Most messages have no custom emoji, so this is the path that
             // decides whether mentions, links and phone numbers are tappable.

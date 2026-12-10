@@ -52,9 +52,19 @@ import kotlinx.coroutines.Job
  */
 internal class DialogScreenViewModel(
     val accountId: String,
-    val providerDialogId: String
+    val providerDialogId: String,
+    /** Forum topic this screen is scoped to; 0 is the chat itself. */
+    val threadId: Long = 0L
 ) : ViewModel() {
     val session: AccountSession? = ApiManager.session(accountId)
+
+    /** Scroll position key; a topic keeps its own place in the chat. */
+    val scrollPositionKey: String
+        get() = if (threadId == 0L) providerDialogId else "$providerDialogId#$threadId"
+
+    /** True when this screen shows one forum topic instead of the chat. */
+    val isTopic: Boolean
+        get() = threadId != 0L
 
     /** Queued text and file sends, rendered as rows while they wait. */
     var pendingMessages by mutableStateOf<List<ChatMessage>>(emptyList())

@@ -12,7 +12,10 @@ import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -105,14 +108,25 @@ internal fun DialogList(
 		onMovePinned(from.key.toString(), to.key.toString())
 	}
 
-	    LaunchedEffect(scrollToTopSignal) {
-		if (scrollToTopSignal > 0) {
-			listState.animateScrollToItem(0)
-		}
-	}
+    // The counters are global and survive this composable. Only a change
+    // made while the list is on screen may move it: applying the value that
+    // was already there when the screen came back from another root scrolled
+    // the restored list to the top.
+    var handledScrollToTop by remember { mutableStateOf(scrollToTopSignal) }
+    var handledResetKey by remember { mutableStateOf(resetScrollKey) }
+
+    LaunchedEffect(scrollToTopSignal) {
+        if (scrollToTopSignal != handledScrollToTop) {
+            handledScrollToTop = scrollToTopSignal
+            listState.animateScrollToItem(0)
+        }
+    }
 
     LaunchedEffect(resetScrollKey) {
-        listState.scrollToItem(0)
+        if (resetScrollKey != handledResetKey) {
+            handledResetKey = resetScrollKey
+            listState.scrollToItem(0)
+        }
     }
 
     LazyColumn(modifier = modifier, state = listState) {

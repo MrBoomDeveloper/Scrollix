@@ -99,7 +99,8 @@ internal suspend fun TelegramSession.sendChecklistImpl(
     tasks: List<String>,
     othersCanAddTasks: Boolean,
     othersCanMarkTasksAsDone: Boolean,
-    replyToMessageId: Long?
+    replyToMessageId: Long?,
+    threadId: Long = 0L
 ): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
@@ -124,26 +125,37 @@ internal suspend fun TelegramSession.sendChecklistImpl(
         othersCanMarkTasksAsDone = othersCanMarkTasksAsDone
     )
 
-    return try {
-        when (val result = client.sendMessage(
-            chatId = chatId,
-            replyTo = replyToMessageId?.let { messageId ->
-                InputMessageReplyToMessage(
-                    messageId = messageId,
-                    quote = null,
-                    checklistTaskId = 0,
-                    pollOptionId = ""
-                )
-            },
-            inputMessageContent = InputMessageChecklist(checklist)
-        )) {
-            is TdlResult.Success -> {
-                upsertMessage(result.result)
-                Result.success(Unit)
-            }
+    val replyTo = replyToMessageId?.let { messageId ->
+        InputMessageReplyToMessage(
+            messageId = messageId,
+            quote = null,
+            checklistTaskId = 0,
+            pollOptionId = ""
+        )
+    }
 
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
+    return try {
+        var lastFailure: TdlResult.Failure? = null
+
+        for (topic in messageTopicCandidates(threadId)) {
+            when (val result = client.sendMessage(
+                chatId = chatId,
+                topicId = topic,
+                replyTo = replyTo,
+                inputMessageContent = InputMessageChecklist(checklist)
+            )) {
+                is TdlResult.Success -> {
+                    upsertMessage(result.result)
+                    return Result.success(Unit)
+                }
+
+                is TdlResult.Failure -> lastFailure = result
+            }
         }
+
+        Result.failure(
+            lastFailure?.toSessionException() ?: Exception("Checklist was not sent")
+        )
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {

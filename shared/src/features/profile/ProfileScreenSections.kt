@@ -112,7 +112,6 @@ internal fun PersonalChannelCard(
     }
 }
 
-@OptIn(ExperimentalGridApi::class)
 @Composable
 internal fun CommonGroupsSection(
     groups: List<CommonGroup>,

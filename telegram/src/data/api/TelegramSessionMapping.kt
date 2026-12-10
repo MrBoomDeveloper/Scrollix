@@ -1048,26 +1048,21 @@ internal fun TelegramSession.chatSetBackgroundText(
     return "$actor set the wallpaper"
 }
 
-/** Last-resort label for a service type not handled explicitly. */
+/**
+ * Last-resort label for a service type not handled explicitly. A type this
+ * build cannot name carries no useful sentence: an empty string keeps the
+ * chat list preview empty and makes the service pill disappear instead of
+ * showing an internal class name.
+ */
 internal fun TelegramSession.fallbackServiceText(content: MessageContent): String {
     // TDLib discards the payload of a content type it does not know, so
     // MessageUnsupported carries nothing to render. Tell the user what to do
-    // instead of naming this library build in the chat.
+    // instead of leaving the row unexplained.
     if (content is MessageUnsupported) {
         return "This message type isn't supported yet. Update Scrollix to see it."
     }
 
-    val name = content::class.simpleName
-        ?.removePrefix("Message")
-        ?.replace(Regex("(?<=[a-z0-9])(?=[A-Z])"), " ")
-        ?.trim()
-        .orEmpty()
-
-    return if (name.isBlank()) {
-        "Service message"
-    } else {
-        "Service message: $name"
-    }
+    return ""
 }
 
 internal fun TelegramSession.mapReactions(interactionInfo: MessageInteractionInfo?): List<MessageReactionInfo> {

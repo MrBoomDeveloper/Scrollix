@@ -18,7 +18,9 @@ settings:
   android:
     namespace: com.mrboomdev.scrollix
     applicationId: com.mrboomdev.scrollix
-    compileSdk: 37
+    compileSdk:
+      apiLevel: 37
+      minorApiLevel: 1
     targetSdk: 37
     minSdk: 30
     versionCode: 7

@@ -225,7 +225,7 @@ internal suspend fun TelegramSession.clearSavedAnimationsImpl(): Result<Unit> {
     }
 }
 
-internal suspend fun TelegramSession.sendStickerImpl(providerDialogId: String, sticker: MessageMedia): Result<Unit> {
+internal suspend fun TelegramSession.sendStickerImpl(providerDialogId: String, sticker: MessageMedia, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
     val fileId = sticker.stickerFileId ?: sticker.fileId
@@ -241,7 +241,8 @@ internal suspend fun TelegramSession.sendStickerImpl(providerDialogId: String, s
                 height = sticker.height
             ),
             emoji = ""
-        )
+        ),
+        topicId = threadId
     )
 }
 
@@ -295,7 +296,7 @@ internal suspend fun TelegramSession.sendStickerBytesImpl(providerDialogId: Stri
     )
 }
 
-internal suspend fun TelegramSession.sendAnimationImpl(providerDialogId: String, animation: MessageMedia): Result<Unit> {
+internal suspend fun TelegramSession.sendAnimationImpl(providerDialogId: String, animation: MessageMedia, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
     val fileId = animation.fileId
@@ -315,7 +316,8 @@ internal suspend fun TelegramSession.sendAnimationImpl(providerDialogId: String,
             caption = null,
             showCaptionAboveMedia = false,
             hasSpoiler = false
-        )
+        ),
+        topicId = threadId
     )
 }
 

@@ -1,7 +1,6 @@
 package com.mrboomdev.scrollix.features.profile
 
 import androidx.compose.foundation.layout.BoxWithConstraints
-import androidx.compose.foundation.layout.ExperimentalGridApi
 import androidx.compose.foundation.layout.Grid
 import androidx.compose.foundation.layout.GridScope
 import androidx.compose.foundation.layout.GridTrackSize
@@ -16,7 +15,6 @@ import androidx.compose.ui.unit.dp
  * Each column will be at least [minColumnWidth] wide and grow equally
  * to fill the remaining space.
  */
-@OptIn(ExperimentalGridApi::class)
 @Composable
 fun AdaptiveGrid(
     modifier: Modifier = Modifier,

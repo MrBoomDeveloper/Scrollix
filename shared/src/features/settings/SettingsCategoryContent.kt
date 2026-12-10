@@ -11,6 +11,7 @@ import com.mrboomdev.scrollix.ui.icons.home_icon
 import com.mrboomdev.scrollix.ui.icons.image_icon
 import com.mrboomdev.scrollix.ui.icons.merge_icon
 import com.mrboomdev.scrollix.ui.icons.mood_icon
+import com.mrboomdev.scrollix.ui.icons.palette_icon
 import com.mrboomdev.scrollix.ui.icons.tab_icon
 import com.mrboomdev.scrollix.ui.icons.videocam_icon
 import com.mrboomdev.scrollix.ui.icons.view_list_icon
@@ -116,6 +117,14 @@ internal fun SettingsCategoryContent(
                     subtitle = "${settings.avatarCornerPercent}% corner rounding",
                     selected = false,
                     onClick = { onOpenScreen(SettingsSubScreen.AvatarShape) }
+                )
+
+                SettingsNavRow(
+                    icon = palette_icon,
+                    title = "Accent color",
+                    subtitle = settings.accentColor.label,
+                    selected = false,
+                    onClick = { onOpenScreen(SettingsSubScreen.AccentColor) }
                 )
 
                 SettingsNavRow(

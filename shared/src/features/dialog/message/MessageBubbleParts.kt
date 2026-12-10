@@ -107,7 +107,7 @@ internal fun MessageFooter(
     }
 }
 
-@OptIn(ExperimentalFoundationApi::class, ExperimentalFlexBoxApi::class)
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 internal fun MessageReactionsRow(
     modifier: Modifier = Modifier,

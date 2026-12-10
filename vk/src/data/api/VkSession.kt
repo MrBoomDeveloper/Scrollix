@@ -202,7 +202,7 @@ class VkSession(
     internal val sessionPath: String
         get() = "vk/$accountId/session.json"
 
-    override fun messageHistory(providerDialogId: String): StateFlow<MessageHistory> {
+    override fun messageHistory(providerDialogId: String, threadId: Long): StateFlow<MessageHistory> {
         return historyFor(providerDialogId)?.state ?: emptyHistory
     }
 
@@ -782,14 +782,14 @@ class VkSession(
         }
     }
 
-    override suspend fun loadMessages(providerDialogId: String, limit: Int): Result<Unit> {
+    override suspend fun loadMessages(providerDialogId: String, limit: Int, threadId: Long): Result<Unit> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id"))
 
         return history.loadLatest(limit)
     }
 
-    override suspend fun loadOlderMessages(providerDialogId: String, limit: Int): Result<Boolean> {
+    override suspend fun loadOlderMessages(providerDialogId: String, limit: Int, threadId: Long): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id"))
 
@@ -798,7 +798,8 @@ class VkSession(
 
     override suspend fun loadMessagesUntil(
         providerDialogId: String,
-        messageId: Long
+        messageId: Long,
+        threadId: Long
     ): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id"))
@@ -809,7 +810,8 @@ class VkSession(
     override suspend fun loadMessagesAround(
         providerDialogId: String,
         messageId: Long,
-        radius: Int
+        radius: Int,
+        threadId: Long
     ): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id"))
@@ -897,7 +899,8 @@ class VkSession(
         formatting: List<MessageTextFormat>,
         scheduling: MessageScheduling?,
         sendSilently: Boolean,
-        replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?
+        replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?,
+        threadId: Long
     ): Result<Unit> = runCatchingApi {
         val peerId = parsePeerId(providerDialogId)
             ?: throw SessionException(SessionErrorCode.InvalidRequest, "Invalid VK peer id")
@@ -935,7 +938,8 @@ class VkSession(
         customEmojis: List<CustomEmojiSpan>,
         formatting: List<MessageTextFormat>,
         scheduling: MessageScheduling?,
-        sendSilently: Boolean
+        sendSilently: Boolean,
+        threadId: Long
     ): Result<Unit> = runCatchingApi {
         if (attachments.isEmpty()) return@runCatchingApi
 
@@ -966,33 +970,47 @@ class VkSession(
     }
 
     /**
-     * VK marks a dialog read `up_to_cmid`; `start_message_id` is not a field of
-     * `messages.markAsRead` in this client. Without a resolvable cmid the whole
-     * conversation is marked read.
+     * VK marks messages read either up to a conversation message id or, with
+     * `mark_conversation_as_read`, whole. The flag is what actually clears the
+     * unread counter of a conversation; a bare `peer_id` leaves it untouched
+     * on the server even when the request succeeds.
      */
-    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) {
+    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray, threadId: Long) {
         val peerId = parsePeerId(providerDialogId) ?: return
         if (messageIds.isEmpty()) return
 
+        val newestId = histories.value[peerId.toString()]
+            ?.state?.value?.messages?.lastOrNull()?.messageId
+        val reachedNewest = newestId != null && messageIds.maxOrNull() == newestId
+
         val cmid = resolveConversationMessageIds(peerId, messageIds)?.maxOrNull()
 
-        // `messages.markAsRead` has no `mark_conversation_as_read` field, so
-        // sending one made the request fail and the counter never moved. With
-        // only `peer_id` VK marks the whole conversation read.
-        val marked = runCatching {
+        // A missing cmid means the whole conversation is being read: there is
+        // no message to stop at. Reaching the newest row reads it as well.
+        val fullRead = reachedNewest || cmid == null
+
+        suspend fun mark(useFullReadFlag: Boolean): Boolean = runCatching {
             api?.call(
                 "messages.markAsRead",
                 buildMap {
                     put("peer_id", peerId.toString())
                     peerGroupId(peerId)?.let { group -> put("group_id", group.toString()) }
-                    cmid?.let { value -> put("up_to_cmid", value.toString()) }
+
+                    if (fullRead && useFullReadFlag) {
+                        put("mark_conversation_as_read", "1")
+                    } else {
+                        cmid?.let { value -> put("up_to_cmid", value.toString()) }
+                    }
                 }
             )
         }.isSuccess
 
+        // Older VK API versions rejected the flag; the cmid/peer-only call is
+        // the fallback, so a read receipt never gets lost because of it.
+        val marked = mark(useFullReadFlag = true) || mark(useFullReadFlag = false)
         if (!marked) return
 
-        if (cmid == null) {
+        if (cmid == null || fullRead) {
             // The whole conversation was read, so the chat list can drop the
             // badge immediately instead of waiting for the long-poll refresh.
             _dialogs.update { dialogs ->
@@ -1012,10 +1030,7 @@ class VkSession(
         // counter is re-read once the read receipt reached the newest row.
         // Older rows are marked while scrolling and must not re-fetch the
         // whole chat list on every step.
-        val newestId = histories.value[peerId.toString()]
-            ?.state?.value?.messages?.lastOrNull()?.messageId
-
-        if (cmid == null || newestId == null || messageIds.maxOrNull() == newestId) {
+        if (cmid == null || newestId == null || fullRead) {
             refreshDialogs()
         }
     }
@@ -1415,6 +1430,85 @@ class VkSession(
         resolveUserProfile(meId)
     }
 
+    /** VK exposes both the name/bio editor and the profile photo endpoints. */
+    override val supportsProfileEditing: Boolean get() = true
+
+    override suspend fun saveOwnProfile(
+        firstName: String,
+        lastName: String,
+        bio: String
+    ): Result<Unit> = runCatchingApi {
+        api?.call(
+            "account.saveProfileInfo",
+            mapOf(
+                "first_name" to firstName.trim(),
+                "last_name" to lastName.trim(),
+                "about" to bio.trim()
+            )
+        )
+
+        // The account row reads the cached user, so refresh it right away
+        // instead of waiting for the next dialog refresh.
+        resolveUserProfile(meId)
+        Unit
+    }
+
+    override suspend fun setOwnProfilePhoto(path: String): Result<Unit> = runCatchingApi {
+        val client = api ?: throw SessionException(
+            SessionErrorCode.Unauthorized,
+            "VK is not signed in"
+        )
+
+        val bytes = com.mrboomdev.scrollix.data.vk.network.vkReadFileBytes(path)
+            ?: throw SessionException(
+            SessionErrorCode.NotFound,
+            "Could not read the selected photo"
+        )
+
+        // `photos.getOwnerPhotoUploadServer` returns a one-shot URL; the
+        // uploaded result is only attached by `photos.saveOwnerPhoto`.
+        val server = client.callObject(
+            "photos.getOwnerPhotoUploadServer",
+            mapOf("owner_id" to "0")
+        )
+        val uploadUrl = server.string("upload_url") ?: throw SessionException(
+            SessionErrorCode.Unknown,
+            "VK did not return a photo upload URL"
+        )
+
+        val uploaded = client.upload(
+            uploadUrl = uploadUrl,
+            fieldName = "photo",
+            fileName = "avatar.jpg",
+            bytes = bytes,
+            contentType = "image/jpeg"
+        ) ?: throw SessionException(
+            SessionErrorCode.Network,
+            "Could not upload the profile photo"
+        )
+
+        val serverId = uploaded.string("server") ?: throw SessionException(
+            SessionErrorCode.Unknown,
+            "VK rejected the uploaded photo"
+        )
+        val photo = uploaded.string("photo") ?: throw SessionException(
+            SessionErrorCode.Unknown,
+            "VK rejected the uploaded photo"
+        )
+        val hash = uploaded.string("hash") ?: throw SessionException(
+            SessionErrorCode.Unknown,
+            "VK rejected the uploaded photo"
+        )
+
+        client.call(
+            "photos.saveOwnerPhoto",
+            mapOf("server" to serverId, "photo" to photo, "hash" to hash)
+        )
+
+        resolveUserProfile(meId)
+        Unit
+    }
+
     /** Profile of a multi-user chat built from the cached chat list entry. */
     private fun chatProfile(peerId: Long): UserProfileDetails {
         val dialog = _dialogs.value.firstOrNull { entry ->
@@ -1675,12 +1769,14 @@ class VkSession(
 
     override suspend fun sendSticker(
         providerDialogId: String,
-        sticker: MessageMedia
+        sticker: MessageMedia,
+        threadId: Long
     ): Result<Unit> = sendVkSticker(providerDialogId, sticker)
 
     override suspend fun sendAnimation(
         providerDialogId: String,
-        animation: MessageMedia
+        animation: MessageMedia,
+        threadId: Long
     ): Result<Unit> = unsupported("Animations")
 
     /**

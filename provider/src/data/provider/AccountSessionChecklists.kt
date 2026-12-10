@@ -19,7 +19,8 @@ interface ChecklistAuthoringSession {
         tasks: List<String>,
         othersCanAddTasks: Boolean = false,
         othersCanMarkTasksAsDone: Boolean = true,
-        replyToMessageId: Long? = null
+        replyToMessageId: Long? = null,
+        threadId: Long = 0L
     ): Result<Unit> = Result.failure(
         SessionException(SessionErrorCode.Unsupported, "Composing checklists is not supported")
     )

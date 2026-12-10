@@ -162,7 +162,8 @@ internal fun DialogScreenViewModel.sendMessage(
                 customEmojis = spans,
                 formatting = formatting,
                 scheduling = scheduling,
-                silent = silent
+                silent = silent,
+                threadId = threadId
             )
 
             startAttachmentSend(entry.id, isNew = true)
@@ -200,7 +201,8 @@ internal fun DialogScreenViewModel.sendMessage(
             customEmojis = spans,
             formatting = formatting,
             scheduling = scheduling,
-            silent = silent
+            silent = silent,
+            threadId = threadId
         )
 
         OutboxManager.sendNow(entry.id).onFailure { failure ->
@@ -308,13 +310,15 @@ internal fun DialogScreenViewModel.sendRecordedMedia(recording: RecordedMedia) {
             MediaRecordingKind.Voice -> currentSession.sendVoiceNote(
                 providerDialogId = providerDialogId,
                 path = recording.path,
-                durationSeconds = durationSeconds
+                durationSeconds = durationSeconds,
+                threadId = threadId
             )
 
             MediaRecordingKind.VideoNote -> currentSession.sendVideoNote(
                 providerDialogId = providerDialogId,
                 path = recording.path,
-                durationSeconds = durationSeconds
+                durationSeconds = durationSeconds,
+                threadId = threadId
             )
         }
 
@@ -354,7 +358,8 @@ internal fun DialogScreenViewModel.sendChecklist(draft: ChecklistDraft) {
             tasks = draft.tasks,
             othersCanAddTasks = draft.othersCanAddTasks,
             othersCanMarkTasksAsDone = draft.othersCanMarkTasksAsDone,
-            replyToMessageId = replyToMessageId
+            replyToMessageId = replyToMessageId,
+            threadId = threadId
         ).onSuccess {
             replyingTo = null
             replyQuote = null

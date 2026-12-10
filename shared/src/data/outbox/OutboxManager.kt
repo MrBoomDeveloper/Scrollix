@@ -103,7 +103,8 @@ object OutboxManager {
         customEmojis: List<CustomEmojiSpan> = emptyList(),
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
-        silent: Boolean = false
+        silent: Boolean = false,
+        threadId: Long = 0L
     ): OutboxEntry = enqueueText(
         providerId = providerId,
         accountId = accountId,
@@ -114,7 +115,8 @@ object OutboxManager {
         customEmojis = customEmojis,
         formatting = formatting,
         scheduling = scheduling,
-        silent = silent
+        silent = silent,
+        threadId = threadId
     )
 
     suspend fun enqueueText(
@@ -127,7 +129,8 @@ object OutboxManager {
         customEmojis: List<CustomEmojiSpan> = emptyList(),
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
-        silent: Boolean = false
+        silent: Boolean = false,
+        threadId: Long = 0L
     ): OutboxEntry = enqueueEntry(
         providerId = providerId,
         accountId = accountId,
@@ -139,7 +142,8 @@ object OutboxManager {
         customEmojis = customEmojis,
         formatting = formatting,
         scheduling = scheduling,
-        silent = silent
+        silent = silent,
+        threadId = threadId
     )
 
     /** Queues one or more files with an optional caption. */
@@ -153,7 +157,8 @@ object OutboxManager {
         customEmojis: List<CustomEmojiSpan> = emptyList(),
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
-        silent: Boolean = false
+        silent: Boolean = false,
+        threadId: Long = 0L
     ): OutboxEntry = enqueueEntry(
         providerId = providerId,
         accountId = accountId,
@@ -165,7 +170,8 @@ object OutboxManager {
         customEmojis = customEmojis,
         formatting = formatting,
         scheduling = scheduling,
-        silent = silent
+        silent = silent,
+        threadId = threadId
     )
 
     /** Queues an edit of an already delivered message. */
@@ -243,7 +249,8 @@ object OutboxManager {
                 formatting = entry.formatting,
                 scheduling = entry.scheduling,
                 sendSilently = entry.silent,
-                replyQuote = entry.replyQuote
+                replyQuote = entry.replyQuote,
+                threadId = entry.threadId
             )
 
             OutboxEntryKind.Files -> session.sendFiles(
@@ -260,7 +267,8 @@ object OutboxManager {
                 customEmojis = entry.customEmojis,
                 formatting = entry.formatting,
                 scheduling = entry.scheduling,
-                sendSilently = entry.silent
+                sendSilently = entry.silent,
+                threadId = entry.threadId
             )
 
             OutboxEntryKind.Edit -> {
@@ -612,7 +620,8 @@ object OutboxManager {
         formatting: List<MessageTextFormat> = emptyList(),
         scheduling: MessageScheduling? = null,
         silent: Boolean = false,
-        isCaptionEdit: Boolean = false
+        isCaptionEdit: Boolean = false,
+        threadId: Long = 0L
     ): OutboxEntry {
         val entry = OutboxEntry(
             id = randomId(),
@@ -620,6 +629,7 @@ object OutboxManager {
             providerId = providerId,
             accountId = accountId,
             providerDialogId = providerDialogId,
+            threadId = threadId,
             kind = kind,
             text = text,
             attachments = attachments,

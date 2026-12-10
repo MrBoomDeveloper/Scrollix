@@ -650,10 +650,15 @@ internal fun TelegramSession.messagePreviewFormatting(
 internal fun TelegramSession.messagePreview(message: Message?): String {
     if (message == null) return "No messages yet"
 
-    return messageBody(message.content)
+    val body = messageBody(message.content)
         .replace('\n', ' ')
         .trim()
-        .ifBlank { "Message" }
+
+    if (body.isNotEmpty()) return body
+
+    // A service event this build cannot describe has no preview sentence;
+    // an empty preview is cleaner than a placeholder that says nothing.
+    return if (isServiceContent(message.content)) "" else "Message"
 }
 
 internal fun TelegramSession.messageBody(content: MessageContent): String {

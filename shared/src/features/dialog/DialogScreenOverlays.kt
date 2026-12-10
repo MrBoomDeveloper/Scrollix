@@ -64,6 +64,8 @@ internal fun DialogChatOverlays(
     filePicker: FilePicker,
     /** Channel discussions open on the comments screen instead of a modal. */
     onOpenComments: (messageId: Long) -> Unit = {},
+    /** Switches the screen to a topic picked in the topic manager. */
+    onOpenTopic: (topicId: Long) -> Unit = {},
     onSend: () -> Unit
 ) = with(ui) {
     var forwardTopicQueue by remember { mutableStateOf<List<Dialog>>(emptyList()) }
@@ -460,6 +462,7 @@ internal fun DialogChatOverlays(
                 session = session,
                 providerDialogId = providerDialogId,
                 title = currentDialog.title,
+                onOpenTopic = onOpenTopic,
                 onDismiss = { showTopics = false }
             )
         }

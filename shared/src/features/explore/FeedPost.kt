@@ -28,6 +28,11 @@ fun FeedPost(
 	/** Author handle shown before [subtitle], e.g. `u/bob`. */
 	authorLine: String? = null,
 	text: String?,
+	/**
+	 * Line limit of [text]. The feed card keeps it short; a screen that shows
+	 * the post on its own passes a larger value so nothing is cut off.
+	 */
+	maxTextLines: Int = 8,
 	/** Attachments, in the provider's order. */
 	media: List<FeedMedia> = emptyList(),
 	/** Adult post: its media stays blurred until the reader taps it. */
@@ -144,7 +149,7 @@ fun FeedPost(
 
 				text?.also { text ->
 					Text(
-						maxLines = 8,
+						maxLines = maxTextLines,
 						overflow = TextOverflow.Ellipsis,
 						text = text
 					)

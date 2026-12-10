@@ -1,6 +1,7 @@
 package com.mrboomdev.scrollix.features.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -41,6 +42,19 @@ internal fun Dialog.hasUnreadIndicator(): Boolean = unreadCount > 0 || isMarkedA
  * name, or the account's own avatar and "You:" for an outgoing message.
  * Direct chats have no meaningful author here, so they show nothing.
  */
+/** Author prefix of a group preview, or null when the chat has no author. */
+internal fun dialogPreviewAuthor(dialog: Dialog): String? {
+	if (dialog.kind != DialogKind.Group) return null
+
+	return if (dialog.lastMessageIsOutgoing) {
+		"You: "
+	} else {
+		dialog.lastMessageSenderName
+			?.takeIf { name -> name.isNotBlank() }
+			?.let { name -> "$name: " }
+	}
+}
+
 @Composable
 internal fun DialogLastMessageAuthor(
     dialog: Dialog,
@@ -90,7 +104,9 @@ internal fun DialogPreviewText(
 	modifier: Modifier = Modifier,
 	dialog: Dialog,
 	session: AccountSession?,
-	maxLines: Int = 1
+	maxLines: Int = 1,
+	/** Author prefix rendered inside the same text flow, e.g. "You: ". */
+	leadingText: String? = null
 ) {
 	val emojis = dialog.previewCustomEmojis
 	var data by remember(dialog.providerDialogId, emojis) {
@@ -130,7 +146,8 @@ internal fun DialogPreviewText(
 		spoilersPermanentlyHidden = true,
 		// A tap anywhere on the row opens the chat; a preview link must not
 		// swallow it and navigate away from the list.
-		linksClickable = false
+		linksClickable = false,
+		leadingText = leadingText
 	)
 }
 
@@ -219,15 +236,39 @@ internal fun DialogItem(
 				modifier = Modifier.padding(8.dp)
 			) {
 				Box {
-					if(dialog.isSavedMessages) {
-						SavedMessagesAvatar(
-							modifier = Modifier.padding(end = 2.dp), size = avatarSize
-						)
-					} else {
-						AvatarImage(
-							modifier = Modifier.padding(end = 2.dp).size(avatarSize),
-							avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
-						)
+					// A thin ring marks a peer who is online right now. It is drawn
+					// outside the avatar with a 2 dp gap, so a round picture keeps
+					// its own edge and the ring never covers it.
+					val isOnline = dialog.statusText.equals("online", ignoreCase = true)
+
+					Box(
+						modifier = Modifier
+							.padding(end = 2.dp)
+							.size(avatarSize)
+							.then(
+								if (isOnline) {
+									Modifier
+										.border(
+											width = 2.dp,
+											color = MaterialTheme.colorScheme.primary,
+											shape = avatarShape()
+										)
+										.padding(2.dp)
+								} else {
+									Modifier
+								}
+							)
+					) {
+						val innerSize = if (isOnline) avatarSize - 4.dp else avatarSize
+
+						if(dialog.isSavedMessages) {
+							SavedMessagesAvatar(size = innerSize)
+						} else {
+							AvatarImage(
+								modifier = Modifier.size(innerSize),
+								avatar = dialog.avatar ?: Avatar.fromName(dialog.title)
+							)
+						}
 					}
 
 					Box(
@@ -319,7 +360,14 @@ internal fun DialogItem(
 								overflow = TextOverflow.Ellipsis
 							)
 						} else {
-							DialogLastMessageAuthor(dialog = dialog, account = entry.account)
+							// Large rows put the author inside the preview text: a
+							// separate avatar and name column left the wrapped second
+							// line hanging under it.
+							val large = settings.largeChatRows
+
+							if (!large) {
+								DialogLastMessageAuthor(dialog = dialog, account = entry.account)
+							}
 
 							dialog.lastMessageMedia?.let { media ->
 								DialogMediaPreview(
@@ -331,7 +379,12 @@ internal fun DialogItem(
 								modifier = Modifier.weight(1f),
 								dialog = dialog,
 								session = session,
-								maxLines = if(settings.largeChatRows) 2 else 1
+								maxLines = if(large) 2 else 1,
+								leadingText = if(large) {
+									dialogPreviewAuthor(dialog)
+								} else {
+									null
+								}
 							)
 						}
 					}
@@ -373,7 +426,8 @@ internal fun DialogItem(
 						horizontalArrangement = Arrangement.spacedBy(4.dp),
 						verticalAlignment = Alignment.CenterVertically
 					) {
-						if(isPinned) {
+						// A merged child never shows its own pin: the group row does.
+						if(isPinned && !isMerged) {
 							Icon(
 								modifier = Modifier.size(16.dp),
 								tint = MaterialTheme.colorScheme.secondary,
@@ -464,23 +518,27 @@ internal fun DialogItem(
 					})
 			}
 			
-			DropdownMenuItem(
-				leadingIcon = {
-					Icon(
-						imageVector = keep_icon, contentDescription = null
-					)
-				},
+			// A copy of a merged chat is pinned as part of its row, never on
+			// its own: the pin belongs to the group.
+			if (!isMerged) {
+				DropdownMenuItem(
+					leadingIcon = {
+						Icon(
+							imageVector = keep_icon, contentDescription = null
+						)
+					},
 
-				text = {
-					Text(
-						text = if(isPinned) "Unpin chat" else "Pin chat"
-					)
-				},
+					text = {
+						Text(
+							text = if(isPinned) "Unpin chat" else "Pin chat"
+						)
+					},
 
-				                onClick = {
-					menuExpanded = false
-					onTogglePin()
-				})
+					onClick = {
+						menuExpanded = false
+						onTogglePin()
+					})
+			}
 
             if (settings.canMoveToWorkspace(listOf(entry), settings.activeWorkspaceId)) {
                 DropdownMenuItem(

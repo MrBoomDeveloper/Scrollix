@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -34,6 +35,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.unit.dp
 import coil3.compose.AsyncImage
+import coil3.compose.AsyncImagePainter
 import com.mrboomdev.scrollix.data.model.FeedMedia
 import com.mrboomdev.scrollix.data.model.FeedMediaKind
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
@@ -230,10 +232,9 @@ private fun FeedMediaContent(
                 modifier = Modifier.fillMaxSize()
             )
         } else {
-            AsyncImage(
+            FeedMediaImage(
                 modifier = Modifier.fillMaxSize(),
                 model = still,
-                contentDescription = null,
                 contentScale = contentScale
             )
 
@@ -280,10 +281,9 @@ private fun FeedInlineVideo(media: FeedMedia) {
         if (isPlaying) {
             VideoRenderSurface(player, Modifier.fillMaxSize())
         } else {
-            AsyncImage(
+            FeedMediaImage(
                 modifier = Modifier.fillMaxSize(),
                 model = media.thumbnailUrl ?: media.url,
-                contentDescription = null,
                 contentScale = ContentScale.Crop
             )
 
@@ -307,6 +307,40 @@ internal fun PlayBadge(modifier: Modifier = Modifier) {
             imageVector = play_arrow_icon,
             contentDescription = "Play"
         )
+    }
+}
+
+/**
+ * A feed picture with a spinner until the bitmap is on screen. Explore used
+ * to draw an empty block while a large photo was downloading, which read as a
+ * broken post.
+ */
+@Composable
+private fun FeedMediaImage(
+    model: Any?,
+    contentScale: ContentScale,
+    modifier: Modifier = Modifier
+) {
+    var loaded by remember(model) { mutableStateOf(false) }
+
+    Box(modifier = modifier, contentAlignment = Alignment.Center) {
+        AsyncImage(
+            modifier = Modifier.fillMaxSize(),
+            model = model,
+            contentDescription = null,
+            contentScale = contentScale,
+            onState = { state ->
+                loaded = state is AsyncImagePainter.State.Success ||
+                    state is AsyncImagePainter.State.Error
+            }
+        )
+
+        if (!loaded) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(28.dp),
+                strokeWidth = 2.dp
+            )
+        }
     }
 }
 

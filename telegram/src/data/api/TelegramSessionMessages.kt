@@ -156,6 +156,21 @@ internal suspend fun TelegramSession.loadMessageThreadImpl(providerDialogId: Str
     }
 }
 
+/**
+ * Topic ids are posted either into a monoforum's direct topic or into a forum
+ * topic. Trying both keeps a single send path for every topic kind; 0 stays a
+ * plain chat send.
+ */
+internal fun messageTopicCandidates(threadId: Long): List<MessageTopic?> =
+    if (threadId > 0L) {
+        listOf(
+            MessageTopicDirectMessages(threadId),
+            MessageTopicForum(threadId.toInt())
+        )
+    } else {
+        listOf(null)
+    }
+
 internal suspend fun TelegramSession.sendMessageToThreadImpl(threadChatId: String, rootMessageId: Long, text: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>): Result<Unit> {
     // Channel comments live in the discussion chat, so the caller passes
     // that chat id; replying to the root is what creates/continues a thread.
@@ -168,7 +183,7 @@ internal suspend fun TelegramSession.sendMessageToThreadImpl(threadChatId: Strin
     )
 }
 
-internal suspend fun TelegramSession.sendMessageImpl(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling? = null, silent: Boolean = false, replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote? = null): Result<Unit> {
+internal suspend fun TelegramSession.sendMessageImpl(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling? = null, silent: Boolean = false, replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote? = null, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -183,45 +198,60 @@ internal suspend fun TelegramSession.sendMessageImpl(providerDialogId: String, t
         "text=$trimmed reply=$replyToMessageId"
     )
 
-    return try {
-        when (val result = client.sendMessage(
-            chatId = chatId,
-            replyTo = replyToMessageId?.let { messageId ->
-                InputMessageReplyToMessage(
-                    messageId = messageId,
-                    // A chosen passage is re-sent with the reply so every
-                    // client highlights the same words.
-                    quote = replyQuote
-                        ?.takeIf { quote -> quote.text.isNotBlank() }
-                        ?.let { quote ->
-                            InputTextQuote(
-                                text = FormattedText(quote.text, emptyArray()),
-                                richTexts = emptyArray(),
-                                position = quote.position.coerceAtLeast(0)
-                            )
-                        },
-                    checklistTaskId = 0,
-                    pollOptionId = ""
-                )
-            },
-            options = scheduling.sendOptions(silent = silent),
-            inputMessageContent = InputMessageText(
-                text = FormattedText(
-                    text = trimmed,
-                    entities = customEmojiEntities(text, customEmojis) +
-                        formattingEntities(text, formatting)
-                ),
-                linkPreviewOptions = null,
-                clearDraft = true
-            )
-        )) {
-            is TdlResult.Success -> {
-                upsertMessage(result.result)
-                Result.success(Unit)
-            }
+    val replyTo = replyToMessageId?.let { messageId ->
+        InputMessageReplyToMessage(
+            messageId = messageId,
+            // A chosen passage is re-sent with the reply so every
+            // client highlights the same words.
+            quote = replyQuote
+                ?.takeIf { quote -> quote.text.isNotBlank() }
+                ?.let { quote ->
+                    InputTextQuote(
+                        text = FormattedText(quote.text, emptyArray()),
+                        richTexts = emptyArray(),
+                        position = quote.position.coerceAtLeast(0)
+                    )
+                },
+            checklistTaskId = 0,
+            pollOptionId = ""
+        )
+    }
 
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
+    val content = InputMessageText(
+        text = FormattedText(
+            text = trimmed,
+            entities = customEmojiEntities(text, customEmojis) +
+                formattingEntities(text, formatting)
+        ),
+        linkPreviewOptions = null,
+        clearDraft = true
+    )
+
+    return try {
+        var lastFailure: TdlResult.Failure? = null
+
+        // A direct topic succeeds on a monoforum chat; a forum topic only on
+        // a normal forum. Trying both avoids having to guess the chat kind.
+        for (topic in messageTopicCandidates(threadId)) {
+            when (val result = client.sendMessage(
+                chatId = chatId,
+                topicId = topic,
+                replyTo = replyTo,
+                options = scheduling.sendOptions(silent = silent),
+                inputMessageContent = content
+            )) {
+                is TdlResult.Success -> {
+                    upsertMessage(result.result)
+                    return Result.success(Unit)
+                }
+
+                is TdlResult.Failure -> lastFailure = result
+            }
         }
+
+        Result.failure(
+            lastFailure?.toSessionException() ?: Exception("Message was not sent")
+        )
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {
@@ -282,7 +312,7 @@ internal suspend fun TelegramSession.sendFileImpl(providerDialogId: String, path
     }
 }
 
-internal suspend fun TelegramSession.sendVoiceNoteImpl(providerDialogId: String, path: String, durationSeconds: Int): Result<Unit> {
+internal suspend fun TelegramSession.sendVoiceNoteImpl(providerDialogId: String, path: String, durationSeconds: Int, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -300,11 +330,12 @@ internal suspend fun TelegramSession.sendVoiceNoteImpl(providerDialogId: String,
             ),
             caption = FormattedText("", emptyArray()),
             selfDestructType = null
-        )
+        ),
+        topicId = threadId
     )
 }
 
-internal suspend fun TelegramSession.sendVideoNoteImpl(providerDialogId: String, path: String, durationSeconds: Int): Result<Unit> {
+internal suspend fun TelegramSession.sendVideoNoteImpl(providerDialogId: String, path: String, durationSeconds: Int, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -322,11 +353,12 @@ internal suspend fun TelegramSession.sendVideoNoteImpl(providerDialogId: String,
                 length = 240
             ),
             selfDestructType = null
-        )
+        ),
+        topicId = threadId
     )
 }
 
-internal suspend fun TelegramSession.sendPollImpl(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String): Result<Unit> {
+internal suspend fun TelegramSession.sendPollImpl(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -413,11 +445,12 @@ internal suspend fun TelegramSession.sendPollImpl(providerDialogId: String, ques
             openPeriod = 0,
             closeDate = 0,
             isClosed = false
-        )
+        ),
+        topicId = threadId
     )
 }
 
-internal suspend fun TelegramSession.sendLocationImpl(providerDialogId: String, latitude: Double, longitude: Double, livePeriodSeconds: Int): Result<Long> {
+internal suspend fun TelegramSession.sendLocationImpl(providerDialogId: String, latitude: Double, longitude: Double, livePeriodSeconds: Int, threadId: Long = 0L): Result<Long> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -447,17 +480,26 @@ internal suspend fun TelegramSession.sendLocationImpl(providerDialogId: String, 
     }
 
     return try {
-        when (val result = client.sendMessage(
-            chatId = chatId,
-            inputMessageContent = content
-        )) {
-            is TdlResult.Success -> {
-                upsertMessage(result.result)
-                Result.success(result.result.id)
-            }
+        var lastFailure: TdlResult.Failure? = null
 
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
+        for (topic in messageTopicCandidates(threadId)) {
+            when (val result = client.sendMessage(
+                chatId = chatId,
+                topicId = topic,
+                inputMessageContent = content
+            )) {
+                is TdlResult.Success -> {
+                    upsertMessage(result.result)
+                    return Result.success(result.result.id)
+                }
+
+                is TdlResult.Failure -> lastFailure = result
+            }
         }
+
+        Result.failure(
+            lastFailure?.toSessionException() ?: Exception("Location was not sent")
+        )
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {
@@ -491,7 +533,7 @@ internal suspend fun TelegramSession.stopLiveLocationImpl(providerDialogId: Stri
     }
 }
 
-internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, attachments: List<OutgoingAttachment>, caption: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling? = null, silent: Boolean = false): Result<Unit> {
+internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, attachments: List<OutgoingAttachment>, caption: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling? = null, silent: Boolean = false, threadId: Long = 0L): Result<Unit> {
     val chatId = providerDialogId.toLongOrNull()
         ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
@@ -559,45 +601,58 @@ internal suspend fun TelegramSession.sendFilesImpl(providerDialogId: String, att
     }
 
     return try {
-        if (contents.size == 1) {
-            when (val result = client.sendMessage(
-                chatId = chatId,
-                replyTo = replyTo,
-                options = scheduling.sendOptions(silent = silent),
-                inputMessageContent = contents.single()
-            )) {
-                is TdlResult.Success -> {
-                    upsertMessage(result.result)
-                    awaitFileSend(
-                        messages = listOf(result.result),
-                        attachments = attachments,
-                        scheduling = scheduling
-                    )
-                }
+        var lastFailure: TdlResult.Failure? = null
 
-                is TdlResult.Failure -> Result.failure(result.toSessionException())
-            }
-        } else {
-            when (val result = client.sendMessageAlbum(
-                chatId = chatId,
-                topicId = null,
-                replyTo = replyTo,
-                options = scheduling.sendOptions(silent = silent),
-                inputMessageContents = contents.toTypedArray()
-            )) {
-                is TdlResult.Success -> {
-                    val messages = result.result.messages.filterNotNull()
-                    messages.forEach(::upsertMessage)
-                    awaitFileSend(
-                        messages = messages,
-                        attachments = attachments,
-                        scheduling = scheduling
-                    )
-                }
+        for (topic in messageTopicCandidates(threadId)) {
+            if (contents.size == 1) {
+                when (val result = client.sendMessage(
+                    chatId = chatId,
+                    topicId = topic,
+                    replyTo = replyTo,
+                    options = scheduling.sendOptions(silent = silent),
+                    inputMessageContent = contents.single()
+                )) {
+                    is TdlResult.Success -> {
+                        upsertMessage(result.result)
+                        awaitFileSend(
+                            messages = listOf(result.result),
+                            attachments = attachments,
+                            scheduling = scheduling
+                        )
 
-                is TdlResult.Failure -> Result.failure(result.toSessionException())
+                        return Result.success(Unit)
+                    }
+
+                    is TdlResult.Failure -> lastFailure = result
+                }
+            } else {
+                when (val result = client.sendMessageAlbum(
+                    chatId = chatId,
+                    topicId = topic,
+                    replyTo = replyTo,
+                    options = scheduling.sendOptions(silent = silent),
+                    inputMessageContents = contents.toTypedArray()
+                )) {
+                    is TdlResult.Success -> {
+                        val messages = result.result.messages.filterNotNull()
+                        messages.forEach(::upsertMessage)
+                        awaitFileSend(
+                            messages = messages,
+                            attachments = attachments,
+                            scheduling = scheduling
+                        )
+
+                        return Result.success(Unit)
+                    }
+
+                    is TdlResult.Failure -> lastFailure = result
+                }
             }
         }
+
+        Result.failure(
+            lastFailure?.toSessionException() ?: Exception("Files were not sent")
+        )
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {
@@ -919,7 +974,7 @@ internal suspend fun TelegramSession.loadMessageImpl(providerDialogId: String, m
     }
 }
 
-internal suspend fun TelegramSession.markMessagesReadImpl(providerDialogId: String, messageIds: LongArray) {
+internal suspend fun TelegramSession.markMessagesReadImpl(providerDialogId: String, messageIds: LongArray, threadId: Long = 0L) {
     val chatId = providerDialogId.toLongOrNull() ?: return
     if (messageIds.isEmpty()) return
 

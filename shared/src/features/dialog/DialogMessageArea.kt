@@ -258,6 +258,16 @@ internal fun ColumnScope.DialogMessageArea(
                         withFrameNanos { }
                         isListRevealed = true
 
+                        // A restored bottom only carries an approximate offset:
+                        // the list was created before its rows and the composer
+                        // inset were measured, so it could sit a row height
+                        // above the newest message. Pin it before tracking
+                        // starts, otherwise that wrong anchor is saved back.
+                        if (messageListState.startsAtBottom) {
+                            messageListState.requestBottomPin()
+                            withFrameNanos { }
+                        }
+
                         // Only now is the anchor on screen for real. Every
                         // saved position before this frame was a guess of the
                         // landing, which reopened the chat elsewhere.
@@ -298,13 +308,42 @@ internal fun ColumnScope.DialogMessageArea(
                             }
                     }
 
+                    // The topic rail appears next to the list after the topics
+                    // load. That narrows the bubbles and makes their text
+                    // reflow, which pushes the newest row out of view even
+                    // though the reader was resting on it. Re-pin the bottom
+                    // when the width changes, but only for a reader who was
+                    // already following the newest row.
+                    LaunchedEffect(listState) {
+                        var previousWidth = 0
+
+                        snapshotFlow { listState.layoutInfo.viewportSize.width }
+                            .distinctUntilChanged()
+                            .collect { width ->
+                                val changed = previousWidth != 0 && width != previousWidth
+                                previousWidth = width
+
+                                if (!changed || !followNewest) return@collect
+                                if (listState.layoutInfo.visibleItemsInfo.isEmpty()) return@collect
+
+                                messageListState.requestBottomPin()
+                            }
+                    }
+
                     var previousImeBottom by remember { mutableIntStateOf(0) }
 
                     LaunchedEffect(imeBottom) {
                         val opened = imeBottom > 0 && previousImeBottom == 0
+                        val closed = imeBottom == 0 && previousImeBottom > 0
                         previousImeBottom = imeBottom
 
-                        if (opened && followNewest) {
+                        // Both edges pin a reader who follows the newest row.
+                        // The growing viewport after the keyboard closes left
+                        // the list at its old offset, so a strip of empty
+                        // space appeared under the last message and the
+                        // scroll-down button believed the chat was not at
+                        // the bottom any more.
+                        if ((opened || closed) && followNewest) {
                             messageListState.requestBottomPin()
                         }
                     }
@@ -316,16 +355,22 @@ internal fun ColumnScope.DialogMessageArea(
                     // and disappeared under the keys until a manual flick.
                     LaunchedEffect(listState) {
                         var previousHeight = 0
-                        var wasAtBottom = false
 
                         snapshotFlow { listState.layoutInfo.viewportSize.height }
                             .distinctUntilChanged()
                             .collect { height ->
                                 val shrank = previousHeight != 0 && height < previousHeight
 
+                                // [followNewest] tracks the reader's last settled
+                                // position, not the viewport's. Reading it from
+                                // layoutInfo here kept a stale "at bottom" from
+                                // the opening frame: leaving a chat scrolled up
+                                // then shrank the viewport and pinned the chat
+                                // back to the newest message before the position
+                                // was saved.
                                 if (DialogViewportRules.shouldFollowViewportShrink(
                                         shrank = shrank,
-                                        wasAtBottom = wasAtBottom,
+                                        wasAtBottom = followNewest,
                                         scrolling = listState.isScrollInProgress
                                     )
                                 ) {
@@ -333,8 +378,6 @@ internal fun ColumnScope.DialogMessageArea(
                                 }
 
                                 previousHeight = height
-                                wasAtBottom = listState.layoutInfo.visibleItemsInfo
-                                    .isNotEmpty() && !listState.canScrollForward
                             }
                     }
 
@@ -974,12 +1017,19 @@ internal fun ColumnScope.DialogMessageArea(
                                 }
                             } ?: -1
 
-                            unreadRemaining(
-                                messages = visibleMessages,
-                                anchorRowIndex = anchorIndex,
-                                firstVisibleIndex = listState.firstVisibleItemIndex,
-                                unreadAtOpen = unreadAtOpen ?: 0
-                            )
+                            // Nothing is unread once the newest row is on
+                            // screen: a stale provider count must not leave a
+                            // "5 unread" chip at the end of the chat.
+                            if (!listState.canScrollForward) {
+                                0
+                            } else {
+                                unreadRemaining(
+                                    messages = visibleMessages,
+                                    anchorRowIndex = anchorIndex,
+                                    firstVisibleIndex = listState.firstVisibleItemIndex,
+                                    unreadAtOpen = unreadAtOpen ?: 0
+                                )
+                            }
                         }
                     }
 

@@ -96,7 +96,7 @@ internal fun DialogScreenViewModel.observe() {
     }
 
     viewModelScope.launch {
-        session?.messageHistory(providerDialogId)?.collect { loaded ->
+        session?.messageHistory(providerDialogId, threadId)?.collect { loaded ->
             applyHistory(loaded)
         }
     }
@@ -106,6 +106,7 @@ internal fun DialogScreenViewModel.observe() {
             pendingOutboxEntries = entries.filter { entry ->
                 entry.accountId == accountId &&
                     entry.providerDialogId == providerDialogId &&
+                    entry.threadId == threadId &&
                     // Scheduled sends wait in the server queue, so they must
                     // not appear as pending rows in the history.
                     entry.scheduling == null &&
@@ -184,7 +185,7 @@ internal fun DialogScreenViewModel.reloadInitialMessages() {
 
     // A chat that was left in the middle has to sync the same range: the
     // cached page is already on screen and the server replaces it in place.
-    val savedPosition = DialogScrollPositionStore.get(accountId, providerDialogId)
+    val savedPosition = DialogScrollPositionStore.get(accountId, scrollPositionKey)
 
     // A chat with unread messages opens at the first unread one, not at the
     // newest page. The boundary is the message after the last read incoming
@@ -205,15 +206,23 @@ internal fun DialogScreenViewModel.reloadInitialMessages() {
                 savedPosition != null && !savedPosition.atBottom -> {
                     currentSession.loadMessagesAround(
                         providerDialogId,
-                        savedPosition.anchorMessageId
+                        savedPosition.anchorMessageId,
+                        threadId = threadId
                     )
                 }
 
                 unreadBoundaryId != null -> {
-                    currentSession.loadMessagesAround(providerDialogId, unreadBoundaryId)
+                    currentSession.loadMessagesAround(
+                        providerDialogId,
+                        unreadBoundaryId,
+                        threadId = threadId
+                    )
                 }
 
-                else -> currentSession.loadMessages(providerDialogId).map { true }
+                else -> currentSession.loadMessages(
+                    providerDialogId,
+                    threadId = threadId
+                ).map { true }
             }
         } ?: Result.failure(IllegalStateException("Loading messages took too long"))
 
@@ -374,6 +383,10 @@ internal fun DialogScreenViewModel.refreshDoubleTapReaction() {
  * read must not remove the header while the chat stays open.
  */
 internal fun DialogScreenViewModel.captureUnreadBoundary() {
+    // A topic's unread counter belongs to the topic, not to the dialog row;
+    // the rail shows it and the bottom of the list marks it read.
+    if (isTopic) return
+
     val currentDialog = dialog ?: return
 
     if (unreadAtOpen == null) {
@@ -415,6 +428,13 @@ internal fun DialogScreenViewModel.captureUnreadBoundary() {
 
 /** Loads the pinned message when it sits outside the loaded window. */
 internal fun DialogScreenViewModel.resolvePinnedMessage() {
+    // The chat-level pin is not a pin of the topic.
+    if (isTopic) {
+        loadedPinnedMessage = null
+        attemptedPinnedMessageId = null
+        return
+    }
+
     val pinnedId = dialog?.pinnedMessageId
 
     if (pinnedId == null) {
@@ -438,6 +458,8 @@ internal fun DialogScreenViewModel.resolvePinnedMessage() {
 }
 
 internal fun DialogScreenViewModel.markNewestRead() {
+    // A topic is read through the rows the reader reaches, not by opening it.
+    if (isTopic) return
     if (messages.isEmpty()) return
 
     // A chat opened at its unread boundary has not seen the newer rows yet.
@@ -462,7 +484,8 @@ internal fun DialogScreenViewModel.markNewestRead() {
             messageIds = messages
                 .takeLast(50)
                 .map { message -> message.messageId }
-                .toLongArray()
+                .toLongArray(),
+            threadId = threadId
         )
     }
 }
@@ -495,7 +518,8 @@ internal fun DialogScreenViewModel.markSeenThrough(messageId: Long) {
 
         currentSession.markMessagesRead(
             providerDialogId = providerDialogId,
-            messageIds = longArrayOf(messageId)
+            messageIds = longArrayOf(messageId),
+            threadId = threadId
         )
     }
 }
@@ -707,32 +731,32 @@ internal fun DialogScreenViewModel.refreshWallpaper() {
 
 /** Message-list paging entry points, bound to this screen's session. */
 internal suspend fun DialogScreenViewModel.loadOlderMessages(): Result<Boolean> {
-    return session?.loadOlderMessages(providerDialogId)
+    return session?.loadOlderMessages(providerDialogId, threadId = threadId)
         ?: Result.failure(IllegalStateException("Account session not found"))
 }
 
 internal suspend fun DialogScreenViewModel.loadBeginning(): Result<Boolean> {
-    return session?.jumpToBeginning(providerDialogId)
+    return session?.jumpToBeginning(providerDialogId, threadId = threadId)
         ?: Result.failure(IllegalStateException("Account session not found"))
 }
 
 internal suspend fun DialogScreenViewModel.loadUntilLoaded(messageId: Long): Result<Boolean> {
-    return session?.loadMessagesUntil(providerDialogId, messageId)
+    return session?.loadMessagesUntil(providerDialogId, messageId, threadId)
         ?: Result.failure(IllegalStateException("Account session not found"))
 }
 
 internal suspend fun DialogScreenViewModel.loadAround(messageId: Long): Result<Boolean> {
-    return session?.loadMessagesAround(providerDialogId, messageId)
+    return session?.loadMessagesAround(providerDialogId, messageId, threadId = threadId)
         ?: Result.failure(IllegalStateException("Account session not found"))
 }
 
 internal suspend fun DialogScreenViewModel.loadLatest(): Result<Unit> {
-    return session?.loadMessages(providerDialogId)
+    return session?.loadMessages(providerDialogId, threadId = threadId)
         ?: Result.failure(IllegalStateException("Account session not found"))
 }
 
 internal suspend fun DialogScreenViewModel.loadNewerMessages(): Result<Boolean>? {
-    return session?.loadNewerMessages(providerDialogId)
+    return session?.loadNewerMessages(providerDialogId, threadId = threadId)
 }
 
 /**
@@ -753,7 +777,7 @@ internal suspend fun DialogScreenViewModel.loadGapPages(
     repeat(maxPages) {
         if (!history.hasUnloadedGap) return Result.success(Unit)
 
-        val result = session?.loadNewerMessages(providerDialogId)
+        val result = session?.loadNewerMessages(providerDialogId, threadId = threadId)
             ?: return Result.failure(IllegalStateException("Account session not found"))
 
         result.exceptionOrNull()?.let { throwable -> return Result.failure(throwable) }

@@ -174,7 +174,8 @@ internal fun DialogScreenViewModel.sendPoll(draft: PollDraft) {
             optionMediaPaths = options.map { it.mediaPath },
             isQuiz = draft.isQuiz,
             correctOptionIndex = draft.correctOptionIndex,
-            explanation = draft.explanation
+            explanation = draft.explanation,
+            threadId = threadId
         ).onSuccess {
             scrollRequest = ScrollRequest.Latest
         }.onFailure { failure ->
@@ -233,7 +234,8 @@ internal fun DialogScreenViewModel.sendLocation(
             providerDialogId = providerDialogId,
             latitude = latitude,
             longitude = longitude,
-            livePeriodSeconds = livePeriodSeconds
+            livePeriodSeconds = livePeriodSeconds,
+            threadId = threadId
         ).onSuccess {
             scrollRequest = ScrollRequest.Latest
         }.onFailure { failure ->

@@ -18,6 +18,7 @@ internal enum class SettingsSubScreen(val title: String) {
     EmojiPacks("Emoji packs"),
     CircleCamera("Circle video message camera"),
     AvatarShape("Avatar shape"),
+    AccentColor("Accent color"),
     StickerSize("Sticker size")
 }
 

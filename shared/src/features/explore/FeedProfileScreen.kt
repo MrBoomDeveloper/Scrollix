@@ -159,7 +159,10 @@ internal fun FeedProfileScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 12.dp, vertical = 8.dp),
                         loadVideo = { media -> viewModel.loadVideoBytes(media) },
-                        onOpen = { onOpenComments(item.accountId, item.id) },
+                        onOpen = {
+                            FeedCommentsViewModel.rememberPreview(item)
+                            onOpenComments(item.accountId, item.id)
+                        },
                         onOpenCommunity = { community ->
                             onOpenCommunity(item.accountId, community)
                         },

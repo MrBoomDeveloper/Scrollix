@@ -258,22 +258,6 @@ private fun ForwardPickerBody(
             }
         }
 
-        if (supportsOptions) {
-            Column(Modifier.padding(horizontal = 16.dp)) {
-                ForwardOptionRow(
-                    label = "Hide sender",
-                    checked = hideSender,
-                    onCheckedChange = onHideSenderChange
-                )
-
-                ForwardOptionRow(
-                    label = "Remove caption",
-                    checked = removeCaption,
-                    onCheckedChange = onRemoveCaptionChange
-                )
-            }
-        }
-
         HorizontalPager(
             state = pagerState,
             modifier = Modifier

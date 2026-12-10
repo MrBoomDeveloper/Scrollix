@@ -104,6 +104,7 @@ internal fun SettingsSubScreenHost(
                 SettingsSubScreen.EmojiPacks -> PackOrderScreen(StickerPackKind.CustomEmoji)
                 SettingsSubScreen.CircleCamera -> CircleCameraSettingsScreen()
                 SettingsSubScreen.AvatarShape -> AvatarShapeSettingsScreen()
+                SettingsSubScreen.AccentColor -> AccentColorSettingsScreen()
                 SettingsSubScreen.StickerSize -> StickerSizeSettingsScreen()
             }
         }

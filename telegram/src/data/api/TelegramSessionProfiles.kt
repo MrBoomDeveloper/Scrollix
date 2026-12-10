@@ -23,6 +23,7 @@ import com.mrboomdev.scrollix.data.model.ProfileTrack
 import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.model.StickerSetInfo
 import com.mrboomdev.scrollix.data.model.UserProfileDetails
+import com.mrboomdev.scrollix.data.provider.MaxLiveHistoryWindows
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
 import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.provider.MessagePage
@@ -37,7 +38,17 @@ import com.mrboomdev.scrollix.data.storage.CacheStore
  */
 private const val TdlibServerIdMask = 0xFFFFFL
 
-internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistoryController? {
+/** Identifies the live window of one forum topic. */
+internal data class TopicHistoryKey(val chatId: Long, val topicId: Long)
+
+internal fun TelegramSession.historyFor(
+    providerDialogId: String,
+    threadId: Long = 0L
+): MessageHistoryController? {
+    // A topic is a separate history on the server; its window must never mix
+    // with the chat-level one.
+    if (threadId != 0L) return topicHistoryFor(providerDialogId, threadId)
+
     val chatId = providerDialogId.toLongOrNull() ?: return null
 
     // A chat whose window is dropped is no longer in use by this client.
@@ -122,6 +133,126 @@ internal fun TelegramSession.historyFor(providerDialogId: String): MessageHistor
     }
 
     return winner
+}
+
+/**
+ * Window of one forum topic. Topic windows are not cached on disk: the range
+ * belongs to a topic id that the chat cache does not describe.
+ */
+private fun TelegramSession.topicHistoryFor(
+    providerDialogId: String,
+    topicId: Long
+): MessageHistoryController? {
+    val chatId = providerDialogId.toLongOrNull() ?: return null
+    val key = TopicHistoryKey(chatId, topicId)
+
+    topicHistories.value[key]?.let { existing -> return existing }
+
+    val created = MessageHistoryController(
+        pageLoader = object : MessagePageLoader {
+            override suspend fun load(
+                fromMessageId: Long,
+                limit: Int
+            ): Result<MessagePage> = load(fromMessageId, limit, offset = 0)
+
+            override suspend fun load(
+                fromMessageId: Long,
+                limit: Int,
+                offset: Int
+            ): Result<MessagePage> {
+                return try {
+                    Result.success(
+                        fetchTopicHistory(
+                            chatId = chatId,
+                            topicId = topicId,
+                            fromMessageId = fromMessageId,
+                            offset = offset,
+                            limit = limit
+                        )
+                    )
+                } catch (exception: CancellationException) {
+                    throw exception
+                } catch (exception: Exception) {
+                    Result.failure(exception)
+                }
+            }
+
+            override fun alignAnchor(anchor: Long): Long {
+                return anchor and TdlibServerIdMask.inv()
+            }
+
+            override fun firstAnchor(): Long = 1L shl 20
+        }
+    )
+
+    // Only the controller that won the race may seed; a topic window nobody
+    // watches is dropped when another one is opened, so switching topics does
+    // not grow the session without bound.
+    topicHistories.update { current ->
+        if (current.containsKey(key)) return@update current
+
+        val live = current.filterValues { window -> window.observerCount > 0 }
+        val bounded = if (live.size >= MaxLiveHistoryWindows) {
+            live - live.keys.first()
+        } else {
+            live
+        }
+
+        bounded + (key to created)
+    }
+
+    val winner = topicHistories.value[key] ?: return null
+    if (winner !== created) return winner
+
+    // Messages that arrived while no topic window existed yet.
+    val pending = pendingLiveMessages.remove(providerDialogId)
+
+    if (!pending.isNullOrEmpty() && !closed) {
+        created.merge(
+            mapMessages(pending).filter { message -> message.messageThreadId == topicId }
+        )
+    }
+
+    return winner
+}
+
+internal suspend fun TelegramSession.fetchTopicHistory(
+    chatId: Long,
+    topicId: Long,
+    fromMessageId: Long,
+    limit: Int,
+    offset: Int = 0
+): MessagePage {
+    // A monoforum chat answers the direct-messages call; a normal forum only
+    // the forum one. Trying both avoids having to guess the chat kind.
+    val direct = client.getDirectMessagesChatTopicHistory(
+        chatId = chatId,
+        topicId = topicId,
+        fromMessageId = fromMessageId,
+        offset = offset,
+        limit = limit.coerceIn(1, 100)
+    )
+
+    val result = if (direct is TdlResult.Success) {
+        direct.result
+    } else {
+        when (val response = client.getForumTopicHistory(
+            chatId = chatId,
+            forumTopicId = topicId.toInt(),
+            fromMessageId = fromMessageId,
+            offset = offset,
+            limit = limit.coerceIn(1, 100)
+        )) {
+            is TdlResult.Success -> response.result
+            is TdlResult.Failure -> throw response.toSessionException()
+        }
+    }
+
+    // TDLib returns newest first; the controller sorts pages itself.
+    return MessagePage(
+        messages = mapMessages(result.messages.filterNotNull()),
+        totalCount = result.totalCount
+    )
 }
 
 internal suspend fun TelegramSession.openChatForHistory(chatId: Long) {
@@ -400,8 +531,10 @@ internal suspend fun TelegramSession.refreshMessage(chatId: Long, messageId: Lon
         is TdlResult.Failure -> return
     }
 
-    histories.value[chatId.toString()]?.mutate { cached ->
-        if (cached.messageId == messageId) message else cached
+    historyWindowsFor(chatId).forEach { history ->
+        history.mutate { cached ->
+            if (cached.messageId == messageId) message else cached
+        }
     }
 }
 
@@ -632,20 +765,30 @@ internal suspend fun TelegramSession.mapStickerSet(
 
 internal suspend fun TelegramSession.sendContent(
     chatId: Long,
-    content: InputMessageContent
+    content: InputMessageContent,
+    topicId: Long = 0L
 ): Result<Unit> {
     return try {
-        when (val result = client.sendMessage(
-            chatId = chatId,
-            inputMessageContent = content
-        )) {
-            is TdlResult.Success -> {
-                upsertMessage(result.result)
-                Result.success(Unit)
-            }
+        var lastFailure: TdlResult.Failure? = null
 
-            is TdlResult.Failure -> Result.failure(result.toSessionException())
+        for (topic in messageTopicCandidates(topicId)) {
+            when (val result = client.sendMessage(
+                chatId = chatId,
+                topicId = topic,
+                inputMessageContent = content
+            )) {
+                is TdlResult.Success -> {
+                    upsertMessage(result.result)
+                    return Result.success(Unit)
+                }
+
+                is TdlResult.Failure -> lastFailure = result
+            }
         }
+
+        Result.failure(
+            lastFailure?.toSessionException() ?: Exception("Message was not sent")
+        )
     } catch (exception: CancellationException) {
         throw exception
     } catch (exception: Exception) {

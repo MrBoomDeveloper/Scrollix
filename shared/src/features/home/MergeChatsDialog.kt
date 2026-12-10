@@ -25,30 +25,93 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
+import com.mrboomdev.scrollix.data.storage.MergedChatGroup
+import com.mrboomdev.scrollix.data.storage.mergedChatKey
 import com.mrboomdev.scrollix.ui.components.AvatarImage
+
+/** One selectable row: a single chat or an already merged block of chats. */
+private data class MergeCandidate(
+    val key: String,
+    val title: String,
+    val subtitle: String,
+    val members: List<String>,
+    val avatar: AccountDialogEntry?
+)
 
 /**
  * Picks the chats to merge with one entry. Only chats of the page the user
  * opened the menu from are offered, so a merge never silently pulls a chat
  * from another folder.
+ *
+ * Chats that already form a merge are shown as one candidate. Selecting it
+ * keeps the whole block together: merging one chat of a group into another
+ * chat must never split the group and hide one of its members.
  */
 @Composable
 internal fun MergeChatsDialog(
     entries: List<AccountDialogEntry>,
     base: AccountDialogEntry,
+    groups: List<MergedChatGroup> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (List<AccountDialogEntry>) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     val baseKey = base.mergedKey()
-    val candidates = remember(entries, baseKey, query) {
+
+    val byKey = remember(entries) {
+        entries.associateBy { entry -> entry.mergedKey() }
+    }
+
+    // Existing groups stay blocks, but only while at least two of their
+    // members are in this page. A group whose other copy lives elsewhere is
+    // not offered as a block, so the modal never creates an invisible merge
+    // with a chat the reader cannot see.
+    val groupCandidates = remember(entries, groups, baseKey) {
+        groups.mapNotNull { group ->
+            val members = group.members.filter { key -> key != baseKey }
+            val present = members.mapNotNull { key -> byKey[key] }
+
+            // A group whose chats are not on this page has no names to show.
+            // Offering it anyway fell back to raw accountId:dialogId keys.
+            if (present.size < 2) return@mapNotNull null
+
+            MergeCandidate(
+                key = "group:${group.id}",
+                title = present
+                    .map { entry -> entry.dialog.title }
+                    .joinToString(" + "),
+                subtitle = "Merged chats",
+                members = members,
+                avatar = present.firstOrNull()
+            )
+        }
+    }
+
+    val groupedKeys = remember(groupCandidates) {
+        groupCandidates.flatMap { candidate -> candidate.members }.toSet()
+    }
+
+    val candidates = remember(entries, baseKey, query, groupedKeys) {
         entries
             .filter { entry ->
-                entry.mergedKey() != baseKey &&
+                val key = entry.mergedKey()
+
+                key != baseKey &&
+                    key !in groupedKeys &&
                     (query.isBlank() || entry.dialog.title.contains(query, ignoreCase = true))
             }
             .distinctBy { entry -> entry.mergedKey() }
+            .map { entry ->
+                MergeCandidate(
+                    key = entry.mergedKey(),
+                    title = entry.dialog.title,
+                    subtitle = entry.account.displayName,
+                    members = listOf(entry.mergedKey()),
+                    avatar = entry
+                )
+            }
     }
+
     var selected by remember(baseKey) { mutableStateOf<Set<String>>(emptySet()) }
 
     AlertDialog(
@@ -76,45 +139,36 @@ internal fun MergeChatsDialog(
                         .fillMaxWidth()
                         .heightIn(max = 360.dp)
                 ) {
-                    items(candidates, key = { entry -> entry.mergedKey() }) { entry ->
-                        val key = entry.mergedKey()
-                        val checked = key in selected
+                    items(groupCandidates, key = { candidate -> candidate.key }) { candidate ->
+                        val checked = candidate.members.all { key -> key in selected }
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Checkbox(
-                                checked = checked,
-                                onCheckedChange = { value ->
-                                    selected = if (value) selected + key else selected - key
+                        MergeCandidateRow(
+                            candidate = candidate,
+                            checked = checked,
+                            onToggle = { value ->
+                                selected = if (value) {
+                                    selected + candidate.members
+                                } else {
+                                    selected - candidate.members.toSet()
                                 }
-                            )
-
-                            AvatarImage(
-                                modifier = Modifier.size(32.dp),
-                                avatar = entry.dialog.avatar
-                            )
-
-                            Column(Modifier.weight(1f)) {
-                                Text(
-                                    text = entry.dialog.title,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-
-                                Text(
-                                    text = entry.account.displayName,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.secondary,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
                             }
-                        }
+                        )
+                    }
+
+                    items(candidates, key = { candidate -> candidate.key }) { candidate ->
+                        val checked = candidate.key in selected
+
+                        MergeCandidateRow(
+                            candidate = candidate,
+                            checked = checked,
+                            onToggle = { value ->
+                                selected = if (value) {
+                                    selected + candidate.key
+                                } else {
+                                    selected - candidate.key
+                                }
+                            }
+                        )
                     }
                 }
             }
@@ -123,7 +177,9 @@ internal fun MergeChatsDialog(
             TextButton(
                 enabled = selected.isNotEmpty(),
                 onClick = {
-                    onConfirm(entries.filter { entry -> entry.mergedKey() in selected })
+                    onConfirm(
+                        entries.filter { entry -> entry.mergedKey() in selected }
+                    )
                 }
             ) {
                 Text("Merge")
@@ -135,4 +191,47 @@ internal fun MergeChatsDialog(
             }
         }
     )
+}
+
+@Composable
+private fun MergeCandidateRow(
+    candidate: MergeCandidate,
+    checked: Boolean,
+    onToggle: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Checkbox(
+            checked = checked,
+            onCheckedChange = onToggle
+        )
+
+        candidate.avatar?.let { entry ->
+            AvatarImage(
+                modifier = Modifier.size(32.dp),
+                avatar = entry.dialog.avatar
+            )
+        }
+
+        Column(Modifier.weight(1f)) {
+            Text(
+                text = candidate.title,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = candidate.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.secondary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+    }
 }

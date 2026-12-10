@@ -9,7 +9,6 @@ import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -19,6 +18,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
@@ -396,6 +396,12 @@ fun rememberDialogMessageListState(
     // True when the first paint landed on the unread divider, so the divider
     // is centered once the row has been measured.
     var openedAtUnread by remember(providerDialogId) { mutableStateOf(false) }
+
+    // The unread boundary can resolve after the cached history has already
+    // landed at the bottom (the dialog list arrives a moment later). Without
+    // this the chat stayed on the newest row and the last read message was
+    // far above the viewport.
+    var unreadLandingApplied by remember(providerDialogId) { mutableStateOf(false) }
     val latestHistory = rememberUpdatedState(history)
     val latestDisplayMessages = rememberUpdatedState(displayMessages)
     val latestInitialMessageId = rememberUpdatedState(initialMessageId)
@@ -549,6 +555,7 @@ fun rememberDialogMessageListState(
 
             if (index >= 0) {
                 openedAtUnread = true
+                unreadLandingApplied = true
                 listState.requestScrollToItem(index, unreadLandingOffset)
                 state.newestSeenId = latestHistory.value.newestMessageId
                 state.isReady = true
@@ -565,6 +572,40 @@ fun rememberDialogMessageListState(
         listState.requestScrollToItem(messages.lastIndex, Int.MAX_VALUE)
         state.newestSeenId = latestHistory.value.newestMessageId
         state.isReady = true
+    }
+
+    // A boundary that resolved after the list was already revealed still gets
+    // its landing, as long as the reader has not moved off the newest row yet.
+    LaunchedEffect(
+        providerDialogId,
+        state.isReady,
+        unreadAnchorMessageId,
+        unreadAtOpen,
+        state.isAtBottom
+    ) {
+        if (!state.isReady || unreadLandingApplied) return@LaunchedEffect
+        if ((unreadAtOpen ?: 0) <= 0) return@LaunchedEffect
+        if (!state.isAtBottom) return@LaunchedEffect
+
+        val anchor = unreadAnchorMessageId ?: return@LaunchedEffect
+        var index = latestDisplayMessages.value.indexOfFirst { message ->
+            anchor in message.allMessageIds
+        }
+
+        if (index < 0) {
+            latestLoadUntilLoaded.value(anchor)
+            index = latestDisplayMessages.value.indexOfFirst { message ->
+                anchor in message.allMessageIds
+            }
+        }
+
+        if (index < 0) return@LaunchedEffect
+
+        unreadLandingApplied = true
+        openedAtUnread = true
+        // requestScrollToItem is applied before the next layout, so the
+        // reader never sees the list jump through the bottom rows first.
+        listState.requestScrollToItem(index, unreadLandingOffset)
     }
 
     // The first unread row is parked in the middle of the viewport. The
@@ -764,21 +805,15 @@ fun rememberDialogMessageListState(
             last != null &&
             last.index >= shown.lastIndex
 
-        latestOnPositionChanged.value(
-            DialogScrollPosition(
-                anchorMessageId = anchor.messageId,
-                offset = listState.firstVisibleItemScrollOffset,
-                atBottom = atBottom
-            )
+        val position = DialogScrollPosition(
+            anchorMessageId = anchor.messageId,
+            offset = listState.firstVisibleItemScrollOffset,
+            atBottom = atBottom
         )
+
+        latestOnPositionChanged.value(position)
     }
 
-    // A jump can settle while the list has no laid-out rows yet, so the flow
-    // below may never see its anchor. Saving on the way out makes the restore
-    // independent of how the position was reached.
-    DisposableEffect(providerDialogId, trackPosition) {
-        onDispose { saveSettledPosition() }
-    }
 
     LaunchedEffect(providerDialogId, listState, trackPosition) {
         if (!trackPosition) return@LaunchedEffect
@@ -799,6 +834,18 @@ fun rememberDialogMessageListState(
             .distinctUntilChanged()
             .collect { (busy, _, _) ->
                 if (busy) return@collect
+
+                // A navigation exit reflows the list one last time: the pane
+                // shrinks and Compose reports a "new" anchor, often the
+                // bottom. Saving it immediately overwrote the position the
+                // reader had actually left. Waiting a moment lets the screen
+                // dispose and cancel this save, while a normal stop still
+                // persists a fraction of a second later.
+                delay(PositionSaveSettleMillis)
+                if (listState.isScrollInProgress || state.isJumping || state.isJumpingToFirst) {
+                    return@collect
+                }
+
                 saveSettledPosition()
             }
     }
@@ -888,6 +935,9 @@ fun rememberDialogMessageListState(
 }
 
 private const val MaxFirstMessagePages = 200
+
+/** Time a settled scroll must stay put before its anchor is persisted. */
+private const val PositionSaveSettleMillis = 400L
 
 /** Pages appended while the viewport rests at the end of a partial window. */
 private const val MaxNewerPagesAtBottom = 5

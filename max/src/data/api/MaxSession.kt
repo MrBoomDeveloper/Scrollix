@@ -277,7 +277,7 @@ class MaxSession(
     internal val sessionPath: String
         get() = "max/$accountId/session.json"
 
-    override fun messageHistory(providerDialogId: String): StateFlow<MessageHistory> {
+    override fun messageHistory(providerDialogId: String, threadId: Long): StateFlow<MessageHistory> {
         return historyFor(providerDialogId)?.state ?: emptyHistory
     }
 
@@ -347,14 +347,14 @@ class MaxSession(
     }
 
 
-    override suspend fun loadMessages(providerDialogId: String, limit: Int): Result<Unit> {
+    override suspend fun loadMessages(providerDialogId: String, limit: Int, threadId: Long): Result<Unit> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(maxInvalidChatId())
 
         return history.loadLatest(limit)
     }
 
-    override suspend fun loadOlderMessages(providerDialogId: String, limit: Int): Result<Boolean> {
+    override suspend fun loadOlderMessages(providerDialogId: String, limit: Int, threadId: Long): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(maxInvalidChatId())
 
@@ -363,7 +363,8 @@ class MaxSession(
 
     override suspend fun loadMessagesUntil(
         providerDialogId: String,
-        messageId: Long
+        messageId: Long,
+        threadId: Long
     ): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(maxInvalidChatId())
@@ -374,7 +375,8 @@ class MaxSession(
     override suspend fun loadMessagesAround(
         providerDialogId: String,
         messageId: Long,
-        radius: Int
+        radius: Int,
+        threadId: Long
     ): Result<Boolean> {
         val history = historyFor(providerDialogId)
             ?: return Result.failure(maxInvalidChatId())
@@ -503,7 +505,7 @@ class MaxSession(
     }
 
 
-    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) {
+    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray, threadId: Long) {
         val chatId = providerDialogId.toLongOrNull() ?: return
 
         val newest = histories.value[providerDialogId]
@@ -678,6 +680,109 @@ class MaxSession(
         )
     }
 
+    /**
+     * MAX edits the profile through `PROFILE` (16): the name and bio are
+     * plain fields, the avatar is a `photoToken` from the photo upload
+     * endpoint with `avatarType = USER_AVATAR`.
+     */
+    override val supportsProfileEditing: Boolean get() = true
+
+    override suspend fun saveOwnProfile(
+        firstName: String,
+        lastName: String,
+        bio: String
+    ): Result<Unit> = updateOwnProfile(
+        buildJsonObject {
+            put("firstName", firstName.trim())
+            put("lastName", lastName.trim())
+            put("description", bio.trim())
+        }
+    )
+
+    override suspend fun setOwnProfilePhoto(path: String): Result<Unit> {
+        return try {
+            val bytes = withContext(Dispatchers.IO) {
+                com.mrboomdev.scrollix.data.storage.readFileBytes(path)
+            } ?: return Result.failure(
+                maxFailure("Could not read the selected photo", SessionErrorCode.NotFound)
+            )
+
+            val image = sniffImage(bytes) ?: return Result.failure(
+                maxFailure("The selected file is not an image", SessionErrorCode.InvalidRequest)
+            )
+
+            val upload = uploadPhoto(
+                bytes = bytes,
+                fileName = "avatar.${image.extension}",
+                contentType = image.contentType
+            ) ?: return Result.failure(
+                maxFailure("Could not upload the profile photo", SessionErrorCode.Unknown)
+            )
+
+            val token = upload.token ?: return Result.failure(
+                maxFailure("MAX did not return a photo token", SessionErrorCode.Unknown)
+            )
+
+            val parts = _profile.value?.displayName
+                .orEmpty()
+                .trim()
+                .split(' ', limit = 2)
+
+            updateOwnProfile(
+                buildJsonObject {
+                    put("firstName", parts.firstOrNull().orEmpty())
+                    put("lastName", parts.getOrNull(1).orEmpty())
+                    put("photoToken", token)
+                    put("avatarType", "USER_AVATAR")
+                }
+            )
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception.asSessionException())
+        }
+    }
+
+    private suspend fun updateOwnProfile(payload: kotlinx.serialization.json.JsonObject): Result<Unit> {
+        return try {
+            val response = requireRpc().request(opcode = 16, payload = payload)
+            val contact = response
+                ?.jsonObject
+                ?.get("profile")
+                ?.jsonObject
+                ?.get("contact")
+                ?.jsonObject
+
+            if (contact != null) {
+                val name = listOfNotNull(
+                    contact.string("firstName"),
+                    contact.string("lastName")
+                ).joinToString(" ").trim()
+
+                if (name.isNotBlank()) {
+                    users[meId] = users[meId]?.copy(name = name)
+                        ?: MaxUser(
+                            id = meId,
+                            name = name,
+                            pictureUrl = null,
+                            username = null,
+                            phone = null,
+                            description = null
+                        )
+                }
+            }
+
+            // A push updates the avatar URL; the local profile copy is what
+            // the Accounts row shows, so rebuild it from the refreshed user.
+            refreshOwnProfileAvatar()
+            Result.success(Unit)
+        } catch (exception: CancellationException) {
+            throw exception
+        } catch (exception: Exception) {
+            Result.failure(exception.asSessionException())
+        }
+    }
+
     override suspend fun loadMentionAvatars(text: String): Map<String, Avatar> {
         return MentionUsernameRegex.findAll(text)
             .mapNotNull { match -> match.groupValues.getOrNull(1) }
@@ -823,7 +928,8 @@ class MaxSession(
         customEmojis: List<CustomEmojiSpan>,
         formatting: List<MessageTextFormat>,
         scheduling: MessageScheduling?,
-        sendSilently: Boolean
+        sendSilently: Boolean,
+        threadId: Long
     ): Result<Unit> {
         val chatId = providerDialogId.toLongOrNull()
             ?: return Result.failure(maxInvalidChatId())
@@ -979,7 +1085,8 @@ class MaxSession(
         providerDialogId: String,
         latitude: Double,
         longitude: Double,
-        livePeriodSeconds: Int
+        livePeriodSeconds: Int,
+        threadId: Long
     ): Result<Long> {
         val chatId = providerDialogId.toLongOrNull()
             ?: return Result.failure(maxInvalidChatId())
@@ -1109,7 +1216,8 @@ class MaxSession(
 
     override suspend fun sendAnimation(
         providerDialogId: String,
-        animation: MessageMedia
+        animation: MessageMedia,
+        threadId: Long
     ): Result<Unit> {
         val bytes = loadMediaBytes(
             fileId = animation.fileId,
@@ -1165,18 +1273,18 @@ class MaxSession(
 
     internal fun MaxChat.peerUser(): MaxUser? = peerUserId()?.let(users::get)
 
-    override suspend fun sendMessage(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean, replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?) : Result<Unit> = sendMessageImpl(providerDialogId, text, replyToMessageId, customEmojis, formatting)
+    override suspend fun sendMessage(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean, replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?, threadId: Long) : Result<Unit> = sendMessageImpl(providerDialogId, text, replyToMessageId, customEmojis, formatting)
     override suspend fun deleteMessages(providerDialogId: String, messageIds: LongArray, forEveryone: Boolean) : Result<Unit> = deleteMessagesImpl(providerDialogId, messageIds, forEveryone)
 
     override suspend fun forwardMessages(providerDialogId: String, messageIds: LongArray, targetDialogId: String, hideSender: Boolean, removeCaption: Boolean, targetTopicId: Long?) : Result<Unit> = forwardMessagesImpl(providerDialogId, messageIds, targetDialogId)
-    override suspend fun sendPoll(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String) : Result<Unit> = sendPollImpl(providerDialogId, question, options, isAnonymous, allowsMultipleAnswers, allowsRevoting, questionCustomEmojis, optionCustomEmojis, optionMediaPaths, isQuiz, correctOptionIndex, explanation)
+    override suspend fun sendPoll(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String, threadId: Long) : Result<Unit> = sendPollImpl(providerDialogId, question, options, isAnonymous, allowsMultipleAnswers, allowsRevoting, questionCustomEmojis, optionCustomEmojis, optionMediaPaths, isQuiz, correctOptionIndex, explanation)
     override suspend fun votePoll(providerDialogId: String, messageId: Long, optionIds: List<String>) : Result<Unit> = votePollImpl(providerDialogId, messageId, optionIds)
     override suspend fun sendChatActivity(
         providerDialogId: String,
         activity: com.mrboomdev.scrollix.data.model.ChatActivity
     ): Result<Unit> = sendChatActivityImpl(providerDialogId, activity)
 
-    override suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia) : Result<Unit> = sendStickerImpl(providerDialogId, sticker)
+    override suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia, threadId: Long) : Result<Unit> = sendStickerImpl(providerDialogId, sticker)
     override suspend fun sendStickerBytes(providerDialogId: String, bytes: ByteArray, format: MessageStickerFormat, width: Int, height: Int) : Result<Unit> = sendStickerBytesImpl(providerDialogId, bytes, format, width, height)
     override suspend fun sendAnimationBytes(providerDialogId: String, bytes: ByteArray, mimeType: String?, width: Int, height: Int, durationSeconds: Int) : Result<Unit> = sendAnimationBytesImpl(providerDialogId, bytes, mimeType, width, height, durationSeconds)
     override suspend fun stopLiveLocation(providerDialogId: String, messageId: Long) : Result<Unit> = stopLiveLocationImpl(providerDialogId, messageId)

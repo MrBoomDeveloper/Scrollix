@@ -13,6 +13,7 @@ import com.mrboomdev.scrollix.data.model.DialogFolder
 import com.mrboomdev.scrollix.data.model.UploadProgressStore
 import com.mrboomdev.scrollix.data.model.parseFolderCustomEmojis
 import com.mrboomdev.scrollix.data.model.sessionExceptionFrom
+import com.mrboomdev.scrollix.data.provider.MessageHistoryController
 
 /**
  * Counts an incoming message that replies to a message this account sent.
@@ -385,10 +386,22 @@ internal suspend fun TelegramSession.handleUpdate(update: Update) {
     }
 }
 
+/** Every live window of [chatId]: the chat itself and its open topics. */
+internal fun TelegramSession.historyWindowsFor(chatId: Long): List<MessageHistoryController> {
+    val windows = mutableListOf<MessageHistoryController>()
+    histories.value[chatId.toString()]?.let(windows::add)
+
+    topicHistories.value.forEach { (key, window) ->
+        if (key.chatId == chatId) windows += window
+    }
+
+    return windows
+}
+
 internal fun TelegramSession.refreshReactionAvatars() {
     val users = _users.value
 
-    histories.value.values.forEach { history ->
+    (histories.value.values + topicHistories.value.values).forEach { history ->
         // Windows without a single reaction cannot change; skipping them keeps
         // the pass from rebuilding every message of every open chat.
         if (!history.anyMessage { message ->
@@ -429,7 +442,7 @@ internal fun TelegramSession.refreshReactionAvatars() {
 internal fun TelegramSession.refreshMessageSenders(userId: Long? = null) {
     val users = _users.value
 
-    histories.value.values.forEach { history ->
+    (histories.value.values + topicHistories.value.values).forEach { history ->
         // One changed user only affects the windows showing that sender. A
         // null id means a batch of users was loaded, so every window is due.
         if (
@@ -462,7 +475,8 @@ internal fun TelegramSession.updateMessageReactions(
     messageId: Long,
     interactionInfo: MessageInteractionInfo?
 ) {
-    histories.value[chatId.toString()]?.mutate { message ->
+    historyWindowsFor(chatId).forEach { history ->
+        history.mutate { message ->
         if (message.messageId == messageId) {
             message.copy(
                 reactions = mapReactions(interactionInfo),
@@ -475,6 +489,7 @@ internal fun TelegramSession.updateMessageReactions(
         } else {
             message
         }
+        }
     }
 }
 
@@ -483,11 +498,13 @@ internal fun TelegramSession.updateMessageReactions(
     messageId: Long,
     reactions: Array<out MessageReaction>
 ) {
-    histories.value[chatId.toString()]?.mutate { message ->
-        if (message.messageId == messageId) {
-            message.copy(reactions = mapReactions(reactions))
-        } else {
-            message
+    historyWindowsFor(chatId).forEach { history ->
+        history.mutate { message ->
+            if (message.messageId == messageId) {
+                message.copy(reactions = mapReactions(reactions))
+            } else {
+                message
+            }
         }
     }
 }
@@ -512,6 +529,7 @@ internal fun TelegramSession.upsertMessage(message: Message) {
         }
     }
 
+    val mapped = mapMessage(message)
     val key = message.chatId.toString()
     val history = histories.value[key]
 
@@ -522,10 +540,16 @@ internal fun TelegramSession.upsertMessage(message: Message) {
             add(message)
             if (size > MaxPendingLiveMessages) removeAt(0)
         }
-        return
+    } else {
+        history.merge(listOf(mapped))
     }
 
-    history.merge(listOf(mapMessage(message)))
+    // A topic window only sees the rows that belong to its thread.
+    val topicWindow = mapped.messageThreadId
+        .takeIf { threadId -> threadId != 0L }
+        ?.let { threadId -> topicHistories.value[TopicHistoryKey(message.chatId, threadId)] }
+
+    topicWindow?.merge(listOf(mapped))
 }
 
 internal fun TelegramSession.replaceMessage(chatId: Long, oldMessageId: Long, message: Message) {
@@ -537,14 +561,18 @@ internal fun TelegramSession.replaceMessage(chatId: Long, oldMessageId: Long, me
             val index = pending.indexOfLast { it.id == oldMessageId }
             if (index >= 0) pending[index] = message else pending += message
         }
-        return
+    } else {
+        history.replace(oldMessageId, mapMessage(message))
     }
 
-    history.replace(oldMessageId, mapMessage(message))
+    historyWindowsFor(chatId).forEach { window ->
+        if (window !== history) window.replace(oldMessageId, mapMessage(message))
+    }
 }
 
 internal fun TelegramSession.updateMessageContent(chatId: Long, messageId: Long, content: MessageContent) {
-    histories.value[chatId.toString()]?.mutate { message ->
+    historyWindowsFor(chatId).forEach { history ->
+    history.mutate { message ->
         if (message.messageId == messageId) {
             message.copy(
                 text = messageText(content),
@@ -559,26 +587,30 @@ internal fun TelegramSession.updateMessageContent(chatId: Long, messageId: Long,
             message
         }
     }
+    }
 }
 
 internal fun TelegramSession.removeMessages(chatId: Long, messageIds: LongArray) {
     val ids = messageIds.toSet()
     pendingLiveMessages[chatId.toString()]?.removeAll { message -> message.id in ids }
-    histories.value[chatId.toString()]?.remove(ids)
+
+    historyWindowsFor(chatId).forEach { history -> history.remove(ids) }
 }
 
 internal fun TelegramSession.handleChatReadOutbox(chatId: Long, lastReadOutboxMessageId: Long) {
     updateChat(chatId) { it.copy(lastReadOutboxMessageId = lastReadOutboxMessageId) }
 
-    histories.value[chatId.toString()]?.mutate { message ->
-        if (
-            message.isOutgoing &&
-            !message.isRead &&
-            message.messageId <= lastReadOutboxMessageId
-        ) {
-            message.copy(isRead = true)
-        } else {
-            message
+    historyWindowsFor(chatId).forEach { history ->
+        history.mutate { message ->
+            if (
+                message.isOutgoing &&
+                !message.isRead &&
+                message.messageId <= lastReadOutboxMessageId
+            ) {
+                message.copy(isRead = true)
+            } else {
+                message
+            }
         }
     }
 }

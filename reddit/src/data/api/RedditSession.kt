@@ -197,7 +197,7 @@ class RedditSession(
     internal var closed = false
         private set
 
-    override fun messageHistory(providerDialogId: String): StateFlow<MessageHistory> {
+    override fun messageHistory(providerDialogId: String, threadId: Long): StateFlow<MessageHistory> {
         return historyFor(providerDialogId).state
     }
 
@@ -643,19 +643,21 @@ class RedditSession(
 
     // ------------------------------------------------------------- history --
 
-    override suspend fun loadMessages(providerDialogId: String, limit: Int): Result<Unit> {
+    override suspend fun loadMessages(providerDialogId: String, limit: Int, threadId: Long): Result<Unit> {
         ensureDialog(providerDialogId)
         return historyFor(providerDialogId).loadLatest(limit)
     }
 
     override suspend fun loadOlderMessages(
         providerDialogId: String,
-        limit: Int
+        limit: Int,
+        threadId: Long
     ): Result<Boolean> = historyFor(providerDialogId).loadOlder(limit)
 
     override suspend fun loadMessagesUntil(
         providerDialogId: String,
-        messageId: Long
+        messageId: Long,
+        threadId: Long
     ): Result<Boolean> = historyFor(providerDialogId).loadUntilLoaded(messageId)
 
     internal fun historyFor(providerDialogId: String): MessageHistoryController {
@@ -984,7 +986,8 @@ class RedditSession(
         formatting: List<MessageTextFormat>,
         scheduling: MessageScheduling?,
         sendSilently: Boolean,
-        replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?
+        replyQuote: com.mrboomdev.scrollix.data.model.MessageReplyQuote?,
+        threadId: Long
     ): Result<Unit> {
         if (isRedditDirectMessage(providerDialogId)) {
             return sendDirectMessage(providerDialogId, text)
@@ -1036,7 +1039,8 @@ class RedditSession(
         customEmojis: List<CustomEmojiSpan>,
         formatting: List<MessageTextFormat>,
         scheduling: MessageScheduling?,
-        sendSilently: Boolean
+        sendSilently: Boolean,
+        threadId: Long
     ): Result<Unit> {
         if (isRedditMatrixRoom(providerDialogId)) {
             return sendMatrixFiles(providerDialogId, attachments, caption)
@@ -1045,7 +1049,7 @@ class RedditSession(
         return unsupported("Sending files")
     }
 
-    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) {
+    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray, threadId: Long) {
         if (messageIds.isEmpty()) return
 
         // A Reddit Chat room is read up to its newest event, which both clears
@@ -1147,7 +1151,8 @@ class RedditSession(
 
     override suspend fun sendSticker(
         providerDialogId: String,
-        sticker: MessageMedia
+        sticker: MessageMedia,
+        threadId: Long
     ): Result<Unit> = unsupported("Sending stickers")
 
     override suspend fun sendStickerBytes(
@@ -1160,7 +1165,8 @@ class RedditSession(
 
     override suspend fun sendAnimation(
         providerDialogId: String,
-        animation: MessageMedia
+        animation: MessageMedia,
+        threadId: Long
     ): Result<Unit> = unsupported("Sending animations")
 
     override suspend fun sendAnimationBytes(

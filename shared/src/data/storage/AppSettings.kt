@@ -58,6 +58,20 @@ val DefaultReactionBar: List<ReactionPreference> = ReactionCatalogEmojis
     .take(8)
     .map { emoji -> ReactionPreference(emoji = emoji) }
 
+/**
+ * The single app-wide accent. The palette is generated from [seedArgb] by the
+ * material-color-utilities port, so every color role stays readable and the
+ * AMOLED surfaces are laid over the result by the theme.
+ */
+@Serializable
+enum class AccentColor(val label: String, val seedArgb: Long) {
+    Purple("Purple", 0xFF6750A4),
+    Pink("Pink", 0xFFE91E63),
+    Green("Green", 0xFF2E7D32),
+    Red("Red", 0xFFB3261E),
+    Yellow("Yellow", 0xFFF9A825)
+}
+
 /** One locally merged group of chats, independent of the auto-merge switch. */
 /** Which camera a circle video message starts with. */
 @Serializable
@@ -81,7 +95,14 @@ enum class CircleVideoCamera(
 
 @Serializable
 data class MergedChatGroup(
-    val members: List<String> = emptyList()
+    /** Local dialog keys of every copy that belongs to this group. */
+    val members: List<String> = emptyList(),
+    /**
+     * Stable identity of the group. Older files did not store one, so the
+     * default is derived from the members; that keeps two different groups
+     * apart and lets a group survive a member being removed from it.
+     */
+    val id: String = members.sorted().joinToString("|")
 )
 
 /** Stable key of one account's copy of a chat in the local merge settings. */
@@ -115,6 +136,8 @@ data class AppSettings(
      * language change.
      */
     val translationLanguage: String? = null,
+    /** Accent used by the whole app; the AMOLED surfaces stay on top of it. */
+    val accentColor: AccentColor = AccentColor.Purple,
     val defaultHomeTab: String = "direct",
     /** Settings schema version, used to apply one-time default changes. */
     val settingsVersion: Int = 0,

@@ -150,6 +150,9 @@ class TelegramSession(
      */
     internal val histories = MutableStateFlow<Map<String, MessageHistoryController>>(emptyMap())
 
+    /** Windows of forum topics, kept apart from the chat-level windows. */
+    internal val topicHistories = MutableStateFlow<Map<TopicHistoryKey, MessageHistoryController>>(emptyMap())
+
     /**
      * Live messages that arrived before a dialog had a controller. They are
      * replayed as soon as the controller is created instead of being dropped.
@@ -281,19 +284,30 @@ class TelegramSession(
     internal var currentChallenge: AuthChallenge? = null
     internal var currentUserId: Long? = null
 
-    override fun messageHistory(providerDialogId: String): StateFlow<MessageHistory> {
-        return historyFor(providerDialogId)?.state ?: emptyHistory
+    override fun messageHistory(
+        providerDialogId: String,
+        threadId: Long
+    ): StateFlow<MessageHistory> {
+        return historyFor(providerDialogId, threadId)?.state ?: emptyHistory
     }
 
-    override suspend fun loadMessages(providerDialogId: String, limit: Int): Result<Unit> {
-        val history = historyFor(providerDialogId)
+    override suspend fun loadMessages(
+        providerDialogId: String,
+        limit: Int,
+        threadId: Long
+    ): Result<Unit> {
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.loadLatest(limit)
     }
 
-    override suspend fun loadOlderMessages(providerDialogId: String, limit: Int): Result<Boolean> {
-        val history = historyFor(providerDialogId)
+    override suspend fun loadOlderMessages(
+        providerDialogId: String,
+        limit: Int,
+        threadId: Long
+    ): Result<Boolean> {
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.loadOlder(limit)
@@ -301,9 +315,10 @@ class TelegramSession(
 
     override suspend fun jumpToBeginning(
         providerDialogId: String,
-        limit: Int
+        limit: Int,
+        threadId: Long
     ): Result<Boolean> {
-        val history = historyFor(providerDialogId)
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.jumpToBeginning(limit)
@@ -311,9 +326,10 @@ class TelegramSession(
 
     override suspend fun loadNewerMessages(
         providerDialogId: String,
-        limit: Int
+        limit: Int,
+        threadId: Long
     ): Result<Boolean> {
-        val history = historyFor(providerDialogId)
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.loadGap(limit)
@@ -321,9 +337,10 @@ class TelegramSession(
 
     override suspend fun loadMessagesUntil(
         providerDialogId: String,
-        messageId: Long
+        messageId: Long,
+        threadId: Long
     ): Result<Boolean> {
-        val history = historyFor(providerDialogId)
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.loadUntilLoaded(messageId)
@@ -332,9 +349,10 @@ class TelegramSession(
     override suspend fun loadMessagesAround(
         providerDialogId: String,
         messageId: Long,
-        radius: Int
+        radius: Int,
+        threadId: Long
     ): Result<Boolean> {
-        val history = historyFor(providerDialogId)
+        val history = historyFor(providerDialogId, threadId)
             ?: return Result.failure(IllegalArgumentException("Invalid dialog id"))
 
         return history.loadAround(messageId, radius)
@@ -366,6 +384,14 @@ class TelegramSession(
         // Show the cached dialog list before the first TDLib update arrives.
         scope.launch {
             val cached = CacheStore.loadDialogs(accountId)
+                // Older builds stored a placeholder preview for service types
+                // they could not name; it should not survive a restart.
+                .map { dialog ->
+                    val placeholder = dialog.preview == "Service message" ||
+                        dialog.preview.startsWith("Service message: ")
+
+                    if (placeholder) dialog.copy(preview = "") else dialog
+                }
 
             if (cached.isNotEmpty() && !closed) {
                 restoredDialogs = cached
@@ -1013,19 +1039,19 @@ class TelegramSession(
     override suspend fun loadFileIfUnique(fileId: Int, uniqueId: String): Result<ByteArray> = loadFileIfUniqueImpl(fileId, uniqueId)
     override suspend fun loadMessageThread(providerDialogId: String, messageId: Long, limit: Int): Result<com.mrboomdev.scrollix.data.model.ChatMessageThread> = loadMessageThreadImpl(providerDialogId, messageId, limit)
     override suspend fun sendMessageToThread(threadChatId: String, rootMessageId: Long, text: String, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>): Result<Unit> = sendMessageToThreadImpl(threadChatId, rootMessageId, text, customEmojis, formatting)
-    override suspend fun sendMessage(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean, replyQuote: MessageReplyQuote?): Result<Unit> = sendMessageImpl(providerDialogId, text, replyToMessageId, customEmojis, formatting, scheduling, sendSilently, replyQuote)
+    override suspend fun sendMessage(providerDialogId: String, text: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean, replyQuote: MessageReplyQuote?, threadId: Long): Result<Unit> = sendMessageImpl(providerDialogId, text, replyToMessageId, customEmojis, formatting, scheduling, sendSilently, replyQuote, threadId)
     override suspend fun sendFile(providerDialogId: String, path: String, asPhoto: Boolean): Result<Unit> = sendFileImpl(providerDialogId, path, asPhoto)
-    override suspend fun sendVoiceNote(providerDialogId: String, path: String, durationSeconds: Int): Result<Unit> = sendVoiceNoteImpl(providerDialogId, path, durationSeconds)
-    override suspend fun sendVideoNote(providerDialogId: String, path: String, durationSeconds: Int): Result<Unit> = sendVideoNoteImpl(providerDialogId, path, durationSeconds)
-    override suspend fun sendPoll(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String): Result<Unit> = sendPollImpl(providerDialogId, question, options, isAnonymous, allowsMultipleAnswers, allowsRevoting, questionCustomEmojis, optionCustomEmojis, optionMediaPaths, isQuiz, correctOptionIndex, explanation)
-    override suspend fun sendLocation(providerDialogId: String, latitude: Double, longitude: Double, livePeriodSeconds: Int): Result<Long> = sendLocationImpl(providerDialogId, latitude, longitude, livePeriodSeconds)
+    override suspend fun sendVoiceNote(providerDialogId: String, path: String, durationSeconds: Int, threadId: Long): Result<Unit> = sendVoiceNoteImpl(providerDialogId, path, durationSeconds, threadId)
+    override suspend fun sendVideoNote(providerDialogId: String, path: String, durationSeconds: Int, threadId: Long): Result<Unit> = sendVideoNoteImpl(providerDialogId, path, durationSeconds, threadId)
+    override suspend fun sendPoll(providerDialogId: String, question: String, options: List<String>, isAnonymous: Boolean, allowsMultipleAnswers: Boolean, allowsRevoting: Boolean, questionCustomEmojis: List<CustomEmojiSpan>, optionCustomEmojis: List<List<CustomEmojiSpan>>, optionMediaPaths: List<String?>, isQuiz: Boolean, correctOptionIndex: Int?, explanation: String, threadId: Long): Result<Unit> = sendPollImpl(providerDialogId, question, options, isAnonymous, allowsMultipleAnswers, allowsRevoting, questionCustomEmojis, optionCustomEmojis, optionMediaPaths, isQuiz, correctOptionIndex, explanation, threadId)
+    override suspend fun sendLocation(providerDialogId: String, latitude: Double, longitude: Double, livePeriodSeconds: Int, threadId: Long): Result<Long> = sendLocationImpl(providerDialogId, latitude, longitude, livePeriodSeconds, threadId)
     override suspend fun stopLiveLocation(providerDialogId: String, messageId: Long): Result<Unit> = stopLiveLocationImpl(providerDialogId, messageId)
     // Pausing cancels the in-flight send; TDLib keeps the parts it already
     // received, so resuming re-sends the same local path and continues.
     override val supportsUploadPause: Boolean get() = true
     override suspend fun pauseUpload(path: String): Result<Unit> = pauseUploadImpl(path)
 
-    override suspend fun sendFiles(providerDialogId: String, attachments: List<OutgoingAttachment>, caption: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean): Result<Unit> = sendFilesImpl(providerDialogId, attachments, caption, replyToMessageId, customEmojis, formatting, scheduling, sendSilently)
+    override suspend fun sendFiles(providerDialogId: String, attachments: List<OutgoingAttachment>, caption: String, replyToMessageId: Long?, customEmojis: List<CustomEmojiSpan>, formatting: List<MessageTextFormat>, scheduling: MessageScheduling?, sendSilently: Boolean, threadId: Long): Result<Unit> = sendFilesImpl(providerDialogId, attachments, caption, replyToMessageId, customEmojis, formatting, scheduling, sendSilently, threadId)
 
     override val supportsScheduling: Boolean get() = true
 
@@ -1079,7 +1105,7 @@ class TelegramSession(
         activity: com.mrboomdev.scrollix.data.model.ChatActivity
     ): Result<Unit> = sendChatActivityImpl(providerDialogId, activity)
 
-    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray) = markMessagesReadImpl(providerDialogId, messageIds)
+    override suspend fun markMessagesRead(providerDialogId: String, messageIds: LongArray, threadId: Long) = markMessagesReadImpl(providerDialogId, messageIds, threadId)
     override suspend fun markDialogRead(providerDialogId: String): Result<Unit> = markDialogReadImpl(providerDialogId)
     override val supportsMarkDialogRead: Boolean get() = true
     override suspend fun loadDraft(providerDialogId: String, threadId: Long): Result<MessageDraft> = loadDraftImpl(providerDialogId, threadId)
@@ -1155,7 +1181,7 @@ class TelegramSession(
     override suspend fun setForumTopicMuted(providerDialogId: String, topicId: Long, muted: Boolean): Result<Unit> = setForumTopicMutedImpl(providerDialogId, topicId, muted)
 
     override val supportsChecklistAuthoring: Boolean get() = true
-    override suspend fun sendChecklist(providerDialogId: String, title: String, tasks: List<String>, othersCanAddTasks: Boolean, othersCanMarkTasksAsDone: Boolean, replyToMessageId: Long?): Result<Unit> = sendChecklistImpl(providerDialogId, title, tasks, othersCanAddTasks, othersCanMarkTasksAsDone, replyToMessageId)
+    override suspend fun sendChecklist(providerDialogId: String, title: String, tasks: List<String>, othersCanAddTasks: Boolean, othersCanMarkTasksAsDone: Boolean, replyToMessageId: Long?, threadId: Long): Result<Unit> = sendChecklistImpl(providerDialogId, title, tasks, othersCanAddTasks, othersCanMarkTasksAsDone, replyToMessageId, threadId)
     override suspend fun addChecklistTasks(providerDialogId: String, messageId: Long, tasks: List<String>): Result<Unit> = addChecklistTasksImpl(providerDialogId, messageId, tasks)
     override suspend fun isDialogMuted(providerDialogId: String): Boolean? = isDialogMutedImpl(providerDialogId)
     override suspend fun loadDataUsage(): Result<DataUsageSummary> = loadDataUsageImpl()
@@ -1212,9 +1238,9 @@ class TelegramSession(
     override suspend fun loadSavedAnimations(): Result<List<MessageMedia>> = loadSavedAnimationsImpl()
     override suspend fun removeSavedAnimation(animation: MessageMedia): Result<Unit> = removeSavedAnimationImpl(animation)
     override suspend fun clearSavedAnimations(): Result<Unit> = clearSavedAnimationsImpl()
-    override suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia): Result<Unit> = sendStickerImpl(providerDialogId, sticker)
+    override suspend fun sendSticker(providerDialogId: String, sticker: MessageMedia, threadId: Long): Result<Unit> = sendStickerImpl(providerDialogId, sticker, threadId)
     override suspend fun sendStickerBytes(providerDialogId: String, bytes: ByteArray, format: MessageStickerFormat, width: Int, height: Int): Result<Unit> = sendStickerBytesImpl(providerDialogId, bytes, format, width, height)
-    override suspend fun sendAnimation(providerDialogId: String, animation: MessageMedia): Result<Unit> = sendAnimationImpl(providerDialogId, animation)
+    override suspend fun sendAnimation(providerDialogId: String, animation: MessageMedia, threadId: Long): Result<Unit> = sendAnimationImpl(providerDialogId, animation, threadId)
     override suspend fun sendAnimationBytes(providerDialogId: String, bytes: ByteArray, mimeType: String?, width: Int, height: Int, durationSeconds: Int): Result<Unit> = sendAnimationBytesImpl(providerDialogId, bytes, mimeType, width, height, durationSeconds)
 
 }

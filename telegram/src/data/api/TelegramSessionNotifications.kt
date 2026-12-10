@@ -276,6 +276,9 @@ internal suspend fun TelegramSession.loadTopicsImpl(providerDialogId: String, qu
             offsetDate = 0,
             offsetMessageId = 0,
             offsetForumTopicId = 0,
+            iconCustomEmojiId = 0L,
+            excludeOpen = false,
+            excludeClosed = false,
             limit = 100
         )) {
             is TdlResult.Success -> result.result

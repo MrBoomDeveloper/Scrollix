@@ -33,6 +33,9 @@ dependencies:
   - $libs.haze
   - $libs.haze.blur
   - $libs.compottie
+  # Palettes for the accent-color setting: the Material color utilities in
+  # multiplatform Kotlin, so Android and desktop generate the same scheme.
+  - $libs.material.kolor
   - $libs.reorderable
   - $libs.ksoup
   - $libs.coil.compose
@@ -54,12 +57,12 @@ dependencies@android:
   - $libs.coil.gif
   # The fused provider picks the right radio; the platform LocationManager
   # stays as the fallback where Play services is missing.
-  - com.google.android.gms:play-services-location:21.3.0
-  - androidx.camera:camera-core:1.4.2
-  - androidx.camera:camera-camera2:1.4.2
-  - androidx.camera:camera-lifecycle:1.4.2
-  - androidx.camera:camera-view:1.4.2
-  - com.google.zxing:core:3.5.3
+  - com.google.android.gms:play-services-location:21.4.0
+  - androidx.camera:camera-core:1.7.0
+  - androidx.camera:camera-camera2:1.7.0
+  - androidx.camera:camera-lifecycle:1.7.0
+  - androidx.camera:camera-view:1.7.0
+  - com.google.zxing:core:3.5.4
   # Headless Lottie rendering: TGS stickers are prerendered to GIF for MAX,
   # which has no animated sticker format.
   - $libs.lottie.android
@@ -76,12 +79,16 @@ test-dependencies:
   - $libs.androidx.room3.testing
 
 dependencies@jvm:
+  # Desktop TGS rendering uses Skia's Skottie, which is no longer part of the
+  # Skiko core binary. The runtime artifact carries the native library.
+  - $libs.skiko.skottie
+  - $libs.skiko.skottie.awt
   # Desktop captcha: an embedded Chromium browser (KCEF) wrapped by Compose.
   - $libs.compose.webview.multiplatform
   - $libs.kcef
   - $libs.filekit.dialogs
   - $libs.javacv
-  - com.google.zxing:core:3.5.3
+  - com.google.zxing:core:3.5.4
   - org.bytedeco:javacpp:1.5.14:linux-x86_64
   - org.bytedeco:javacpp:1.5.14:windows-x86_64
   - org.bytedeco:javacpp:1.5.14:macosx-arm64

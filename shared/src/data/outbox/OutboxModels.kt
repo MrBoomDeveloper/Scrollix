@@ -70,6 +70,8 @@ data class OutboxEntry(
     val providerId: String,
     val accountId: String,
     val providerDialogId: String,
+    /** Forum topic the send targets; 0 is the chat itself. */
+    val threadId: Long = 0L,
     val kind: OutboxEntryKind = OutboxEntryKind.Text,
     /** Message text, or the caption of a file send, or the new text of an edit. */
     val text: String = "",

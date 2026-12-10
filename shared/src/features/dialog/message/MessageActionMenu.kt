@@ -48,6 +48,7 @@ import com.mrboomdev.scrollix.features.dialog.applyMessageReaction
 import com.mrboomdev.scrollix.features.dialog.canBeEdited
 import com.mrboomdev.scrollix.features.dialog.rememberMessageMediaContent
 import com.mrboomdev.scrollix.features.dialog.viewmodel.*
+import com.mrboomdev.scrollix.platform.LocalSelectionQuoteAction
 import com.mrboomdev.scrollix.ui.icons.*
 import kotlinx.coroutines.launch
 import kotlinx.datetime.TimeZone
@@ -708,8 +709,20 @@ private fun FocusedMessageBubble(
         return
     }
 
+    // The whole bubble scrolls in the menu, background included: a long post
+    // used to cut off its own intro or footer with no way to reach them.
+    val maxHeight = with(LocalDensity.current) {
+        (LocalWindowInfo.current.containerSize.height * 0.72f).toDp()
+    }.coerceAtLeast(200.dp)
+    val bubbleScroll = rememberScrollState()
+
+    Box(
+        modifier = modifier
+            .heightIn(max = maxHeight)
+            .verticalScroll(bubbleScroll)
+    ) {
     Surface(
-        modifier = modifier,
+        modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(if (message.allMedia.isEmpty()) 24.dp else 16.dp),
         color = if (isOutgoing) {
             MaterialTheme.colorScheme.primary
@@ -772,6 +785,7 @@ private fun FocusedMessageBubble(
                 }
             }
         }
+    }
     }
 }
 
@@ -967,61 +981,61 @@ private fun SelectableMessageText(
             selection.max.coerceIn(0, text.length)
         )
     }
-    val textMaxHeight = with(LocalDensity.current) {
-        (LocalWindowInfo.current.containerSize.height / 2f).toDp()
-    }.coerceAtLeast(160.dp)
-    val textScroll = rememberScrollState()
 
-    // The app-wide selection menu only knows Copy and Paste. Quoting needs the
-    // message it belongs to, so the bubble suppresses that menu and draws its
-    // own panel, which reads the selection from the field directly.
-    CompositionLocalProvider(LocalTextToolbar provides NoSelectionToolbar) {
+    // The shared toolbar takes a Quote entry on Android; where it cannot, the
+    // bubble still offers Quote in a small panel of its own. Copy is never
+    // duplicated here: the toolbar and the action card already have it.
+    val quoteAction = LocalSelectionQuoteAction.current
+    val textToolbar = LocalTextToolbar.current
+
+    DisposableEffect(quoteAction, selected, selection) {
+        quoteAction?.quote = selected.takeIf { it.isNotBlank() }?.let { passage ->
+            { onQuote(passage, selection.min) }
+        }
+
+        onDispose { quoteAction?.quote = null }
+    }
+
+    CompositionLocalProvider(
+        LocalTextToolbar provides if (quoteAction == null) NoSelectionToolbar else textToolbar
+    ) {
         Column {
-            AnimatedVisibility(
-                visible = selected.isNotBlank(),
-                enter = fadeIn(tween(120)) + expandVertically(tween(120)),
-                exit = fadeOut(tween(90)) + shrinkVertically(tween(90))
-            ) {
-                Surface(
-                    modifier = Modifier.padding(bottom = 4.dp),
-                    shape = RoundedCornerShape(16.dp),
-                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
-                    shadowElevation = 8.dp
+            if (quoteAction == null) {
+                AnimatedVisibility(
+                    visible = selected.isNotBlank(),
+                    enter = fadeIn(tween(120)) + expandVertically(tween(120)),
+                    exit = fadeOut(tween(90)) + shrinkVertically(tween(90))
                 ) {
-                    Row {
-                        TextButton(onClick = { onCopy(selected) }) {
-                            Text("Copy")
-                        }
-
-                        TextButton(onClick = { onQuote(selected, selection.min) }) {
-                            Text("Quote")
+                    Surface(
+                        modifier = Modifier.padding(bottom = 4.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        shadowElevation = 8.dp
+                    ) {
+                        Row {
+                            TextButton(onClick = { onQuote(selected, selection.min) }) {
+                                Text("Quote")
+                            }
                         }
                     }
                 }
             }
 
-            // A long message scrolls inside the focused copy instead of being
-            // cut at an arbitrary line: nothing is lost when the menu opens
-            // over a wall of text.
-            Box(
-                modifier = Modifier
-                    .heightIn(max = textMaxHeight)
-                    .verticalScroll(textScroll)
-            ) {
-                BasicTextField(
-                    state = state,
-                    modifier = Modifier.fillMaxWidth(),
-                    readOnly = true,
-                    textStyle = MaterialTheme.typography.bodyMedium.copy(
-                        color = if (isOutgoing) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        lineHeight = 20.sp
-                    )
+            // The bubble is scrolled as a whole by the menu, so the text has
+            // no scroll of its own here.
+            BasicTextField(
+                state = state,
+                modifier = Modifier.fillMaxWidth(),
+                readOnly = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(
+                    color = if (isOutgoing) {
+                        MaterialTheme.colorScheme.onPrimary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                    lineHeight = 20.sp
                 )
-            }
+            )
         }
     }
 }

@@ -145,6 +145,11 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     // Chat list
     SettingsEntry(SettingsCategory.ChatList, "Chat wallpaper", listOf("wallpaper", "background", "chat background")),
     SettingsEntry(SettingsCategory.ChatList, "Avatar shape", listOf("avatar", "photo", "corner", "rounding", "circle", "square")),
+    SettingsEntry(
+        SettingsCategory.ChatList,
+        "Accent color",
+        listOf("theme", "accent", "color", "palette", "purple", "pink", "green", "red", "yellow")
+    ),
     SettingsEntry(SettingsCategory.ChatList, "Sticker size", listOf("sticker", "gif", "animation", "scale", "size")),
     SettingsEntry(SettingsCategory.ChatList, "Show the \"All\" tab", listOf("tabs", "chips")),
     SettingsEntry(SettingsCategory.ChatList, "Single row filters", listOf("tabs", "folders", "chips")),

@@ -45,7 +45,7 @@ internal const val TAB_GROUPS = 2
 internal const val TAB_CHANNELS = 3
 internal const val TAB_BOTS = 4
 
-@OptIn(ExperimentalFlexBoxApi::class)
+
 @Composable
 internal fun HomeScreen(
     onOpenAccountsScreen: () -> Unit,
@@ -196,6 +196,29 @@ internal fun HomeScreen(
         loadingDialogs.isNotEmpty() ||
         (entries.isEmpty() && accountState.accounts.isNotEmpty())
 
+    // A merge group only lives while at least two of its chats do. Once the
+    // last copy disappears the group is dropped, so it cannot resurface later
+    // with a stale member list.
+    LaunchedEffect(entries, isDialogsLoading) {
+        if (isDialogsLoading) return@LaunchedEffect
+
+        val existing = entries
+            .map { entry ->
+                mergedChatKey(entry.account.id, entry.dialog.providerDialogId)
+            }
+            .toSet()
+
+        AppSettingsStore.update { current ->
+            val pruned = current.customMergedChats.prunedTo(existing)
+
+            if (pruned == current.customMergedChats) {
+                current
+            } else {
+                current.copy(customMergedChats = pruned)
+            }
+        }
+    }
+
     Column(Modifier.fillMaxSize()) {
         Surface(
             modifier = Modifier.zIndex(1f),
@@ -216,7 +239,13 @@ internal fun HomeScreen(
                     WorkspaceHeader(
                         modifier = Modifier.weight(1f),
                         workspace = activeWorkspace,
-                        unreadTotal = workspaceUnread.total,
+                        // The header badge counts the unread chats of the
+                        // *other* workspaces: the active one is already on
+                        // screen, so counting it again was misleading.
+                        unreadTotal = (
+                            workspaceUnread.total -
+                                (workspaceUnread.byWorkspace[settings.activeWorkspaceId] ?: 0)
+                        ).coerceAtLeast(0),
                         workspaces = settings.workspaces,
                         unreadByWorkspace = workspaceUnread.byWorkspace,
                         onSelect = { workspaceId ->
@@ -500,6 +529,7 @@ internal fun HomeScreen(
 
         MergeChatsDialog(
             entries = candidates,
+            groups = settings.customMergedChats,
             base = base,
             onDismiss = { mergeBase = null },
             onConfirm = { picked ->
@@ -511,24 +541,25 @@ internal fun HomeScreen(
                 }).distinct()
 
                 AppSettingsStore.update { current ->
-                    // Every group the picked chats already belonged to is
-                    // folded into the new one. Keeping only the base group
-                    // dropped a third chat that lived in another group and
-                    // made it impossible to get back.
-                    val affected = current.customMergedChats.filter { group ->
-                        group.members.any { it in members }
-                    }
-                    val inherited = affected.flatMap { group -> group.members }
+                    // Groups are stored by identity, so every group the picked
+                    // chats already belonged to folds into one. Keeping only
+                    // the base group made a third chat vanish from the row.
+                    val groups = current.customMergedChats.mergeIntoGroup(
+                        baseKey = baseKey,
+                        keys = members
+                    )
 
-                    val mergedMembers = (inherited + members).distinct()
+                    val mergedMembers = groups
+                        .firstOrNull { group -> baseKey in group.members }
+                        ?.members
+                        .orEmpty()
+
                     val wasPinned = mergedMembers.any { key ->
                         key in current.pinnedChats
                     }
 
                     current.copy(
-                        customMergedChats = current.customMergedChats
-                            .filterNot { group -> group in affected }
-                            .plus(MergedChatGroup(members = mergedMembers)),
+                        customMergedChats = groups,
                         separatedMergedChats = current.separatedMergedChats - members.toSet(),
                         // A merge that contains a pinned chat stays pinned as
                         // a whole, so adding a new copy does not unpin it.
@@ -557,15 +588,7 @@ internal fun HomeScreen(
 
                 AppSettingsStore.update { current ->
                     current.copy(
-                        customMergedChats = current.customMergedChats
-                            .mapNotNull { group ->
-                                if (key !in group.members) return@mapNotNull group
-
-                                val remaining = group.members - key
-                                remaining.takeIf { it.size >= 2 }?.let { members ->
-                                    MergedChatGroup(members = members)
-                                }
-                            },
+                        customMergedChats = current.customMergedChats.removeFromGroup(key),
                         separatedMergedChats = current.separatedMergedChats + key
                     )
                 }

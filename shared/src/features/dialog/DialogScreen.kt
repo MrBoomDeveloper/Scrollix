@@ -66,11 +66,30 @@ internal fun DialogScreen(
     onOpenComments: (messageId: Long) -> Unit = {},
     /** Opens the management screen of a group or channel. */
     onManageChat: (() -> Unit)? = null,
-    onBack: () -> Unit,
-    viewModel: DialogScreenViewModel = viewModel(key = "$accountId:$providerDialogId") {
-        DialogScreenViewModel(accountId = accountId, providerDialogId = providerDialogId)
-    }
+    onBack: () -> Unit
 ) {
+    val topicSelectionKey = "$accountId:$providerDialogId"
+
+    // The last topic this chat was left in survives a reopen, exactly like a
+    // chat's scroll position. 0 means the chat itself.
+    var activeTopicId by remember(topicSelectionKey) {
+        mutableLongStateOf(
+            AppSettingsStore.state.value.forumTopicSelection[topicSelectionKey] ?: 0L
+        )
+    }
+
+    // One view model per thread: the history window, draft, paging and queued
+    // sends of a topic must never be shared with the chat or another topic.
+    val viewModel: DialogScreenViewModel = viewModel(
+        key = "$topicSelectionKey:$activeTopicId"
+    ) {
+        DialogScreenViewModel(
+            accountId = accountId,
+            providerDialogId = providerDialogId,
+            threadId = activeTopicId
+        )
+    }
+
     val isTwoPaneWindow = isTwoPaneLayout()
 
     val scope = rememberCoroutineScope()
@@ -123,14 +142,22 @@ internal fun DialogScreen(
     }
 
     val messageListState = rememberDialogMessageListState(
-        providerDialogId = providerDialogId,
+        providerDialogId = viewModel.scrollPositionKey,
         history = viewModel.history,
         displayMessages = viewModel.displayMessages,
-        initialMessageId = initialMessageId,
+        initialMessageId = if (viewModel.isTopic) null else initialMessageId,
         unreadAnchorMessageId = viewModel.unreadAnchorMessageId,
-        unreadAtOpen = viewModel.unreadAtOpen,
-        savedPosition = remember(accountId, providerDialogId) {
-            DialogScrollPositionStore.get(accountId, providerDialogId)
+        // The dialog list can arrive after the cached history: the provider
+        // count keeps the first landing from settling at the bottom until
+        // the boundary is resolved. A topic counts its own unread messages;
+        // it opens at the newest row and marks what the reader reaches.
+        unreadAtOpen = if (viewModel.isTopic) {
+            0
+        } else {
+            viewModel.unreadAtOpen ?: viewModel.dialog?.unreadCount
+        },
+        savedPosition = remember(accountId, viewModel.scrollPositionKey) {
+            DialogScrollPositionStore.get(accountId, viewModel.scrollPositionKey)
         },
         trackPosition = viewModel.searchQuery.text.isBlank(),
         loadOlder = { viewModel.loadOlderMessages() },
@@ -140,7 +167,7 @@ internal fun DialogScreen(
         loadLatest = { viewModel.loadLatest() },
         loadNewer = { viewModel.loadNewerMessages() },
         onPositionChanged = { position ->
-            DialogScrollPositionStore.save(accountId, providerDialogId, position)
+            DialogScrollPositionStore.save(accountId, viewModel.scrollPositionKey, position)
         },
         onError = { throwable -> viewModel.reportError(throwable) }
     )
@@ -228,7 +255,10 @@ internal fun DialogScreen(
         }
         val forumTopicKey = "$accountId:$providerDialogId"
 
-        LaunchedEffect(dialog?.isForum, dialog?.kind, session) {
+        // The rail is the only place that shows a topic's unread counter, so
+        // the list has to be re-read when the chat's counter changes: a new
+        // message in any topic raises it, reading a topic lowers it again.
+        LaunchedEffect(dialog?.isForum, dialog?.kind, dialog?.unreadCount, session) {
             val currentSession = session ?: return@LaunchedEffect
             val isForum = dialog?.isForum == true
             val canBeMonoforum = dialog?.kind == DialogKind.Channel
@@ -248,11 +278,28 @@ internal fun DialogScreen(
                     val stored = AppSettingsStore.state.value
                         .forumTopicSelection[forumTopicKey]
 
-                    activeForumTopic = topics.firstOrNull { topic ->
+                    // The active topic is already the one this screen is
+                    // scoped to; a fresh chat falls back to the stored or the
+                    // most recently active topic.
+                    val chosen = topics.firstOrNull { topic ->
+                        topic.id == activeTopicId
+                    } ?: topics.firstOrNull { topic ->
                         topic.id == stored
                     } ?: topics.maxByOrNull { topic ->
                         topic.lastMessageTimestamp
                     } ?: topics.firstOrNull()
+
+                    activeForumTopic = chosen
+
+                    if (chosen != null && chosen.id != activeTopicId) {
+                        activeTopicId = chosen.id
+                        AppSettingsStore.update { current ->
+                            current.copy(
+                                forumTopicSelection = current.forumTopicSelection +
+                                    (forumTopicKey to chosen.id)
+                            )
+                        }
+                    }
                 }
                 .onFailure { failure ->
                     if (isForum) viewModel.reportError(failure)
@@ -313,6 +360,7 @@ internal fun DialogScreen(
 
                     onSelect = { topic ->
                         activeForumTopic = topic
+                        activeTopicId = topic.id
                         AppSettingsStore.update { current ->
                             current.copy(
                                 forumTopicSelection = current.forumTopicSelection +
@@ -344,7 +392,9 @@ internal fun DialogScreen(
                     onOpenProfile = onOpenProfile,
                     onManageChat = onManageChat,
                     onBack = onBack,
-                    topicsSupported = topicsSupported,
+                    topicTitle = activeForumTopic
+                        ?.takeIf { activeTopicId != 0L }
+                        ?.title,
                     ui = viewModel
                 )
 
@@ -361,7 +411,8 @@ internal fun DialogScreen(
                     )
                 }
 
-                dialog?.pinnedMessageId?.let { pinnedId ->
+                // A chat pin is not a pin of the topic that is open.
+                dialog?.pinnedMessageId?.takeIf { activeTopicId == 0L }?.let { pinnedId ->
                     PinnedMessageBanner(
                         preview = pinnedPreview,
                         customEmojis = pinnedMessage?.customEmojis.orEmpty(),
@@ -417,17 +468,6 @@ internal fun DialogScreen(
                     appWallpaper = appWallpaper
                 )
 
-                val topic = activeForumTopic
-                val topicSession = session
-                if (topic != null && topicSession != null) {
-                    TopicMessages(
-                        session = topicSession,
-                        providerDialogId = providerDialogId,
-                        topic = topic,
-                        modifier = Modifier.fillMaxSize(),
-                        onOpenUser = onOpenUserProfile
-                    )
-                } else {
                 Column(Modifier.fillMaxSize()) {
                     AnimatedVisibility(visible = selectedMessageIds.isNotEmpty()) {
                         Row(
@@ -537,7 +577,6 @@ internal fun DialogScreen(
                         }
                     )
                 }
-                }
             }
         }
         }
@@ -576,6 +615,10 @@ internal fun DialogScreen(
             mediaRecorder = mediaRecorder,
             filePicker = filePicker,
             onOpenComments = onOpenComments,
+            onOpenTopic = { topicId ->
+                activeForumTopic = forumTopics.firstOrNull { topic -> topic.id == topicId }
+                activeTopicId = topicId
+            },
             onSend = { viewModel.sendMessage(keyboardController) }
         )
     }
@@ -590,7 +633,8 @@ private fun DialogHeader(
     onOpenProfile: () -> Unit,
     onManageChat: (() -> Unit)? = null,
     onBack: () -> Unit,
-    topicsSupported: Boolean = false,
+    /** Title of the open topic; the header shows it instead of the chat. */
+    topicTitle: String? = null,
     ui: DialogScreenViewModel
 ) = with(ui) {
     Row(
@@ -629,7 +673,7 @@ private fun DialogHeader(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     modifier = Modifier.weight(1f, fill = false),
-                    text = dialog?.title ?: "Dialog",
+                    text = topicTitle ?: dialog?.title ?: "Dialog",
                     style = MaterialTheme.typography.titleMedium,
                     lineHeight = MaterialTheme.typography.titleMedium.fontSize,
                     maxLines = 1,
@@ -684,19 +728,6 @@ private fun DialogHeader(
                 imageVector = search_icon,
                 contentDescription = "Search in chat"
             )
-        }
-
-        // Forums and channel direct messages keep every conversation in a
-        // topic of its own, so the chat header opens the topic list instead
-        // of mixing them.
-        if (topicsSupported) {
-            IconButton(onClick = { showTopics = true }) {
-                Icon(
-                    tint = MaterialTheme.colorScheme.secondary,
-                    imageVector = chat_bubble_icon,
-                    contentDescription = "Topics"
-                )
-            }
         }
 
         val callNumber = dialog?.phoneNumber

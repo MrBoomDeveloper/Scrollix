@@ -302,7 +302,7 @@ internal fun DialogScreenViewModel.restoreDraft() {
     }
 
     viewModelScope.launch {
-        currentSession.loadDraft(providerDialogId).onSuccess { draft ->
+        currentSession.loadDraft(providerDialogId, threadId = threadId).onSuccess { draft ->
             hadServerDraft = draft.text.isNotEmpty() ||
                 draft.customEmojis.isNotEmpty() ||
                 draft.formatting.isNotEmpty()
@@ -350,7 +350,8 @@ internal fun DialogScreenViewModel.scheduleDraftSave() {
             providerDialogId = providerDialogId,
             text = draftText,
             customEmojis = inputCustomEmojis,
-            formatting = inputFormatting
+            formatting = inputFormatting,
+            threadId = threadId
         ).onSuccess {
             serverDraftText = draftText
 
@@ -378,6 +379,10 @@ internal fun DialogScreenViewModel.scheduleDraftSave() {
 internal fun DialogScreenViewModel.reconcileRemoteDraft() {
     if (!draftRestored || editingMessage != null) return
 
+    // The dialog row carries the chat-level draft, which is a different draft
+    // from the topic's own one.
+    if (isTopic) return
+
     val remote = dialog?.draftText ?: return
     if (!shouldApplyRemoteDraft(
             localText = input,
@@ -396,7 +401,7 @@ internal fun DialogScreenViewModel.reconcileRemoteDraft() {
     val currentSession = session ?: return
 
     viewModelScope.launch {
-        currentSession.loadDraft(providerDialogId).onSuccess { draft ->
+        currentSession.loadDraft(providerDialogId, threadId = threadId).onSuccess { draft ->
             // A draft only replaces an empty composer: text typed while the
             // request was in flight must not be lost.
             if (input.isNotEmpty() || editingMessage != null) return@onSuccess

@@ -41,9 +41,6 @@ internal fun groupDialogs(
     val used = mutableSetOf<String>()
     val rows = mutableListOf<List<AccountDialogEntry>>()
 
-    // A chat the user merged by hand must not be pulled into an automatic
-    // duplicate row before its own group is reached: that is how the third
-    // member of a merge used to disappear.
     val customMembers = customGroups
         .flatMap { group -> group.members }
         .toSet()
@@ -52,28 +49,30 @@ internal fun groupDialogs(
         val key = entry.mergedKey()
         if (key in used) continue
 
-        if (key !in separated) {
-            val group = customGroups.firstOrNull { candidate ->
-                key in candidate.members &&
-                    candidate.members.count { member ->
-                        member !in separated && member in byKey
-                    } >= 2
-            }
+        // A custom group is emitted as one block at the position of its first
+        // member that appears on the page. Emitting it earlier would move the
+        // row, and letting the loop handle its members one by one would let
+        // an automatic duplicate row swallow one of them.
+        val group = customGroups.firstOrNull { candidate ->
+            key in candidate.members
+        }
 
-            if (group != null) {
-                val row = group.members
-                    .asSequence()
-                    .filter { member -> member !in separated }
-                    .mapNotNull { member -> byKey[member] }
-                    .distinctBy { member -> member.mergedKey() }
-                    .toList()
+        if (group != null) {
+            val row = group.members
+                .asSequence()
+                .filter { member -> member !in separated }
+                .mapNotNull { member -> byKey[member] }
+                .filter { member -> member.mergedKey() !in used }
+                .distinctBy { member -> member.mergedKey() }
+                // The order of the group is the order of its members, not of
+                // the page, so a refreshed chat list never reorders a merge.
+                .toList()
 
-                if (row.size >= 2) {
-                    used += row.map { member -> member.mergedKey() }
-                    rows += row
-                    continue
-                }
-            }
+            if (row.isEmpty()) continue
+
+            used += row.map { member -> member.mergedKey() }
+            rows += row
+            continue
         }
 
         used += key
@@ -125,6 +124,74 @@ internal fun groupDialogs(
 
 internal fun List<MergedChatGroup>.containing(key: String): MergedChatGroup? =
     firstOrNull { group -> key in group.members }
+
+/**
+ * Canonical form of the saved groups: a dialog key belongs to at most one
+ * group, groups never repeat a member and a group that lost all but one chat
+ * is gone. Kept pure so the merge/separate actions and the settings migration
+ * share one rule.
+ */
+internal fun List<MergedChatGroup>.normalizedMergedGroups(): List<MergedChatGroup> {
+    val claimed = mutableSetOf<String>()
+
+    return mapNotNull { group ->
+        val members = group.members
+            .distinct()
+            .filter { key -> claimed.add(key) }
+
+        members.takeIf { it.size >= 2 }?.let { kept ->
+            MergedChatGroup(
+                members = kept,
+                // A merged id is re-derived so it always matches the members
+                // that actually survived.
+                id = if (group.id.isBlank()) kept.sorted().joinToString("|") else group.id
+            )
+        }
+    }
+}
+
+/**
+ * Merges [keys] (plus [baseKey]) into one group. Every group that contains
+ * any of them is folded in, so merging with a chat that already belongs to a
+ * group never splits that group.
+ */
+internal fun List<MergedChatGroup>.mergeIntoGroup(
+    baseKey: String,
+    keys: Collection<String>
+): List<MergedChatGroup> {
+    val wanted = (listOf(baseKey) + keys).distinct()
+    val affected = filter { group -> group.members.any { member -> member in wanted } }
+    val inherited = affected.flatMap { group -> group.members }
+    val members = (inherited + wanted).distinct()
+
+    val remaining = filterNot { group -> group in affected }
+
+    return (remaining + MergedChatGroup(members = members))
+        .normalizedMergedGroups()
+}
+
+/** Removes one chat from its group; a group left with one member is dropped. */
+internal fun List<MergedChatGroup>.removeFromGroup(key: String): List<MergedChatGroup> =
+    mapNotNull { group ->
+        if (key !in group.members) return@mapNotNull group
+
+        group.members
+            .filterNot { member -> member == key }
+            .takeIf { members -> members.size >= 2 }
+            ?.let { members -> group.copy(members = members) }
+    }.normalizedMergedGroups()
+
+/**
+ * Drops members whose dialogs no longer exist and then the groups that have
+ * fewer than two chats left. A group must disappear with its last chat.
+ */
+internal fun List<MergedChatGroup>.prunedTo(existingKeys: Set<String>): List<MergedChatGroup> =
+    mapNotNull { group ->
+        val members = group.members.filter { key -> key in existingKeys }
+        group.copy(members = members)
+    }
+        .filter { group -> group.members.size >= 2 }
+        .normalizedMergedGroups()
 
 /**
  * Moves the block of [fromRowKey] into [toRowKey]'s place in the pinned order.

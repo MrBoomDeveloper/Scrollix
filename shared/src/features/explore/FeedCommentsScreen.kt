@@ -137,7 +137,29 @@ internal fun FeedCommentsScreen(
                     )
                 }
 
-                if (thread.comments.isEmpty()) {
+                if (thread.comments.isEmpty() && viewModel.isLoading) {
+                    item(key = "comments-loading") {
+                        LoadingContent(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(16.dp),
+                            text = "Loading comments…"
+                        )
+                    }
+                } else if (thread.comments.isEmpty() && viewModel.error != null) {
+                    item(key = "comments-error") {
+                        Column(modifier = Modifier.padding(16.dp)) {
+                            Text(
+                                color = MaterialTheme.colorScheme.secondary,
+                                text = viewModel.error ?: "Could not load the comments"
+                            )
+
+                            TextButton(onClick = viewModel::load) {
+                                Text("Try again")
+                            }
+                        }
+                    }
+                } else if (thread.comments.isEmpty()) {
                     item(key = "empty") {
                         Text(
                             modifier = Modifier.padding(16.dp),
@@ -247,6 +269,9 @@ private fun PostHeader(
                 append(post.body)
             }
         },
+        // The discussion is the post's own screen: nothing of its text may be
+        // clipped the way a scrolling feed card clips a long post.
+        maxTextLines = Int.MAX_VALUE,
         media = post.media,
         onOpenMedia = { index ->
             FeedMediaViewer.show(
