@@ -27,6 +27,7 @@ import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.CacheStore
 import com.mrboomdev.scrollix.data.storage.DataUsageStore
 import com.mrboomdev.scrollix.data.storage.PlatformStorage
+import com.mrboomdev.scrollix.data.storage.StickerCacheStore
 import com.mrboomdev.scrollix.data.storage.createPlatformStorage
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.storage.randomId
@@ -357,6 +358,7 @@ object ApiManager {
         _downloadsByAccount.update { it - accountId }
         platformStorage?.delete("accounts/$accountId")
         CacheStore.clearAccount(accountId)
+        StickerCacheStore.clearAccount(accountId)
         OutboxManager.removeAccount(accountId)
         accountStore?.remove(accountId)
         recomputeDialogs()

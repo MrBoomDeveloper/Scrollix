@@ -234,7 +234,7 @@ internal fun CustomEmojiMessageText(
             format.url?.takeIf { url -> url.isNotBlank() && linksClickable }?.let { url ->
                 // Telegram links stay inside the app, the same way the
                 // auto-detected links of a message do.
-                if (DeepLinkHandler.isTelegramLink(url)) {
+                if (DeepLinkHandler.isSupportedLink(url)) {
                     addLink(
                         clickable = LinkAnnotation.Clickable(
                             tag = "deep-link:$url",

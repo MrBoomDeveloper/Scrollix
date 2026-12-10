@@ -25,6 +25,7 @@ import com.mrboomdev.scrollix.data.model.StickerPackKind
 import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.provider.StickerSession
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
+import com.mrboomdev.scrollix.data.storage.StickerCacheStore
 import com.mrboomdev.scrollix.onSecondaryClick
 import com.mrboomdev.scrollix.ui.components.dialog.ConfirmDeleteDialog
 import kotlinx.coroutines.async
@@ -48,15 +49,32 @@ internal fun StickerTab(
     LaunchedEffect(session) {
         onOpened?.invoke()
     }
-    var recents by remember(session) { mutableStateOf<List<MessageMedia>>(emptyList()) }
-    var packs by remember(session) { mutableStateOf<List<StickerPack>>(emptyList()) }
+    // Everything below is painted from the last successful load first, so a
+    // slow network shows the picker instead of a spinner and "no stickers".
+    val cachedPacks = remember(session, settings.stickerPackOrder) {
+        orderedStickerPacks(
+            StickerCacheStore.packs(session.accountId, StickerPackKind.Sticker),
+            settings.stickerPackOrder
+        )
+    }
+
+    var recents by remember(session) {
+        mutableStateOf(StickerCacheStore.recents(session.accountId, StickerPackKind.Sticker))
+    }
+    var packs by remember(session) { mutableStateOf(cachedPacks) }
     var packItems by remember(session) {
-        mutableStateOf<Map<Long, List<MessageMedia>>>(emptyMap())
+        mutableStateOf(
+            cachedPacks.associate { pack ->
+                pack.id to StickerCacheStore.setItems(session.accountId, pack.id)
+            }
+        )
     }
     var foreignPacks by remember(session) {
         mutableStateOf<List<ForeignStickerPack>>(emptyList())
     }
-    var isLoading by remember(session) { mutableStateOf(true) }
+    var isLoading by remember(session) {
+        mutableStateOf(cachedPacks.isEmpty() && recents.isEmpty())
+    }
     var pendingRemoveSticker by remember(session) { mutableStateOf<MessageMedia?>(null) }
     var clearRecents by remember(session) { mutableStateOf(false) }
 
@@ -73,9 +91,10 @@ internal fun StickerTab(
         settings.stickerPackOrder,
         otherAccountIds
     ) {
-        isLoading = true
-        recents = session.loadRecentStickers(StickerPackKind.Sticker)
-            .getOrDefault(emptyList())
+        session.loadRecentStickers(StickerPackKind.Sticker).onSuccess { loaded ->
+            recents = loaded
+            StickerCacheStore.rememberRecents(session.accountId, StickerPackKind.Sticker, loaded)
+        }
 
         val loadedPacks = orderedStickerPacks(
             session.loadStickerPacks(StickerPackKind.Sticker)
@@ -83,16 +102,26 @@ internal fun StickerTab(
             settings.stickerPackOrder
         )
 
-        packs = loadedPacks
-        packItems = coroutineScope {
-            loadedPacks.map { pack ->
-                async {
-                    pack.id to session.loadStickerSet(pack.id)
-                        .getOrNull()
-                        ?.stickers
-                        .orEmpty()
-                }
-            }.awaitAll().toMap()
+        if (loadedPacks.isNotEmpty()) {
+            packs = loadedPacks
+            StickerCacheStore.rememberPacks(session.accountId, StickerPackKind.Sticker, loadedPacks)
+
+            packItems = coroutineScope {
+                loadedPacks.map { pack ->
+                    async {
+                        val items = session.loadStickerSet(pack.id)
+                            .getOrNull()
+                            ?.stickers
+                            .orEmpty()
+
+                        if (items.isNotEmpty()) {
+                            StickerCacheStore.rememberSetItems(session.accountId, pack.id, items)
+                        }
+
+                        pack.id to items
+                    }
+                }.awaitAll().toMap()
+            }
         }
 
         foreignPacks = if (onCrossProviderStickerSelected == null) {
@@ -109,6 +138,14 @@ internal fun StickerTab(
                                 settings.stickerPackOrder
                             )
 
+                            if (sourcePacks.isNotEmpty()) {
+                                StickerCacheStore.rememberPacks(
+                                    source.accountId,
+                                    StickerPackKind.Sticker,
+                                    sourcePacks
+                                )
+                            }
+
                             sourcePacks.mapNotNull { pack ->
                                 val items = source.loadStickerSet(pack.id)
                                     .getOrNull()
@@ -118,6 +155,11 @@ internal fun StickerTab(
                                 if (items.isEmpty()) {
                                     null
                                 } else {
+                                    StickerCacheStore.rememberSetItems(
+                                        source.accountId,
+                                        pack.id,
+                                        items
+                                    )
                                     ForeignStickerPack(source, pack, items)
                                 }
                             }
@@ -332,9 +374,14 @@ internal fun StickerTab(
 			confirmLabel = "Clear",
 			onConfirm = {
 				scope.launch {
-					session.clearRecentStickers().onSuccess {
-						recents = emptyList()
-					}
+					                    session.clearRecentStickers().onSuccess {
+                        recents = emptyList()
+                        StickerCacheStore.rememberRecents(
+                            session.accountId,
+                            StickerPackKind.Sticker,
+                            emptyList()
+                        )
+                    }
 				}
 			},
 			onDismiss = { clearRecents = false }
@@ -357,6 +404,11 @@ internal fun StickerTab(
                                 recents = recents.filterNot { media ->
                                     media.fileId == sticker.fileId
                                 }
+                                StickerCacheStore.rememberRecents(
+                                    session.accountId,
+                                    StickerPackKind.Sticker,
+                                    recents
+                                )
                             }
                         }
                     }
@@ -384,20 +436,33 @@ internal fun GifTab(
         (listOf<StickerSession>(session) + otherSessions).distinctBy { it.accountId }
     }
 
-    var gifs by remember(sources) { mutableStateOf<List<SavedGif>>(emptyList()) }
-    var isLoading by remember(sources) { mutableStateOf(true) }
+    // Saved GIFs come from the local cache first: the list is one provider
+    // call per account and used to leave the tab empty on a slow network.
+    var gifs by remember(sources) {
+        mutableStateOf(
+            sources.flatMap { source ->
+                StickerCacheStore.gifs(source.accountId)
+                    .map { media -> SavedGif(source, media) }
+            }
+        )
+    }
+    var isLoading by remember(sources) { mutableStateOf(gifs.isEmpty()) }
     var pendingRemoveGif by remember(sources) { mutableStateOf<SavedGif?>(null) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(sources) {
-        isLoading = true
-
         // A MAX account has no saved GIFs of its own, so the tab would be
         // empty in a MAX chat even though the Telegram accounts have GIFs.
+        // A failing account keeps its cached rows instead of blanking them.
         gifs = sources.flatMap { source ->
-            source.loadSavedAnimations()
-                .getOrDefault(emptyList())
-                .map { media -> SavedGif(source, media) }
+            val media = source.loadSavedAnimations().getOrNull()
+
+            if (media == null) {
+                gifs.filter { gif -> gif.source.accountId == source.accountId }
+            } else {
+                StickerCacheStore.rememberGifs(source.accountId, media)
+                media.map { item -> SavedGif(source, item) }
+            }
         }
 
         isLoading = false
@@ -473,6 +538,12 @@ internal fun GifTab(
 				scope.launch {
 					gif.source.removeSavedAnimation(gif.media).onSuccess {
 						gifs = gifs.filterNot { entry -> entry === gif }
+						StickerCacheStore.rememberGifs(
+							gif.source.accountId,
+							gifs
+								.filter { entry -> entry.source.accountId == gif.source.accountId }
+								.map { entry -> entry.media }
+						)
 					}
 				}
 			},

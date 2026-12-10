@@ -96,14 +96,6 @@ fun SettingsBackgroundContent() {
                 )
             }
 
-            SettingsRowGroup(title = "Battery optimization") {
-                BackgroundValueRow(
-                    title = "Battery optimization",
-                    value = "Not applicable",
-                    description = "Desktop systems do not use Android's battery " +
-                        "optimization rules."
-                )
-            }
         } else {
             SettingsRowGroup(title = "Notification permission") {
                 BackgroundValueRow(
@@ -159,23 +151,6 @@ fun SettingsBackgroundContent() {
                 }
             }
 
-            SettingsRowGroup(title = "Start at login") {
-                BackgroundValueRow(
-                    title = "Start at login",
-                    value = "Desktop only",
-                    description = "Android starts the background service with the app " +
-                        "and after a reboot; there is no login entry to manage."
-                )
-            }
-
-            SettingsRowGroup(title = "Tray icon") {
-                BackgroundValueRow(
-                    title = "Tray icon",
-                    value = "Not applicable",
-                    description = "Android shows message notifications in the system " +
-                        "notification shade instead of a tray."
-                )
-            }
         }
 
         if (desktop) {

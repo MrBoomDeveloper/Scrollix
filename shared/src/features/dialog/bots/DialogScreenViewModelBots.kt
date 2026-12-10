@@ -56,7 +56,7 @@ internal fun DialogScreenViewModel.showBotAnswer(answer: BotCallbackAnswer) {
     val url = answer.url ?: return
 
     // t.me links stay inside the app so a bot can open a chat or a pack.
-    if (DeepLinkHandler.isTelegramLink(url)) {
+    if (DeepLinkHandler.isSupportedLink(url)) {
         DeepLinkHandler.publish(url)
     } else {
         NoticeCenter.post(

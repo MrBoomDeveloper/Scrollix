@@ -96,6 +96,7 @@ import com.mrboomdev.scrollix.data.provider.AccountSession
 import com.mrboomdev.scrollix.data.provider.MessageHistoryController
 import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
+import com.mrboomdev.scrollix.data.provider.providerLinkHandle
 import com.mrboomdev.scrollix.data.phone.formatPhoneNumber
 import com.mrboomdev.scrollix.data.max.network.uploadMaxFile
 import com.mrboomdev.scrollix.data.max.network.uploadMaxRaw
@@ -805,6 +806,15 @@ class MaxSession(
         return Result.success(user.id)
     }
 
+    override suspend fun resolveProviderLink(url: String): Result<String> {
+        val handle = providerLinkHandle(url, MaxLinkHosts)
+            ?: return Result.failure(
+                maxFailure("Not a MAX profile link", SessionErrorCode.InvalidRequest)
+            )
+
+        return resolveUsername(handle).map { userId -> userId.toString() }
+    }
+
     override suspend fun loadCustomEmoji(emojiId: Long): CustomEmojiAsset? = null
 
     // -------------------------------------------------------------- shared --
@@ -1304,3 +1314,9 @@ class MaxSession(
     override suspend fun start() = startImpl()
 
 }
+
+/** Hosts a MAX profile link can arrive on. */
+private val MaxLinkHosts = setOf(
+    "max.ru",
+    "www.max.ru"
+)

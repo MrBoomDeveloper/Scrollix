@@ -20,7 +20,14 @@ class MessageTextLinksTest {
 
     @Test
     fun aBareDomainBecomesALink() {
-        assertEquals(listOf("https://vk.com"), links("пишите на vk.com"))
+        // A VK link is routed through the app so its provider can open the
+        // profile; the browser is only the fallback when it cannot.
+        assertEquals(listOf("deep-link:https://vk.com"), links("пишите на vk.com"))
+    }
+
+    @Test
+    fun aPlainWebLinkStaysAnExternalLink() {
+        assertEquals(listOf("https://example.com"), links("https://example.com"))
     }
 
     @Test
@@ -38,7 +45,7 @@ class MessageTextLinksTest {
 
     @Test
     fun anExplicitAddressStillBecomesALink() {
-        assertEquals(listOf("https://vk.com/feed"), links("https://vk.com/feed"))
+        assertEquals(listOf("deep-link:https://vk.com/feed"), links("https://vk.com/feed"))
     }
 
     @Test

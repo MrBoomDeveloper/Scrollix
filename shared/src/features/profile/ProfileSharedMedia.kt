@@ -596,7 +596,7 @@ private fun SharedLinkRow(message: ChatMessage) {
         shape = RoundedCornerShape(14.dp),
         color = MaterialTheme.colorScheme.surfaceContainer,
         onClick = {
-            if (DeepLinkHandler.isTelegramLink(target)) {
+            if (DeepLinkHandler.isSupportedLink(target)) {
                 DeepLinkHandler.publish(target)
             } else {
                 runCatching { uriHandler.openUri(target) }

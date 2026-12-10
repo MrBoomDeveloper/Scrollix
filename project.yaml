@@ -10,6 +10,7 @@ modules:
   - telegram
   - telegram/tests
   - vk
+  - whatsapp
 
 plugins:
   - ./build-config

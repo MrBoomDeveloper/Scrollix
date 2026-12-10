@@ -8,6 +8,12 @@ enum class DeepLinkKind {
     /** A Telegram link: a provider resolves it into a chat, profile or app. */
     Telegram,
 
+    /** A VK link: opened by a VK session when one can resolve the profile. */
+    Vk,
+
+    /** A MAX link: opened by a MAX session when one can resolve the profile. */
+    Max,
+
     /** A plain http(s) link, handed to the browser. */
     Web
 }
@@ -70,10 +76,11 @@ internal fun validateDeepLink(raw: String): ValidatedDeepLink? {
                 .substringBefore(':')
                 .removeSuffix(".")
 
-            return if (host in TelegramHosts) {
-                ValidatedDeepLink(link, DeepLinkKind.Telegram)
-            } else {
-                ValidatedDeepLink(link, DeepLinkKind.Web)
+            return when (host) {
+                in TelegramHosts -> ValidatedDeepLink(link, DeepLinkKind.Telegram)
+                in VkHosts -> ValidatedDeepLink(link, DeepLinkKind.Vk)
+                in MaxHosts -> ValidatedDeepLink(link, DeepLinkKind.Max)
+                else -> ValidatedDeepLink(link, DeepLinkKind.Web)
             }
         }
 
@@ -88,6 +95,23 @@ private val TelegramHosts = setOf(
     "telegram.me",
     "www.telegram.me",
     "telegram.dog"
+)
+
+/** VK hosts whose profile links a VK session resolves itself. */
+private val VkHosts = setOf(
+    "vk.com",
+    "www.vk.com",
+    "m.vk.com",
+    "vk.ru",
+    "www.vk.ru",
+    "vk.me",
+    "www.vk.me"
+)
+
+/** MAX hosts whose profile links a MAX session resolves itself. */
+private val MaxHosts = setOf(
+    "max.ru",
+    "www.max.ru"
 )
 
 /** Telegram links are short; anything longer is not one this client produced. */

@@ -22,7 +22,6 @@ import com.mrboomdev.scrollix.data.api.ApiManager
 import com.mrboomdev.scrollix.data.model.AccountDialogEntry
 import com.mrboomdev.scrollix.data.model.AuthState
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
-import com.mrboomdev.scrollix.data.storage.MergedChatGroup
 import com.mrboomdev.scrollix.data.storage.currentTimeMillis
 import com.mrboomdev.scrollix.data.storage.mergedChatKey
 import com.mrboomdev.scrollix.data.workspaces.*
@@ -348,6 +347,7 @@ internal fun HomeScreen(
 
                             if(!isSingleRowFilters) {
                                 wrap(FlexWrap.Wrap)
+								maxItemsInEachLine(if(isAllShown) 3 else 2)
                             }
                         }
                     ) {
@@ -375,15 +375,14 @@ internal fun HomeScreen(
                                         right = left + coordinates.size.width,
                                         bottom = top + coordinates.size.height
                                     )
-                                }
+                                }.let {
+									if(isSingleRowFilters) return@let it
+									it.width(0.dp)
+								}
 
                             when (page) {
                                 HomePage.All -> HomeTab(
-                                    modifier = chipModifierForPage.let {
-										if(isSingleRowFilters) return@let it
-										it.width(0.dp)
-									},
-
+                                    modifier = chipModifierForPage,
                                     selected = selectedTab == TAB_ALL,
                                     label = "All",
                                     icon = home_icon,
@@ -392,11 +391,7 @@ internal fun HomeScreen(
                                 )
 
                                 is HomePage.Tab -> HomeTab(
-                                    modifier = chipModifierForPage.let {
-										if(isSingleRowFilters) return@let it
-										it.width(0.dp)
-									},
-
+                                    modifier = chipModifierForPage,
                                     selected = selectedTab == page.index,
                                     label = page.chipTitle(),
                                     icon = when (page.index) {

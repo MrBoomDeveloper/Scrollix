@@ -158,7 +158,7 @@ internal fun AnnotatedString.Builder.appendTextWithLinks(
                     "https://$linkText"
                 }
 
-                if (com.mrboomdev.scrollix.DeepLinkHandler.isTelegramLink(url)) {
+                if (com.mrboomdev.scrollix.DeepLinkHandler.isSupportedLink(url)) {
                     withLink(
                         LinkAnnotation.Clickable(
                             tag = "deep-link:$url",

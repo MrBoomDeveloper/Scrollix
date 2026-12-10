@@ -477,7 +477,7 @@ internal fun LinkPreviewCard(
             .fillMaxWidth()
             .clip(RoundedCornerShape(12.dp))
             .clickable {
-                if (com.mrboomdev.scrollix.DeepLinkHandler.isTelegramLink(preview.url)) {
+                if (com.mrboomdev.scrollix.DeepLinkHandler.isSupportedLink(preview.url)) {
                     com.mrboomdev.scrollix.DeepLinkHandler.publish(preview.url)
                 } else {
                     runCatching { uriHandler.openUri(preview.url) }

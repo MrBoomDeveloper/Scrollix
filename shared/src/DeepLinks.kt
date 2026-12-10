@@ -43,8 +43,15 @@ object DeepLinkHandler {
         _pending.value = null
     }
 
-    fun isTelegramLink(url: String): Boolean {
-        return validateDeepLink(url)?.kind == DeepLinkKind.Telegram
+    /** The kind a link was validated as, or null when it is not a link at all. */
+    fun kindOf(url: String): DeepLinkKind? = validateDeepLink(url)?.kind
+
+    /** True when a provider can open this link inside the app. */
+    fun isSupportedLink(url: String): Boolean {
+        return when (kindOf(url)) {
+            DeepLinkKind.Telegram, DeepLinkKind.Vk, DeepLinkKind.Max -> true
+            else -> false
+        }
     }
 
     /**

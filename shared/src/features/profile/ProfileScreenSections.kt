@@ -459,7 +459,7 @@ internal fun ProfileLinkText(
                             )
                         ),
                         linkInteractionListener = {
-                            if (com.mrboomdev.scrollix.DeepLinkHandler.isTelegramLink(target)) {
+                            if (com.mrboomdev.scrollix.DeepLinkHandler.isSupportedLink(target)) {
                                 com.mrboomdev.scrollix.DeepLinkHandler.publish(target)
                             } else {
                                 uriHandler.openUri(target)

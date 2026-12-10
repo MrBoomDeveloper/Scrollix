@@ -53,6 +53,7 @@ import com.mrboomdev.scrollix.data.provider.MessageHistoryController
 import com.mrboomdev.scrollix.data.provider.recordHistoryUse
 import com.mrboomdev.scrollix.data.provider.MessagePage
 import com.mrboomdev.scrollix.data.provider.MessagePageLoader
+import com.mrboomdev.scrollix.data.provider.providerLinkHandle
 import com.mrboomdev.scrollix.data.storage.CacheStore
 import com.mrboomdev.scrollix.data.storage.PlatformStorage
 import com.mrboomdev.scrollix.data.vk.network.VkApi
@@ -1730,6 +1731,22 @@ class VkSession(
         }
     }
 
+    override suspend fun resolveProviderLink(url: String): Result<String> {
+        val handle = providerLinkHandle(url, VkLinkHosts)
+            ?: return Result.failure(
+                SessionException(SessionErrorCode.InvalidRequest, "Not a VK profile link")
+            )
+
+        // `vk.com/id123` already carries the numeric id; a screen name needs
+        // the API lookup, which also turns communities into a negative id.
+        val numericId = handle.removePrefix("id")
+            .takeIf { id -> handle.startsWith("id") && id.isNotEmpty() && id.all(Char::isDigit) }
+
+        if (numericId != null) return Result.success(numericId)
+
+        return resolveUsername(handle).map { userId -> userId.toString() }
+    }
+
     override suspend fun loadCustomEmoji(emojiId: Long): CustomEmojiAsset? = null
 
     // ------------------------------------------------------------- stickers --
@@ -1977,6 +1994,17 @@ class VkSession(
     private fun <T> unsupported(feature: String): Result<T> =
         Result.failure(vkUnsupported(feature))
 }
+
+/** Hosts a VK profile link can arrive on. */
+private val VkLinkHosts = setOf(
+    "vk.com",
+    "www.vk.com",
+    "m.vk.com",
+    "vk.ru",
+    "www.vk.ru",
+    "vk.me",
+    "www.vk.me"
+)
 
 internal data class StoredVkSession(
     val token: String,

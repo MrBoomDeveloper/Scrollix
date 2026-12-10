@@ -8,7 +8,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -36,12 +36,15 @@ internal fun WorkspaceHeader(
     var expanded by remember { mutableStateOf(false) }
     var rowMenuId by remember { mutableStateOf<String?>(null) }
 
-    Box(modifier) {
+    Surface(
+		modifier = modifier,
+		shape = MaterialTheme.shapes.small,
+		color = Color.Transparent,
+		onClick = { expanded = !expanded }
+	) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-				.clip(MaterialTheme.shapes.small)
-                .clickable { expanded = true }
                 .padding(vertical = 4.dp, horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)

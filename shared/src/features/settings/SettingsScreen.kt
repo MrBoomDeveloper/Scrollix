@@ -3,6 +3,7 @@ package com.mrboomdev.scrollix.features.settings
 import com.mrboomdev.scrollix.data.model.NotificationScope
 import com.mrboomdev.scrollix.data.storage.AppSettingsStore
 import com.mrboomdev.scrollix.data.storage.readFileBytes
+import com.mrboomdev.scrollix.isDesktopPlatform
 import com.mrboomdev.scrollix.isTwoPaneLayout
 import com.mrboomdev.scrollix.platform.PlatformBackHandler
 import com.mrboomdev.scrollix.platform.files.rememberFilePicker
@@ -138,8 +139,20 @@ internal enum class SettingsCategory(
 internal data class SettingsEntry(
     val category: SettingsCategory,
     val title: String,
-    val keywords: List<String> = emptyList()
-)
+    val keywords: List<String> = emptyList(),
+    /** The row only exists on desktop; Android must not offer it. */
+    val desktopOnly: Boolean = false,
+    /** The row only exists on Android; desktop must not offer it. */
+    val androidOnly: Boolean = false
+) {
+    fun isAvailable(desktop: Boolean): Boolean {
+        return when {
+            desktopOnly -> desktop
+            androidOnly -> !desktop
+            else -> true
+        }
+    }
+}
 
 internal val SettingsEntries: List<SettingsEntry> = listOf(
     // Chat list
@@ -224,27 +237,32 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
     SettingsEntry(
         SettingsCategory.Notifications,
         "Battery optimization",
-        listOf("battery", "doze", "exemption", "autostart", "oem")
+        listOf("battery", "doze", "exemption", "autostart", "oem"),
+        androidOnly = true
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
         "Restart watchdog",
-        listOf("restart", "watchdog", "alarm", "service", "background", "swipe")
+        listOf("restart", "watchdog", "alarm", "service", "background", "swipe"),
+        androidOnly = true
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
         "Autostart",
-        listOf("autostart", "oem", "miui", "hyperos", "xiaomi", "huawei", "samsung")
+        listOf("autostart", "oem", "miui", "hyperos", "xiaomi", "huawei", "samsung"),
+        androidOnly = true
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
         "Start at login",
-        listOf("autostart", "login", "startup", "linux", "desktop")
+        listOf("autostart", "login", "startup", "linux", "desktop"),
+        desktopOnly = true
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
         "Tray icon",
-        listOf("tray", "appindicator", "gnome", "window")
+        listOf("tray", "appindicator", "gnome", "window"),
+        desktopOnly = true
     ),
     SettingsEntry(
         SettingsCategory.Notifications,
@@ -278,7 +296,8 @@ internal val SettingsEntries: List<SettingsEntry> = listOf(
  */
 internal fun searchSettings(
     query: String,
-    entries: List<SettingsEntry> = SettingsEntries
+    entries: List<SettingsEntry> = SettingsEntries,
+    desktop: Boolean = isDesktopPlatform()
 ): List<SettingsEntry> {
     val tokens = query.trim().lowercase()
         .split(Regex("\\s+"))
@@ -288,7 +307,7 @@ internal fun searchSettings(
 
     fun String.containsAllTokens() = tokens.all { token -> lowercase().contains(token) }
 
-    val rows = entries.filter { entry ->
+    val rows = entries.filter { entry -> entry.isAvailable(desktop) }.filter { entry ->
         val haystack = buildString {
             append(entry.title)
 

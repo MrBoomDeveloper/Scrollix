@@ -127,7 +127,7 @@ fun MessageKeyboardButtons(
 
                                     // t.me links stay inside the app; the
                                     // handler opens chats, packs and bots.
-                                    if (DeepLinkHandler.isTelegramLink(url)) {
+                                    if (DeepLinkHandler.isSupportedLink(url)) {
                                         DeepLinkHandler.publish(url)
                                     } else {
                                         uriHandler.openUri(url)

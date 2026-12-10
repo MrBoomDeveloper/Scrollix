@@ -932,6 +932,15 @@ interface AccountSession : StickerSession, ChecklistAuthoringSession, BotSession
             TelegramLinkTarget.Dialog(providerDialogId)
         }
 
+    /**
+     * Resolves a web link of this provider (`vk.com/<name>`, `max.ru/u/<name>`)
+     * to the dialog id, so the link opens inside the app instead of a browser.
+     * Providers that cannot do this keep the default failure, which sends the
+     * link to the system browser.
+     */
+    suspend fun resolveProviderLink(url: String): Result<String> =
+        Result.failure(UnsupportedOperationException("Provider links are not supported"))
+
     suspend fun sendSticker(
         providerDialogId: String,
         sticker: MessageMedia,

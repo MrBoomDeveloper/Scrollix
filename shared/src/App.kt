@@ -348,8 +348,9 @@ fun App() {
         if (accounts.isEmpty()) return@LaunchedEffect
 
         // Prefer the active account, but try every ready session: shared code
-        // must not hard-code the Telegram provider. MAX and other providers
-        // simply fail the default link resolver.
+        // must not hard-code the Telegram provider. The provider is picked
+        // from the link itself, so a VK link is never sent to a Telegram
+        // session.
         val ordered = buildList {
             val activeId = accountState.activeAccountId
             if (activeId != null) {
@@ -364,20 +365,49 @@ fun App() {
         var resolvedTarget: TelegramLinkTarget? = null
         var lastError: String? = null
 
-        for (account in ordered) {
-            val session = ApiManager.session(account.id) ?: continue
-            if (sessionStates[account.id] !is AuthState.Ready) continue
+        // A vk.com or max.ru link is resolved by a session of that provider,
+        // never by Telegram, so it opens the profile inside the app. A session
+        // that cannot resolve it leaves the link for the browser fallback.
+        val providerLinkId = when (DeepLinkHandler.kindOf(request.url)) {
+            DeepLinkKind.Vk -> "vk"
+            DeepLinkKind.Max -> "max"
+            else -> null
+        }
 
-            session.resolveTelegramLinkTarget(request.url)
-                .onSuccess { target ->
-                    resolvedAccountId = account.id
-                    resolvedTarget = target
-                }
-                .onFailure { failure ->
-                    lastError = failure.message
-                }
+        if (providerLinkId != null) {
+            for (account in ordered) {
+                if (account.providerId != providerLinkId) continue
 
-            if (resolvedTarget != null) break
+                val session = ApiManager.session(account.id) ?: continue
+                if (sessionStates[account.id] !is AuthState.Ready) continue
+
+                session.resolveProviderLink(request.url)
+                    .onSuccess { dialogId ->
+                        resolvedAccountId = account.id
+                        resolvedTarget = TelegramLinkTarget.Dialog(dialogId)
+                    }
+                    .onFailure { failure ->
+                        lastError = failure.message
+                    }
+
+                if (resolvedTarget != null) break
+            }
+        } else {
+            for (account in ordered) {
+                val session = ApiManager.session(account.id) ?: continue
+                if (sessionStates[account.id] !is AuthState.Ready) continue
+
+                session.resolveTelegramLinkTarget(request.url)
+                    .onSuccess { target ->
+                        resolvedAccountId = account.id
+                        resolvedTarget = target
+                    }
+                    .onFailure { failure ->
+                        lastError = failure.message
+                    }
+
+                if (resolvedTarget != null) break
+            }
         }
 
         if (resolvedTarget == null) {
@@ -824,11 +854,8 @@ fun App() {
 											selectedIconColor = MaterialTheme.colorScheme.onPrimary,
 											unselectedTextColor = MaterialTheme.colorScheme.secondary,
 											unselectedIconColor = MaterialTheme.colorScheme.secondary,
-											selectedTextColor = if(layoutInfo.size >= AdaptiveLayoutSize.MEDIUM) {
-												MaterialTheme.colorScheme.onPrimary
-											} else MaterialTheme.colorScheme.primary,
-//                                            selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
-//                                            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary
+                                            selectedTextColorTopIconPosition = MaterialTheme.colorScheme.primary,
+                                            selectedTextColorStartIconPosition = MaterialTheme.colorScheme.onPrimary
 										),
 
 										icon = {

@@ -32,9 +32,9 @@ class DeepLinkHandlerTest {
 
     @Test
     fun `accepts telegram and http links and ignores other schemes`() {
-        assertTrue(DeepLinkHandler.isTelegramLink("tg://addstickers?set=cats"))
-        assertTrue(DeepLinkHandler.isTelegramLink("https://t.me/addemoji/cats"))
-        assertFalse(DeepLinkHandler.isTelegramLink("not a link"))
+        assertTrue(DeepLinkHandler.isSupportedLink("tg://addstickers?set=cats"))
+        assertTrue(DeepLinkHandler.isSupportedLink("https://t.me/addemoji/cats"))
+        assertFalse(DeepLinkHandler.isSupportedLink("not a link"))
 
         DeepLinkHandler.consume()
         DeepLinkHandler.publish("mailto:someone@example.com")
@@ -45,6 +45,23 @@ class DeepLinkHandlerTest {
             "https://example.com/article",
             DeepLinkHandler.pending.value?.url
         )
+    }
+
+    @Test
+    fun `vk and max links are routed to their providers`() {
+        assertEquals(DeepLinkKind.Vk, DeepLinkHandler.kindOf("https://vk.com/durov"))
+        assertEquals(DeepLinkKind.Vk, DeepLinkHandler.kindOf("https://m.vk.com/id1"))
+        assertEquals(DeepLinkKind.Max, DeepLinkHandler.kindOf("https://max.ru/u/durov"))
+
+        // A link that merely mentions a provider in the query stays a web link.
+        assertEquals(
+            DeepLinkKind.Web,
+            DeepLinkHandler.kindOf("https://example.com/?next=vk.com/durov")
+        )
+
+        assertTrue(DeepLinkHandler.isSupportedLink("https://vk.com/durov"))
+        assertTrue(DeepLinkHandler.isSupportedLink("https://max.ru/u/durov"))
+        assertFalse(DeepLinkHandler.isSupportedLink("https://example.com/article"))
     }
 
     @Test
